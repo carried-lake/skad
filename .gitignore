@@ -1,0 +1,8 @@
+# Secrets
+.env
+
+# Documentación local (plan de despliegue, puede contener datos sensibles)
+PLAN_DESPLIEGUE.md
+
+# Binarios compilados
+/api
