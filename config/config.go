@@ -11,6 +11,8 @@ import (
 type Config struct {
 	DatabaseURL     string
 	ServerPort      string
+	ServerBind      string
+	APIKey          string
 	HNMaxItems      int
 	HNWorkers       int
 	HNRPS           float64
@@ -18,6 +20,8 @@ type Config struct {
 	NVDAPIKey       string
 	CVESyncInterval string
 	CVESyncDays     int
+	LogLevel        string
+	LogDir          string
 }
 
 func Load() (*Config, error) {
@@ -26,6 +30,8 @@ func Load() (*Config, error) {
 	cfg := &Config{
 		DatabaseURL:     getEnv("DATABASE_URL", ""),
 		ServerPort:      getEnv("SERVER_PORT", "8080"),
+		ServerBind:      getEnv("SERVER_BIND", ""),
+		APIKey:          getEnv("API_KEY", ""),
 		HNMaxItems:      getEnvInt("HN_MAX_ITEMS", 50),
 		HNWorkers:       getEnvInt("HN_WORKERS", 8),
 		HNRPS:           getEnvFloat("HN_RPS", 5),
@@ -33,6 +39,8 @@ func Load() (*Config, error) {
 		NVDAPIKey:       getEnv("NVD_API_KEY", ""),
 		CVESyncInterval: getEnv("CVE_SYNC_INTERVAL", "6h"),
 		CVESyncDays:     getEnvInt("CVE_SYNC_DAYS", 7),
+		LogLevel:        getEnv("LOG_LEVEL", "info"),
+		LogDir:          getEnv("LOG_DIR", "logs"),
 	}
 
 	if cfg.DatabaseURL == "" {

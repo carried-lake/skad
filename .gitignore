@@ -6,3 +6,6 @@ PLAN_DESPLIEGUE.md
 
 # Binarios compilados
 /api
+
+# Logs de runtime
+/logs

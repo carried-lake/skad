@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"sync"
 	"time"
@@ -20,17 +21,17 @@ type newsSource interface {
 }
 
 type SyncHandler struct {
-	Pool    *pgxpool.Pool
-	Client  newsSource
+	Pool     *pgxpool.Pool
+	Client   newsSource
 	MaxItems int
 	Workers  int
 }
 
 type SyncResult struct {
-	Sincronizadas int                       `json:"sincronizadas"`
-	Fallidas      int                       `json:"fallidas"`
+	Sincronizadas int                        `json:"sincronizadas"`
+	Fallidas      int                        `json:"fallidas"`
 	Categorias    map[string]CategoriaResult `json:"categorias"`
-	Errores       []string                  `json:"errores,omitempty"`
+	Errores       []string                   `json:"errores,omitempty"`
 }
 
 type CategoriaResult struct {
@@ -48,7 +49,8 @@ func (h *SyncHandler) Sync(w http.ResponseWriter, r *http.Request) {
 
 	resultado, err := h.Run(r.Context())
 	if err != nil {
-		http.Error(w, "Error sincronizando noticias: "+err.Error(), http.StatusInternalServerError)
+		slog.Error("sincronizar noticias", "error", err)
+		http.Error(w, "Error interno", http.StatusInternalServerError)
 		return
 	}
 

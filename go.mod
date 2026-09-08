@@ -15,5 +15,3 @@ require (
 	github.com/jackc/puddle/v2 v2.2.2 // indirect
 	golang.org/x/text v0.29.0 // indirect
 )
-
-replace github.com/fabian/api-noticias-y-cves => /home/fabian/Desktop/Proyectos/Repos/api-noticias-y-cves

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -89,14 +90,16 @@ func (h *NoticiasHandler) Listar(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := h.Pool.Query(r.Context(), query, args...)
 	if err != nil {
-		http.Error(w, "Error al obtener noticias: "+err.Error(), http.StatusInternalServerError)
+		slog.Error("listar noticias: consulta", "error", err)
+		http.Error(w, "Error interno", http.StatusInternalServerError)
 		return
 	}
 	defer rows.Close()
 
 	noticias, err := pgx.CollectRows(rows, pgx.RowToStructByNameLax[models.Noticia])
 	if err != nil {
-		http.Error(w, "Error al leer noticias: "+err.Error(), http.StatusInternalServerError)
+		slog.Error("listar noticias: lectura de filas", "error", err)
+		http.Error(w, "Error interno", http.StatusInternalServerError)
 		return
 	}
 
@@ -147,7 +150,8 @@ func (h *NoticiasHandler) Crear(w http.ResponseWriter, r *http.Request) {
 
 	tx, err := h.Pool.Begin(r.Context())
 	if err != nil {
-		http.Error(w, "Error al crear noticia: "+err.Error(), http.StatusInternalServerError)
+		slog.Error("crear noticia: iniciar transacción", "error", err)
+		http.Error(w, "Error interno", http.StatusInternalServerError)
 		return
 	}
 	defer tx.Rollback(r.Context())
@@ -167,7 +171,8 @@ func (h *NoticiasHandler) Crear(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		http.Error(w, "Error al crear noticia: "+err.Error(), http.StatusInternalServerError)
+		slog.Error("crear noticia: insertar", "error", err)
+		http.Error(w, "Error interno", http.StatusInternalServerError)
 		return
 	}
 
@@ -180,13 +185,15 @@ func (h *NoticiasHandler) Crear(w http.ResponseWriter, r *http.Request) {
 			 VALUES ($1, $2)
 			 ON CONFLICT (hn_id, categoria) DO NOTHING`,
 			noticia.HnID, categoria); err != nil {
-			http.Error(w, "Error al guardar categorías: "+err.Error(), http.StatusInternalServerError)
+			slog.Error("crear noticia: guardar categorías", "error", err)
+			http.Error(w, "Error interno", http.StatusInternalServerError)
 			return
 		}
 	}
 
 	if err := tx.Commit(r.Context()); err != nil {
-		http.Error(w, "Error al crear noticia: "+err.Error(), http.StatusInternalServerError)
+		slog.Error("crear noticia: commit", "error", err)
+		http.Error(w, "Error interno", http.StatusInternalServerError)
 		return
 	}
 

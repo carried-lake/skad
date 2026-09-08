@@ -12,18 +12,24 @@ import (
 	"github.com/fabian/api-noticias-y-cves/config"
 	"github.com/fabian/api-noticias-y-cves/hackernews"
 	"github.com/fabian/api-noticias-y-cves/handlers"
+	"github.com/fabian/api-noticias-y-cves/lib/log"
 	"github.com/fabian/api-noticias-y-cves/nvd"
 	"github.com/fabian/api-noticias-y-cves/supabase"
 )
 
 func main() {
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
-
 	cfg, err := config.Load()
 	if err != nil {
 		slog.Error("Error cargando configuración", "error", err)
 		os.Exit(1)
 	}
+
+	closeLog, err := log.Init(cfg.LogLevel, cfg.LogDir)
+	if err != nil {
+		slog.Error("Error inicializando logger", "error", err)
+		os.Exit(1)
+	}
+	defer closeLog()
 
 	pool, err := supabase.NewPool(cfg.DatabaseURL)
 	if err != nil {
@@ -51,7 +57,7 @@ func main() {
 
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("/api/noticias", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/noticias", handlers.RequireAuth(cfg.APIKey, func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
 			noticiasHandler.Listar(w, r)
@@ -60,9 +66,9 @@ func main() {
 		default:
 			http.Error(w, "Método no permitido", http.StatusMethodNotAllowed)
 		}
-	})
+	}))
 
-	mux.HandleFunc("/api/cves", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/cves", handlers.RequireAuth(cfg.APIKey, func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
 			cvesHandler.Listar(w, r)
@@ -71,23 +77,23 @@ func main() {
 		default:
 			http.Error(w, "Método no permitido", http.StatusMethodNotAllowed)
 		}
-	})
+	}))
 
-	mux.HandleFunc("/api/noticias/sync", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/noticias/sync", handlers.RequireAuth(cfg.APIKey, func(w http.ResponseWriter, r *http.Request) {
 		syncHandler.Sync(w, r)
-	})
+	}))
 
-	mux.HandleFunc("/api/cves/sync", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/cves/sync", handlers.RequireAuth(cfg.APIKey, func(w http.ResponseWriter, r *http.Request) {
 		cveSyncHandler.Sync(w, r)
-	})
+	}))
 
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"status":"ok"}`))
 	})
 
-	addr := ":" + cfg.ServerPort
-	server := &http.Server{Addr: addr, Handler: mux}
+	addr := cfg.ServerBind + ":" + cfg.ServerPort
+	server := &http.Server{Addr: addr, Handler: logRequests(mux)}
 
 	go startScheduler(ctx, "Hacker News", cfg.SyncInterval, func(c context.Context) (int, error) {
 		res, err := syncHandler.Run(c)
@@ -121,6 +127,29 @@ func main() {
 		slog.Error("Error iniciando servidor", "error", err)
 		os.Exit(1)
 	}
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func logRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		slog.Info("petición",
+			"método", r.Method,
+			"ruta", r.URL.Path,
+			"status", rec.status,
+			"duracion", time.Since(start))
+	})
 }
 
 func startScheduler(ctx context.Context, name, interval string, run func(context.Context) (int, error)) {

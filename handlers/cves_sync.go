@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -26,7 +27,8 @@ func (h *CVESyncHandler) Sync(w http.ResponseWriter, r *http.Request) {
 
 	sincronizados, err := h.Run(r.Context())
 	if err != nil {
-		http.Error(w, "Error sincronizando CVEs: "+err.Error(), http.StatusInternalServerError)
+		slog.Error("sincronizar cves", "error", err)
+		http.Error(w, "Error interno", http.StatusInternalServerError)
 		return
 	}
 

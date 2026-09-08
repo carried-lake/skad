@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -84,14 +85,16 @@ func (h *CVEsHandler) Listar(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := h.Pool.Query(r.Context(), query, args...)
 	if err != nil {
-		http.Error(w, "Error al obtener CVEs: "+err.Error(), http.StatusInternalServerError)
+		slog.Error("listar cves: consulta", "error", err)
+		http.Error(w, "Error interno", http.StatusInternalServerError)
 		return
 	}
 	defer rows.Close()
 
 	cves, err := pgx.CollectRows(rows, pgx.RowToStructByNameLax[models.CVE])
 	if err != nil {
-		http.Error(w, "Error al leer CVEs: "+err.Error(), http.StatusInternalServerError)
+		slog.Error("listar cves: lectura de filas", "error", err)
+		http.Error(w, "Error interno", http.StatusInternalServerError)
 		return
 	}
 
@@ -158,7 +161,8 @@ func (h *CVEsHandler) Crear(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		http.Error(w, "Error al crear CVE: "+err.Error(), http.StatusInternalServerError)
+		slog.Error("crear cve: insertar", "error", err)
+		http.Error(w, "Error interno", http.StatusInternalServerError)
 		return
 	}
 
