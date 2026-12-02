@@ -4,6 +4,12 @@
 # Documentación local (plan de despliegue, puede contener datos sensibles)
 PLAN_DESPLIEGUE.md
 
+# Artefactos temporales de revisión de diseño (gstack)
+DESIGN.md.review.*/
+
+# Configuración local de Engram (fija el proyecto en cada máquina)
+.engram/
+
 # Binarios compilados
 /api
 
