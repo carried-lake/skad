@@ -200,6 +200,8 @@ func mapper(item *hackernews.Item, categoria string) models.Noticia {
 		url = fmt.Sprintf("https://news.ycombinator.com/item?id=%d", item.ID)
 	}
 
+	fecha := time.Unix(item.Time, 0).UTC()
+
 	return models.Noticia{
 		HnID:             int64(item.ID),
 		Titulo:           item.Title,
@@ -208,7 +210,7 @@ func mapper(item *hackernews.Item, categoria string) models.Noticia {
 		Autor:            item.By,
 		Puntuacion:       item.Score,
 		Fuente:           "Hacker News",
-		FechaPublicacion: time.Unix(item.Time, 0).UTC(),
+		FechaPublicacion: &fecha,
 		Categorias:       []string{categoria},
 	}
 }

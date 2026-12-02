@@ -53,7 +53,7 @@ func TestMapper(t *testing.T) {
 		t.Fatalf("Categorias = %v, esperado [top]", n.Categorias)
 	}
 	want := time.Unix(1700000000, 0).UTC()
-	if !n.FechaPublicacion.Equal(want) {
+	if n.FechaPublicacion == nil || !n.FechaPublicacion.Equal(want) {
 		t.Fatalf("FechaPublicacion = %v, esperado %v", n.FechaPublicacion, want)
 	}
 }

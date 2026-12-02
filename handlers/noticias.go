@@ -62,18 +62,8 @@ func (h *NoticiasHandler) Listar(w http.ResponseWriter, r *http.Request) {
 		args = append(args, *hasta)
 		where = append(where, fmt.Sprintf("n.fecha_publicacion <= $%d", len(args)))
 	}
-	if cursor != nil && cursor.Fecha != nil {
-		args = append(args, *cursor.Fecha, cursor.ID)
-		f := len(args) - 1
-		id := len(args)
-		where = append(where, fmt.Sprintf(
-			"(n.fecha_publicacion IS NOT NULL AND (n.fecha_publicacion < $%d OR (n.fecha_publicacion = $%d AND n.id < $%d)))",
-			f, f, id))
-	} else if cursor != nil {
-		// Cursor sin fecha: fin de la paginación (filas NULL ya devueltas).
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(Paginated[models.Noticia]{Data: []models.Noticia{}})
-		return
+	if cond := condicionCursor("n.fecha_publicacion", "n.id", cursor, &args); cond != "" {
+		where = append(where, cond)
 	}
 
 	args = append(args, limit+1)
@@ -111,11 +101,7 @@ func (h *NoticiasHandler) Listar(w http.ResponseWriter, r *http.Request) {
 	if len(noticias) == limit+1 {
 		resp.Data = noticias[:limit]
 		last := noticias[limit-1]
-		if !last.FechaPublicacion.IsZero() {
-			fecha := last.FechaPublicacion
-			next := encodeCursor(Cursor{Fecha: &fecha, ID: last.ID})
-			resp.NextCursor = &next
-		}
+		resp.NextCursor = siguienteCursor(last.ID, last.FechaPublicacion)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -143,11 +129,6 @@ func (h *NoticiasHandler) Crear(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var fecha any
-	if !noticia.FechaPublicacion.IsZero() {
-		fecha = noticia.FechaPublicacion
-	}
-
 	tx, err := h.Pool.Begin(r.Context())
 	if err != nil {
 		slog.Error("crear noticia: iniciar transacción", "error", err)
@@ -163,7 +144,7 @@ func (h *NoticiasHandler) Crear(w http.ResponseWriter, r *http.Request) {
 		 ON CONFLICT (hn_id) DO NOTHING
 		 RETURNING id, hn_id, titulo, url, contenido, autor, puntuacion, fuente, fecha_publicacion, creado_en`,
 		noticia.HnID, noticia.Titulo, noticia.URL, noticia.Contenido,
-		noticia.Autor, noticia.Puntuacion, noticia.Fuente, fecha,
+		noticia.Autor, noticia.Puntuacion, noticia.Fuente, noticia.FechaPublicacion,
 	).Scan(&creada.ID, &creada.HnID, &creada.Titulo, &creada.URL, &creada.Contenido,
 		&creada.Autor, &creada.Puntuacion, &creada.Fuente, &creada.FechaPublicacion, &creada.CreadoEn)
 	if errors.Is(err, pgx.ErrNoRows) {

@@ -1,0 +1,332 @@
+# TODO: api-noticias-y-cves
+
+Actualizado: 2026-12-02
+Leyenda: `[ ]` pendiente, `[x]` hecho, `[~]` en curso.
+
+Ordenado por prioridad. Un ítem no se marca hecho sin evidencia: test que falla
+antes, test que pasa después o comando ejecutado con su salida.
+
+## P0: correctitud
+
+### [x] Arreglar la paginación cuando `fecha_publicacion` es nula
+
+- **Archivos:** `handlers/noticias.go:65-77`, `handlers/cves.go:65-76`,
+  `handlers/pagination.go:23-46`.
+- **Problema:** con `ORDER BY fecha DESC NULLS LAST`, el cursor con fecha
+  excluye todas las filas nulas (`fecha IS NOT NULL AND ...`). Si la página
+  termina en una fila nula, el siguiente cursor no tiene fecha y el handler
+  devuelve una lista vacía, perdiendo el resto.
+- **Fix:** si el cursor tiene fecha, incluir también las filas nulas; si el
+  cursor no tiene fecha, continuar por `fecha_publicacion IS NULL AND id < $id`.
+  Construir el cursor con `Fecha=nil` cuando la última fila no tiene fecha.
+- **Aceptación:** test con 3 filas con fecha y 3 sin fecha, `limit=2`, recorre
+  todas las filas exactamente una vez; mismo test para CVEs.
+- **Hecho 2026-12-02:** `condicionCursor` y `siguienteCursor` en
+  `handlers/pagination.go`, usados por ambos handlers. El cursor con fecha
+  incluye las filas nulas y el cursor de una fila nula sigue por `id`.
+  Evidencia: `go test ./handlers/` verde con
+  `TestCondicionCursorConFecha`, `TestCondicionCursorSinFecha`,
+  `TestSiguienteCursorSinFecha` y `TestPaginacionRecorreFechasNulasUnaVez`
+  (6 filas, `limit=2`, 3 páginas, sin repetir). El escaneo de filas NULL sigue
+  dependiendo del ítem siguiente para funcionar de punta a punta.
+
+### [x] Evitar el escaneo de `NULL` en `fecha_publicacion`
+
+- **Archivos:** `models/cve.go:11`, `models/noticia.go:14`,
+  `handlers/cves.go:196-200`, `migrations/000001_init.up.sql:13,24`.
+- **Problema:** las columnas son `timestamptz` nullable, pero los modelos usan
+  `time.Time`. Un `POST /api/cves` sin fecha guarda `NULL` y el `GET` posterior
+  puede fallar al escanear. Lo mismo aplica a noticias creadas a mano.
+- **Fix:** usar `*time.Time` en los modelos o `COALESCE` en la consulta. Si se
+  usa puntero, ajustar JSON y tests. Si se usa `COALESCE`, el fallback debe ser
+  explícito (`creado_en`) y aplicar también al cursor.
+- **Aceptación:** `POST /api/cves` sin fecha, luego `GET /api/cves` responde
+  200 con la fila; test de handler cubre el caso.
+- **Hecho 2026-12-02:** `FechaPublicacion` es `*time.Time` en `models/cve.go` y
+  `models/noticia.go`; `nullableFecha` devuelve puntero; `CVEsHandler.Pool` es
+  una interfaz mínima (`cveDB`) para inyectar un doble. Evidencia:
+  `TestCrearCVEsinFecha` (201 y `fecha_publicacion:null`) y
+  `TestListarCVEsConFechaNula` (200, fila nula y cursor sin fecha) con
+  `pgxmock`; `TestCVEFechaPublicacionNulaJSON`,
+  `TestNoticiaFechaPublicacionNulaJSON` y
+  `TestFechaPublicacionAceptaNULLDePostgres` (pgx escanea NULL en `*time.Time`).
+
+### [ ] Propagar errores de batch en el sync de CVEs
+
+- **Archivos:** `handlers/cves_sync.go:58-99`.
+- **Problema:** `results.Exec()` ignora el error y solo incrementa el contador
+  cuando no hay error. Los fallos no se loguean y el endpoint responde como si
+  todo hubiera ido bien.
+- **Fix:** ejecutar cada batch en una transacción, loguear el error con
+  `cve_id`, devolver conteo y error; `Run` decide si falla el sync completo o
+  continúa.
+- **Aceptación:** test con un lote que fuerza error; el error se ve en logs y el
+  contador no lo cuenta como sincronizado.
+
+### [ ] Drenar los schedulers antes de cerrar el pool
+
+- **Archivos:** `main.go:98-124`, `main.go:155-183`.
+- **Problema:** al recibir SIGTERM, `server.Shutdown` espera HTTP, pero los
+  goroutines de sync pueden seguir usando el pool cuando `defer pool.Close()`
+  se ejecuta.
+- **Fix:** `sync.WaitGroup` para schedulers; cancelar el contexto, esperar a que
+  terminen y recién después cerrar el pool. Timeout de drenaje configurable.
+- **Aceptación:** test o prueba manual con un sync lento y SIGTERM; el proceso
+  espera a que el sync termine o al timeout, sin panic.
+
+### [ ] Evitar syncs simultáneos
+
+- **Archivos:** `handlers/sync.go:44-59`, `handlers/cves_sync.go:22-37`,
+  `main.go:98-112`.
+- **Problema:** un `POST /api/cves/sync` manual y el scheduler pueden correr a la
+  vez. El upsert es idempotente, pero se duplica la carga y los rate limits.
+- **Fix:** mutex o `singleflight` por tipo de sync. Si ya está corriendo,
+  responder 409 con un mensaje claro o devolver el resultado en curso.
+- **Aceptación:** dos POST concurrentes no lanzan dos ingestas; test con un
+  cliente falso que cuenta llamadas.
+
+### [ ] Alinear el contrato de auth con el código
+
+- **Archivos:** `handlers/auth.go:9-12`, `handlers/auth.go:21-24`,
+  `handlers/auth_test.go:23-29`.
+- **Problema:** el comentario dice que sin API key configurada devuelve 503,
+  pero el código devuelve 401. Un cliente no sabe si el problema es su token o
+  la configuración del servidor.
+- **Fix:** elegir uno. Recomendado: 503 si `API_KEY` está vacía (servidor mal
+  configurado) y 401 si el token falta o es inválido. Actualizar comentario y
+  tests.
+- **Aceptación:** test con `apiKey=""` y POST espera 503; con key configurada y
+  token inválido espera 401.
+
+### [ ] Unificar el parseo de fechas
+
+- **Archivos:** `handlers/cves.go:174-193`, `handlers/pagination.go:75-93`.
+- **Problema:** dos listas de layouts casi iguales. Un formato aceptado en un
+  endpoint no se acepta en el otro.
+- **Fix:** un solo helper `parseFecha` con los layouts soportados; usarlo en
+  body y query.
+- **Aceptación:** tests de ambos endpoints con los mismos formatos.
+
+### [ ] Normalizar la severidad
+
+- **Archivos:** `handlers/cves.go:126-167`, `handlers/cves_sync.go:70-83`,
+  `handlers/cves.go:49-52`.
+- **Problema:** NVD devuelve `HIGH`, pero `POST /api/cves` acepta `high` y el
+  filtro compara exacto. La misma severidad puede no matchear.
+- **Fix:** normalizar a mayúsculas y trim al escribir; comparar con
+  `upper(severidad) = upper($n)`.
+- **Aceptación:** `POST` con `high`, `GET ?severidad=HIGH` devuelve la fila.
+
+### [ ] Corregir el orden de los índices de cursor
+
+- **Archivos:** `migrations/000002_categorias.up.sql:16-17`,
+  `migrations/000003_cves_indexes.up.sql:1-2`, `handlers/noticias.go:88`,
+  `handlers/cves.go:83`.
+- **Problema:** el índice usa `(fecha_publicacion DESC NULLS LAST, id)` pero la
+  query ordena `id DESC`. El índice no cubre el desempate completo.
+- **Fix:** migración aditiva con `(fecha_publicacion DESC NULLS LAST, id DESC)`
+  y borrar el índice viejo solo si no se usa.
+- **Aceptación:** `EXPLAIN (ANALYZE, BUFFERS)` muestra Index Scan sin Sort
+  adicional con datos representativos.
+
+## P1: base operativa
+
+### [ ] README
+
+- **Contenido:** qué hace, requisitos, `.env`, migraciones, cómo correr, cómo
+  correr tests, endpoints, panel, límites conocidos.
+- **Aceptación:** alguien que no conoce el repo lo levanta en menos de 10
+  minutos siguiendo el README.
+
+### [ ] CI de GitLab
+
+- **Archivo:** `.gitlab-ci.yml`.
+- **Contenido:** imagen de Go, cache de módulos, `go test ./...`,
+  `go vet ./...`, `gofmt -l .`, `go build ./...`.
+- **Aceptación:** pipeline verde en `main`; un `gofmt` roto falla el pipeline.
+
+### [ ] Health con base de datos
+
+- **Archivo:** `main.go:90-93`.
+- **Fix:** `GET /health` hace `pool.Ping` con timeout corto. 200 si responde,
+  503 si no.
+- **Aceptación:** con la base caída, health devuelve 503; con la base arriba,
+  200.
+
+### [ ] Validación de configuración
+
+- **Archivo:** `config/config.go:46-48`.
+- **Fix:** validar `SERVER_PORT`, `HN_WORKERS > 0`, `HN_RPS > 0`,
+  `CVE_SYNC_DAYS > 0` y duraciones (`SYNC_INTERVAL`, `CVE_SYNC_INTERVAL`). Un
+  intervalo inválido debe fallar al arranque, no solo loguear y omitir el
+  scheduler.
+- **Aceptación:** tests de `config.Load` con valores inválidos.
+
+### [ ] Límites de servidor
+
+- **Archivo:** `main.go:96`.
+- **Fix:** `ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, `IdleTimeout` y
+  `http.MaxBytesReader` en los handlers que leen body.
+- **Aceptación:** un body de 10 MB en `POST /api/cves` devuelve 413; un cliente
+  lento no bloquea el servidor.
+
+### [ ] `.env.example` con el panel
+
+- **Archivo:** `.env.example`.
+- **Fix:** agregar `PANEL_ENABLED=false`, `SERVER_BIND=127.0.0.1` y una nota de
+  que el panel no se expone sin auth.
+- **Aceptación:** `PANEL_ENABLED=true` con bind vacío falla al arrancar con un
+  mensaje accionable.
+
+## P2: enriquecimiento de CVEs
+
+### [ ] Migración `000004_watchlist_panel`
+
+- **Archivo:** `migrations/000004_watchlist_panel.up.sql` y `.down.sql`.
+- **Contenido:** `cves.vendor`, `cves.product`, `cves.cvss_score`,
+  `cves.cvss_vector`, `cves.updated_at`, `cve_products`, `watchlist_items`,
+  `watchlist_aliases` e índices.
+- **Aceptación:** `sqlx migrate run` desde cero y sobre una base existente;
+  `sqlx migrate revert` deja el esquema anterior.
+
+### [ ] Parsear todos los CPE de NVD
+
+- **Archivos:** `nvd/types.go:20-135`.
+- **Fix:** `Products []Product` con vendor, product y CPE de todos los
+  `cpeMatch`; `Vendor` y `Product` del primero para compatibilidad.
+- **Aceptación:** test con un payload con dos CPE devuelve dos productos.
+
+### [ ] Parsear CVSS score y vector
+
+- **Archivos:** `nvd/types.go:35-48`.
+- **Fix:** extraer `baseScore` y `vectorString` con prioridad v3.1, v4.0, v3.0,
+  v2.
+- **Aceptación:** tests con métricas de cada versión y con métricas vacías.
+
+### [ ] Upsert de CVE y productos en transacción
+
+- **Archivo:** `handlers/cves_sync.go:58-99`.
+- **Fix:** por lote, `BEGIN`, upsert de `cves`, `DELETE` de `cve_products` del
+  CVE y `INSERT` de los productos nuevos, `COMMIT`. Errores logueados.
+- **Aceptación:** una CVE con productos reemplaza los viejos, no acumula
+  duplicados; un error deja el lote sin cambios.
+
+### [ ] Backfill de CVEs viejas
+
+- **Archivo:** nuevo comando o flag en `main.go`.
+- **Fix:** leer `cve_id` sin `vendor`/`product`, consultar NVD por `cveId` con
+  rate limit y actualizar. Solo si el panel queda vacío por datos viejos.
+- **Aceptación:** una CVE vieja pasa de `producto` a `vendor`/`product` y
+  aparece en el matching.
+
+### [ ] Tests de enriquecimiento
+
+- **Archivos:** `nvd/types_test.go`, `handlers/cves_test.go`.
+- **Contenido:** CPE sucio, CPE ausente, CVSS v2/v3/v4, severidad vacía.
+- **Aceptación:** `go test ./...` verde.
+
+## P3: watchlist y matching
+
+### [ ] Store de watchlist
+
+- **Archivo:** `handlers/watchlist.go` o `watchlist/store.go`.
+- **Contenido:** listar, crear, borrar y resolver aliases. Normalizar texto con
+  `lower(btrim())` y colapsar espacios.
+- **Aceptación:** tests de normalización y de unicidad de label.
+
+### [ ] Matching exact, vendor y alias
+
+- **Archivo:** `watchlist/match.go`.
+- **Contenido:** funciones puras para decidir si un `cve_product` matchea una
+  `watchlist_item`; query SQL que devuelve etiquetas y modos.
+- **Aceptación:** tests de los tres modos, con case y espacios; una CVE con dos
+  productos devuelve una fila y dos etiquetas.
+
+### [ ] Seed mínimo
+
+- **Archivo:** `migrations/seed_watchlist.sql` o sección del README.
+- **Contenido:** PHP, Apache y PostgreSQL con vendor/product y aliases
+  conocidos.
+- **Aceptación:** después del seed y un sync, el panel muestra al menos una CVE.
+
+### [ ] Tests de matching con datos reales
+
+- **Archivo:** `watchlist/match_test.go` e integración opcional.
+- **Contenido:** fixtures de NVD con PHP, Apache HTTP Server y PostgreSQL.
+- **Aceptación:** match esperado y no match de un producto parecido.
+
+## P4: panel local
+
+### [ ] Config `PANEL_ENABLED`
+
+- **Archivos:** `config/config.go`, `.env.example`, `main.go`.
+- **Fix:** panel apagado por defecto; si se activa, exigir bind loopback.
+- **Aceptación:** `PANEL_ENABLED=false` no monta rutas; `true` con
+  `SERVER_BIND=0.0.0.0` falla al arrancar.
+
+### [ ] Handler del panel
+
+- **Archivo:** `handlers/panel.go`.
+- **Contenido:** `GET /`, `POST /watchlist`, `POST /watchlist/{id}/delete`,
+  `GET /cves/{cve_id}`.
+- **Aceptación:** tests `httptest` con store falso; alta y baja cambian el HTML;
+  detalle 404 si el CVE no existe.
+
+### [ ] Templates del panel
+
+- **Archivos:** `templates/panel.html`, `templates/cve.html`,
+  `templates/layout.html`, `static/panel.css`.
+- **Contenido:** dos columnas, filtros, tabla, estados vacíos y error. Sin JS. El
+  CSS va embebido con `//go:embed` y es el único lugar con estilos.
+- **Aceptación:** HTML válido, labels accesibles, severidad no depende solo del
+  color (palabra en español + peso + fondo, con `SIN DATOS` para nulos).
+
+### [ ] Filtros y paginación del panel
+
+- **Archivo:** `handlers/panel.go`.
+- **Contenido:** severidad, desde, hasta y límite 100, más `Ver más` por fecha
+  (`hasta = fecha de la última fila`). No usar el cursor de
+  `handlers/pagination.go`: el orden empieza por severidad y no es expresable
+  como keyset.
+- **Aceptación:** filtros combinados devuelven el subconjunto correcto; el panel
+  no trae más de 100 filas.
+
+### [ ] Performance del panel
+
+- **Fix:** medir con 1.000 CVEs y 20 etiquetas; `EXPLAIN ANALYZE` del join;
+  agregar índices si faltan.
+- **Aceptación:** respuesta menor a 1 segundo en local.
+
+## P5: futuro
+
+### [ ] Alertas por email o webhook
+
+- **Alcance:** detección de CVEs nuevas que matchean, cola, dedupe, plantilla y
+  historial de entregas.
+- **Prerrequisito:** P3 y P4.
+- **Aceptación:** una CVE nueva genera un aviso, sin duplicados.
+
+### [ ] Cruce noticias-CVEs
+
+- **Alcance:** extraer tecnologías de HN y enlazar CVEs del panel.
+- **Prerrequisito:** P2 y P3.
+- **Aceptación:** una noticia relevante enlaza al menos una CVE con precisión
+  aceptable en una muestra manual.
+
+### [ ] Auth para deploy
+
+- **Alcance:** API key con cookie HttpOnly y CSRF, o reverse proxy con basic
+  auth. Rate limit y headers.
+- **Prerrequisito:** P4.
+- **Aceptación:** el panel no responde sin credencial.
+
+## Hecho
+
+- [x] Paginación por cursor con tests unitarios.
+- [x] Auth Bearer para métodos que mutan estado, con tests.
+- [x] Parseo de fechas con tests.
+- [x] Parseo de descripción, severidad, producto y tiempo de NVD con tests.
+- [x] Sync de HN con workers, rate limit y tests de mapper.
+- [x] Logs JSON a stdout y archivo diario.
+- [x] Apagado ordenado básico del servidor HTTP.
+- [x] `go test ./...`, `go vet ./...` y `gofmt -l .` limpios al 2026-12-01.

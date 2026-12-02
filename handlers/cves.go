@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,11 +12,17 @@ import (
 
 	"github.com/fabian/api-noticias-y-cves/models"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// cveDB es el subconjunto del pool que usan los handlers de CVEs. Permite
+// inyectar un doble en los tests sin exigir una base real.
+type cveDB interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
 type CVEsHandler struct {
-	Pool *pgxpool.Pool
+	Pool cveDB
 }
 
 func (h *CVEsHandler) Listar(w http.ResponseWriter, r *http.Request) {
@@ -62,17 +69,8 @@ func (h *CVEsHandler) Listar(w http.ResponseWriter, r *http.Request) {
 		args = append(args, *hasta)
 		where = append(where, fmt.Sprintf("fecha_publicacion <= $%d", len(args)))
 	}
-	if cursor != nil && cursor.Fecha != nil {
-		args = append(args, *cursor.Fecha, cursor.ID)
-		f := len(args) - 1
-		id := len(args)
-		where = append(where, fmt.Sprintf(
-			"(fecha_publicacion IS NOT NULL AND (fecha_publicacion < $%d OR (fecha_publicacion = $%d AND id < $%d)))",
-			f, f, id))
-	} else if cursor != nil {
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(Paginated[models.CVE]{Data: []models.CVE{}})
-		return
+	if cond := condicionCursor("fecha_publicacion", "id", cursor, &args); cond != "" {
+		where = append(where, cond)
 	}
 
 	args = append(args, limit+1)
@@ -106,11 +104,7 @@ func (h *CVEsHandler) Listar(w http.ResponseWriter, r *http.Request) {
 	if len(cves) == limit+1 {
 		resp.Data = cves[:limit]
 		last := cves[limit-1]
-		if !last.FechaPublicacion.IsZero() {
-			fecha := last.FechaPublicacion
-			next := encodeCursor(Cursor{Fecha: &fecha, ID: last.ID})
-			resp.NextCursor = &next
-		}
+		resp.NextCursor = siguienteCursor(last.ID, last.FechaPublicacion)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -192,9 +186,9 @@ func parseFecha(s string) (time.Time, error) {
 	return time.Time{}, errors.New("formato no reconocido, usa YYYY-MM-DD o RFC3339")
 }
 
-func nullableFecha(fecha time.Time) any {
+func nullableFecha(fecha time.Time) *time.Time {
 	if fecha.IsZero() {
 		return nil
 	}
-	return fecha
+	return &fecha
 }
