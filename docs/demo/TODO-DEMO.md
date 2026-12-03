@@ -1,0 +1,193 @@
+# TODO-DEMO: TUI de inventario local
+
+Fecha: 2026-12-03
+Rama: `demo/tui-inventory` (spike, sin merge)
+Origen: plan de sesión del 2026-12-03. Este TODO es autocontenido.
+
+Leyenda: `[ ]` pendiente, `[~]` en curso, `[x]` hecho.
+Regla: ningún ítem se marca `[x]` sin evidencia ejecutada (comando + salida, test
+o captura). Los tiempos son de trabajo efectivo, no de reloj.
+
+## Objetivo
+
+Una TUI que descubre los servicios de esta máquina (systemd + contenedores),
+muestra su versión y los cruza contra un catálogo real de CVEs, explicando por
+qué afectan o no. Demo honesta: la máquina está al día, así que el resultado
+esperado es **0 CVEs con parche pendiente**, con 831 revisadas.
+
+## D0 · Preparación (20 min)
+
+- [x] **D0.1** Crear la rama `demo/tui-inventory` desde `main`.
+  - Evidencia: `git branch --show-current` → `demo/tui-inventory`.
+- [x] **D0.2** Levantar Postgres 16 en podman y aplicar migraciones.
+  - Comando: `podman run -d --name demo-pg --rm -e POSTGRES_PASSWORD=demo -e POSTGRES_DB=noticias -p 127.0.0.1:5433:5432 docker.io/library/postgres:16`.
+  - Migraciones: `000001_init`, `000002_categorias`, `000003_cves_indexes`.
+  - Evidencia: `podman exec -e PGPORT=5433 demo-pg psql -U postgres -d noticias -c 'select 1'` → `1`; las tres migraciones aplicaron sin error.
+  - Nota: el host no tiene `pasta` y el bridge de podman no arranca. Se usó
+    `--network host` con `-c port=5433`; Postgres escucha en `127.0.0.1:5433`,
+    equivalente funcional del mapeo pedido.
+- [x] **D0.3** Descargar el snapshot del Debian Security Tracker.
+  - Destino: `/tmp/opencode/debian-cves.json` (96 MB).
+  - Evidencia: `jq 'keys | length' /tmp/opencode/debian-cves.json` → `4256`;
+    `stat -c %s` → `96401747` bytes.
+- [x] **D0.4** Crear `demo/mapping.json` con los 12 productos curados.
+  - Claves: apache2, samba, nfs-utils, clamav, cups, exim4, openssh,
+    postgresql, mysql, mariadb, nginx, httpd.
+  - Evidencia: `jq 'keys | length' demo/mapping.json` → `12`. Cada producto
+    declara `sources`, `units`, `images` y `catalog`; solo los seis del catálogo
+    llevan `"catalog": true`.
+
+## D1 · Catálogo (45 min)
+
+- [x] **D1.1** Escribir `scripts/gen-demo-catalog.sh`.
+  - Lee el tracker y `dpkg-query`; filtra `trixie` con estado `resolved` y
+    `fixed_version`; calcula `afecta`/`no_afecta` con
+    `dpkg --compare-versions "$instalada" lt "$fixed"`.
+  - Emite `demo/catalog.json` y `demo/seed.sql`.
+  - Evidencia: `./scripts/gen-demo-catalog.sh` → genera ambos y resume
+    `831 revisadas, 0 afectan`. Además de `fixed_version` vacío se descarta
+    `fixed_version == "0"` (necesario para cuadrar con el snapshot actual).
+- [x] **D1.2** Verificar los conteos del catálogo.
+  - Esperado: apache2 261, samba 206, clamav 174, cups 109, exim4 73,
+    nfs-utils 8; total 831; `afecta` = 0.
+  - Evidencia: `jq -r '.cves | group_by(.product) | map({product: .[0].product, revisadas: length, afectan: (map(select(.status == "afecta")) | length)}) | .[] | [.product, .afectan, .revisadas] | @tsv' demo/catalog.json` →
+    apache2 `0/261`, clamav `0/174`, cups `0/109`, exim4 `0/73`,
+    nfs-utils `0/8`, samba `0/206`; total `831`.
+- [x] **D1.3** Crear `demo_cves` y cargar el seed.
+  - Tabla: `cve_id`, `product`, `severity`, `summary`, `fixed_version`,
+    `status`, `source`.
+  - Evidencia: `podman exec -i -e PGPORT=5433 demo-pg psql -U postgres -d noticias < demo/seed.sql` → `INSERT 0 831`;
+    `SELECT product, count(*), count(*) FILTER (WHERE status='afecta') FROM demo_cves GROUP BY 1;`
+    devuelve los seis productos con 0 afectan.
+- [x] **D1.4** Implementar `catalog/catalog.go`.
+  - Backends: JSON (`demo/catalog.json`) y Postgres (`DATABASE_URL`).
+  - API: `Load(ctx)`, `ByProducts(ctx, []string)`, conteos por producto.
+  - Los CVEs se ordenan por año del identificador descendente.
+  - Evidencia: `go vet ./catalog` limpio; backend Postgres probado contra
+    `demo-pg` (`snapshot=2026-12-03`, apache2 261, orden por año correcto).
+- [x] **D1.5** Tests de `catalog`.
+  - JSON de fixture, filtro por producto, conteo afectan/revisadas, producto
+    inexistente devuelve vacío y no error.
+  - Evidencia: `go test ./catalog -v` → 7 tests PASS (`TestJSON*` y
+    `TestYearOf`); `go test ./...` mantiene verdes los paquetes previos.
+
+## D2 · Discovery (75 min)
+
+- [ ] **D2.1** `discovery/runner.go`: interfaz `Runner` + implementación con
+  `exec.CommandContext` y timeout de 5 s.
+- [ ] **D2.2** `discovery/systemd.go`: parsear
+  `systemctl list-units --type=service --state=running --output=json` y
+  `systemctl show <units> -p Id -p ExecStart` en una sola llamada.
+- [ ] **D2.3** `discovery/dpkg.go`: parsear `dpkg-query -W` (paquete, fuente,
+  versión) y `dpkg-query -S` (ruta → paquete).
+- [ ] **D2.4** `discovery/podman.go`: parsear `podman ps --format json`
+  (`Names[0]`, `Image`, `State`); separar repo y tag.
+- [ ] **D2.5** `discovery/ports.go`: parsear `ss -ltnH` y devolver el set de
+  puertos a la escucha.
+- [ ] **D2.6** `discovery/mapping.go`: cargar `demo/mapping.json`; resolver
+  unidad → `ExecStart` → `dpkg -S` → fuente → producto. Fallback por nombre de
+  unidad (`nfs-server` → `nfs-utils`) y por repo de imagen (`httpd`).
+- [ ] **D2.7** `discovery/inventory.go`: merge, dedupe y filtros.
+  - Relevantes: `Mapped=true`.
+  - Todas: las 45 unidades menos internas (`systemd-*`, `dbus`, `polkit`,
+    `user@*`).
+  - Puertos mostrados = intersección mapping ∩ `ss`.
+- [ ] **D2.8** Tests de discovery con fixtures de texto.
+  - Casos: Apache con `ExecStart` real, NFS con wrapper `/bin/sh`, Samba con
+    epoch en la versión, contenedor mysql sin puertos publicados, unidad sin
+    mapeo.
+  - Evidencia: `go test ./discovery` sin ejecutar systemctl ni podman.
+
+## D3 · CLI y arranque (20 min)
+
+- [ ] **D3.1** Dispatch en `main.go`: `run` (API), `inventory`, `tui`.
+  - `tui` e `inventory` no deben exigir `DATABASE_URL`; si falta, usan
+    `--fixtures`.
+- [ ] **D3.2** `inventory --json` y `--fixtures`.
+  - Contrato: `{snapshot, services:[{name,kind,version,product,ports,cves,reviewed}], totals}`.
+- [ ] **D3.3** En modo TUI, `slog` escribe a `logs/tui.log`, no a stdout.
+- [ ] **D3.4** Verificar que TUI y JSON muestran lo mismo.
+  - Evidencia: `go run . inventory --json | jq` y comparación de conteos.
+
+## D4 · TUI (120 min)
+
+- [ ] **D4.1** `tui/model.go`: estado (`services`, `cves`, `cursor`, `focus`,
+  `filter`, `all`, `loading`, `err`, `width`, `height`).
+- [ ] **D4.2** `tui/update.go`: transiciones puras + tests.
+  - Flechas/`jk`, `tab`, `enter`, `esc`, `/`, `a`, `r`, `?`, `q`.
+  - Test: el modelo original no se muta.
+- [ ] **D4.3** `tui/view.go`: layout de dos paneles, header y footer.
+- [ ] **D4.4** `tui/commands.go`: `discoverCmd`, `catalogCmd`, `refreshCmd`.
+  - Todo el I/O acá; `update.go` no importa `os`, `exec` ni `pgx`.
+- [ ] **D4.5** Lista y detalle.
+  - Lista: nombre, versión corta, `afectan/revisadas`, ícono.
+  - Detalle: kind, unidad, versión completa, producto, puertos, resumen de
+    catálogo y hasta 15 CVEs.
+- [ ] **D4.6** Interacción.
+  - `/` filtra por nombre o producto; `a` alterna relevantes/todas; `tab`
+    cambia panel; `enter` abre popup de CVE; `esc` vuelve; `q` sale.
+- [ ] **D4.7** Estados: cargando, sin base (banner amarillo), sin mapeo (`—`),
+  sin CVEs, filtro sin resultados, terminal chica.
+- [ ] **D4.8** Tests de `commands` y `view`.
+  - `msg := cmd()` devuelve `inventoryMsg`/`cvesMsg`/`errMsg`.
+  - Un golden 100x30 con `tea.WithColorProfile(colorprofile.ASCII)`.
+
+## D5 · Estilo lazygit (45 min)
+
+- [ ] **D5.1** `tui/styles.go` con la paleta del plan (foco verde, header azul,
+  selección `#2a2e3a`, ok/ALTA/MEDIA/BAJA/sin dato).
+- [ ] **D5.2** Bordes redondeados, borde verde en panel activo y gris en el
+  inactivo.
+- [ ] **D5.3** Header con hostname y conteos; footer con teclas en verde y
+  etiquetas en gris.
+- [ ] **D5.4** Popup de CVE con descripción completa y `esc` para cerrar; modal
+  de ayuda con `?`.
+- [ ] **D5.5** Resize y `NO_COLOR`/`--no-color` sin perder información.
+- [ ] **D5.6** Revisar a 120x32 y 80x24; sin cortes ni panic.
+
+## D6 · Ensayo y demo (30 min)
+
+- [ ] **D6.1** Guion de 90 s: abrir, navegar a apache2, mostrar `0/261` y una
+  CVE con su versión corregida, abrir popup, `a`, `?`, salir, `inventory --json`.
+- [ ] **D6.2** Contingencia: bajar Postgres y verificar el banner; `--fixtures`
+  sigue mostrando el catálogo.
+- [ ] **D6.3** Grabar un video de respaldo de 60–90 s.
+- [ ] **D6.4** Suite completa: `go test ./...`, `go vet ./...`, `gofmt -l .`.
+
+## Definición de terminado
+
+- `go run . tui` abre sin base y muestra al menos 6 servicios systemd con
+  versión; con `a`, las 45 unidades.
+- `apache2` muestra `0/261`, y el detalle lista CVEs con la versión que las
+  corrigió.
+- `smbd`, `clamav-daemon`, `cups`, `exim4` y `nfs-server` muestran sus conteos.
+- El contenedor `mysql` muestra `—` y `sin mapeo`/`sin catálogo`, nunca `0`.
+- `inventory --json` coincide con la TUI.
+- Con Postgres caído, la TUI sigue mostrando el inventario y un banner.
+- `go test ./...`, `go vet ./...` y `gofmt -l .` verdes; los 27 tests previos
+  siguen pasando.
+- Demo ensayada y grabación de respaldo lista.
+
+## Límites que la UI debe decir
+
+- `0/261` = 0 afectan de 261 revisadas en este catálogo; no significa "seguro".
+- Catálogo = CVEs con parche en Debian trixie, snapshot 2026-12-03.
+- Severidad = urgencia Debian, no CVSS.
+- Estado calculado al generar el snapshot con `dpkg --compare-versions`.
+- Contenedores: imagen y tag; sin catálogo, `—`.
+- Sin sync en vivo.
+
+## Fuera de alcance
+
+- Contenedor vulnerable artificial.
+- Sync NVD y llamadas de red durante la demo.
+- Edición de watchlist, panel web, alertas.
+- Comparación de versiones Debian en runtime.
+- Soporte para otras distros o macOS.
+- Merge a `main`, cambios en `DESIGN.md`/`ROADMAP.md`/`openspec/`.
+
+## Después de la demo
+
+- Abrir `/opsx-propose "inventario local de servicios y matching de CVEs"`.
+- Decidir si el descubrimiento reemplaza o complementa la watchlist.
+- Evaluar comparación de versiones en runtime y sync real de CVEs.

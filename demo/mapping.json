@@ -1,0 +1,86 @@
+{
+  "apache2": {
+    "label": "Apache HTTP Server",
+    "sources": ["apache2"],
+    "units": ["apache2"],
+    "images": [],
+    "catalog": true
+  },
+  "samba": {
+    "label": "Samba",
+    "sources": ["samba"],
+    "units": ["smbd", "nmbd", "winbind", "samba"],
+    "images": ["samba"],
+    "catalog": true
+  },
+  "nfs-utils": {
+    "label": "NFS",
+    "sources": ["nfs-utils"],
+    "units": ["nfs-server", "nfs-mountd", "nfs-idmapd", "nfsdcld", "rpc-statd", "rpcbind", "nfs-blkmap"],
+    "images": [],
+    "catalog": true
+  },
+  "clamav": {
+    "label": "ClamAV",
+    "sources": ["clamav"],
+    "units": ["clamav-daemon", "clamav-freshclam"],
+    "images": ["clamav"],
+    "catalog": true
+  },
+  "cups": {
+    "label": "CUPS",
+    "sources": ["cups"],
+    "units": ["cups", "cups-browsed"],
+    "images": [],
+    "catalog": true
+  },
+  "exim4": {
+    "label": "Exim",
+    "sources": ["exim4"],
+    "units": ["exim4"],
+    "images": [],
+    "catalog": true
+  },
+  "openssh": {
+    "label": "OpenSSH",
+    "sources": ["openssh"],
+    "units": ["ssh", "sshd"],
+    "images": [],
+    "catalog": false
+  },
+  "postgresql": {
+    "label": "PostgreSQL",
+    "sources": ["postgresql-16", "postgresql"],
+    "units": ["postgresql", "postgresql@16-main"],
+    "images": ["postgres"],
+    "catalog": false
+  },
+  "mysql": {
+    "label": "MySQL",
+    "sources": ["mysql-server-8.0", "mysql-server"],
+    "units": ["mysql", "mysqld"],
+    "images": ["mysql"],
+    "catalog": false
+  },
+  "mariadb": {
+    "label": "MariaDB",
+    "sources": ["mariadb"],
+    "units": ["mariadb", "mariadbd"],
+    "images": ["mariadb"],
+    "catalog": false
+  },
+  "nginx": {
+    "label": "nginx",
+    "sources": ["nginx"],
+    "units": ["nginx"],
+    "images": ["nginx"],
+    "catalog": false
+  },
+  "httpd": {
+    "label": "Apache httpd (contenedor)",
+    "sources": [],
+    "units": ["httpd"],
+    "images": ["httpd"],
+    "catalog": false
+  }
+}
