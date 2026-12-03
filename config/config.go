@@ -24,7 +24,22 @@ type Config struct {
 	LogDir          string
 }
 
+// Load carga la configuración y exige DATABASE_URL. Es la variante que usa la
+// API.
 func Load() (*Config, error) {
+	cfg, err := LoadOptional()
+	if err != nil {
+		return nil, err
+	}
+	if cfg.DatabaseURL == "" {
+		return nil, errors.New("config: DATABASE_URL no está definida en el entorno")
+	}
+	return cfg, nil
+}
+
+// LoadOptional carga la configuración sin exigir DATABASE_URL. La usan los
+// comandos de demo (`inventory` y `tui`), que pueden trabajar con fixtures.
+func LoadOptional() (*Config, error) {
 	_ = godotenv.Load()
 
 	cfg := &Config{
@@ -41,10 +56,6 @@ func Load() (*Config, error) {
 		CVESyncDays:     getEnvInt("CVE_SYNC_DAYS", 7),
 		LogLevel:        getEnv("LOG_LEVEL", "info"),
 		LogDir:          getEnv("LOG_DIR", "logs"),
-	}
-
-	if cfg.DatabaseURL == "" {
-		return nil, errors.New("config: DATABASE_URL no está definida en el entorno")
 	}
 
 	return cfg, nil

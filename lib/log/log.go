@@ -35,6 +35,34 @@ func Init(level, dir string) (func() error, error) {
 	return file.Close, nil
 }
 
+// InitFile configura slog para escribir solo en path, sin tocar stdout. La TUI
+// usa este modo para que la interfaz no se mezcle con los logs.
+func InitFile(level, path string) (func() error, error) {
+	lvl, err := parseLevel(level)
+	if err != nil {
+		return nil, err
+	}
+	if path == "" {
+		return nil, fmt.Errorf("log: ruta de archivo vacía")
+	}
+
+	if dir := filepath.Dir(path); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return nil, fmt.Errorf("log: no se pudo crear %s: %w", dir, err)
+		}
+	}
+
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return nil, fmt.Errorf("log: no se pudo abrir %s: %w", path, err)
+	}
+
+	handler := slog.NewJSONHandler(file, &slog.HandlerOptions{Level: lvl})
+	slog.SetDefault(slog.New(handler))
+
+	return file.Close, nil
+}
+
 func parseLevel(s string) (slog.Level, error) {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "", "info":

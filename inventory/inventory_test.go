@@ -1,0 +1,200 @@
+package inventory
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/fabian/api-noticias-y-cves/discovery"
+)
+
+type fakeRunner struct {
+	outputs map[string][]byte
+}
+
+func (f *fakeRunner) Run(_ context.Context, name string, args ...string) ([]byte, error) {
+	key := name
+	if len(args) > 0 {
+		key += " " + args[0]
+	}
+	if out, ok := f.outputs[key]; ok {
+		return out, nil
+	}
+	return nil, nil
+}
+
+func writeFile(t *testing.T, name, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatalf("escribir %s: %v", name, err)
+	}
+	return path
+}
+
+const testMapping = `{
+  "apache2": {
+    "label": "Apache HTTP Server",
+    "sources": ["apache2"],
+    "units": ["apache2"],
+    "images": [],
+    "ports": [80, 443],
+    "catalog": true
+  }
+}`
+
+const testCatalog = `{
+  "snapshot": "2026-12-03",
+  "products": [{"name": "apache2", "source": "apache2", "installed_version": "2.4.66-1", "reviewed": 2, "affecting": 1}],
+  "cves": [
+    {"cve_id": "CVE-2026-0002", "product": "apache2", "severity": "ALTA", "summary": "uno", "fixed_version": "2.4.67-1", "status": "afecta", "source": "apache2"},
+    {"cve_id": "CVE-2025-0001", "product": "apache2", "severity": "MEDIA", "summary": "dos", "fixed_version": "2.4.66-1", "status": "no_afecta", "source": "apache2"}
+  ]
+}`
+
+func TestLoadFixturesCruzaInventarioYCatalogo(t *testing.T) {
+	runner := &fakeRunner{outputs: map[string][]byte{
+		"systemctl list-units": []byte(`[{"unit":"apache2.service","description":"Apache"}]`),
+		"systemctl show": []byte(`Id=apache2.service
+ExecStart={ path=/usr/sbin/apache2 ; argv[]=/usr/sbin/apache2 -k start ; }
+
+`),
+		"dpkg-query -W": []byte("apache2\tapache2\t2.4.66-1\n"),
+		"dpkg-query -S": []byte("apache2: /usr/sbin/apache2\n"),
+		"ss -ltnH":      []byte("LISTEN 0 511 0.0.0.0:80 0.0.0.0:*\n"),
+		"podman ps":     []byte(`[]`),
+	}}
+
+	bundle, err := Load(context.Background(), Options{
+		MappingPath: writeFile(t, "mapping.json", testMapping),
+		CatalogPath: writeFile(t, "catalog.json", testCatalog),
+		Fixtures:    true,
+		Runner:      runner,
+	})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	defer bundle.Close()
+
+	if bundle.Source != SourceFixtures {
+		t.Fatalf("origen = %q, quiero %q", bundle.Source, SourceFixtures)
+	}
+	if bundle.Snapshot != "2026-12-03" {
+		t.Fatalf("snapshot = %q", bundle.Snapshot)
+	}
+
+	if len(bundle.Inventory.Services) != 1 {
+		t.Fatalf("servicios = %+v", bundle.Inventory.Services)
+	}
+	service := bundle.Inventory.Services[0]
+	if service.Name != "apache2" || service.Product != "apache2" {
+		t.Fatalf("servicio = %+v", service)
+	}
+	if service.Version != "2.4.66-1" {
+		t.Fatalf("versión = %q", service.Version)
+	}
+	if len(service.Ports) != 1 || service.Ports[0] != 80 {
+		t.Fatalf("puertos = %+v", service.Ports)
+	}
+	if service.CVEs != 1 || service.Reviewed != 2 {
+		t.Fatalf("conteos = %d/%d", service.CVEs, service.Reviewed)
+	}
+
+	want := struct {
+		Services  int
+		All       int
+		Mapped    int
+		Reviewed  int
+		Affecting int
+	}{1, 1, 1, 2, 1}
+	got := bundle.Inventory.Totals
+	if got.Services != want.Services || got.All != want.All || got.Mapped != want.Mapped ||
+		got.Reviewed != want.Reviewed || got.Affecting != want.Affecting {
+		t.Fatalf("totales = %+v", got)
+	}
+}
+
+func TestContratoJSONDelInventario(t *testing.T) {
+	inv := &discovery.Inventory{
+		Snapshot: "2026-12-03",
+		Services: []discovery.Service{{
+			Name:     "apache2",
+			Kind:     discovery.KindSystemd,
+			Version:  "2.4.66",
+			Product:  "apache2",
+			Ports:    []int{80},
+			CVEs:     0,
+			Reviewed: 261,
+			Unit:     "apache2.service",
+			Mapped:   true,
+			Catalog:  true,
+		}},
+		Totals: discovery.Totals{Services: 1, All: 1, Mapped: 1, Reviewed: 261},
+	}
+
+	raw, err := json.Marshal(inv)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	for _, key := range []string{"snapshot", "services", "totals"} {
+		if _, ok := top[key]; !ok {
+			t.Fatalf("falta %q en el contrato: %s", key, raw)
+		}
+	}
+	for _, key := range []string{"all", "warnings"} {
+		if _, ok := top[key]; ok {
+			t.Fatalf("%q no debe viajar en el JSON: %s", key, raw)
+		}
+	}
+
+	var services []map[string]json.RawMessage
+	if err := json.Unmarshal(top["services"], &services); err != nil {
+		t.Fatalf("services: %v", err)
+	}
+	want := []string{"name", "kind", "version", "product", "ports", "cves", "reviewed"}
+	for _, key := range want {
+		if _, ok := services[0][key]; !ok {
+			t.Fatalf("falta services[0].%s: %s", key, raw)
+		}
+	}
+	for _, key := range []string{"unit", "image", "label", "mapped", "catalog"} {
+		if _, ok := services[0][key]; ok {
+			t.Fatalf("services[0].%s es interno y no debe viajar: %s", key, raw)
+		}
+	}
+}
+
+func TestLoadConBaseCaidaCaeAFixtures(t *testing.T) {
+	runner := &fakeRunner{outputs: map[string][]byte{
+		"systemctl list-units": []byte(`[]`),
+		"systemctl show":       []byte(""),
+		"dpkg-query -W":        []byte(""),
+		"ss -ltnH":             []byte(""),
+		"podman ps":            []byte(`[]`),
+	}}
+
+	bundle, err := Load(context.Background(), Options{
+		MappingPath: writeFile(t, "mapping.json", testMapping),
+		CatalogPath: writeFile(t, "catalog.json", testCatalog),
+		DatabaseURL: "postgres://demo:demo@127.0.0.1:1/noticias?connect_timeout=1",
+		Runner:      runner,
+	})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	defer bundle.Close()
+
+	if bundle.Source != SourceFixtures {
+		t.Fatalf("origen = %q, quiero %q", bundle.Source, SourceFixtures)
+	}
+	if len(bundle.Warnings) == 0 {
+		t.Fatal("esperaba un warning por la base caída")
+	}
+}

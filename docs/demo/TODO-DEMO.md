@@ -125,14 +125,24 @@ esperado es **0 CVEs con parche pendiente**, con 831 revisadas.
 
 ## D3 · CLI y arranque (20 min)
 
-- [ ] **D3.1** Dispatch en `main.go`: `run` (API), `inventory`, `tui`.
+- [x] **D3.1** Dispatch en `main.go`: `run` (API), `inventory`, `tui`.
   - `tui` e `inventory` no deben exigir `DATABASE_URL`; si falta, usan
     `--fixtures`.
-- [ ] **D3.2** `inventory --json` y `--fixtures`.
+  - Evidencia: `env -u DATABASE_URL go run . inventory --json` sale con 0 y
+    usa el catálogo JSON; sin argumentos, `go run .` conserva el error de
+    `DATABASE_URL` de la API. `tui` enruta al arranque de D4 y ya deja los
+    logs fuera de stdout.
+- [x] **D3.2** `inventory --json` y `--fixtures`.
   - Contrato: `{snapshot, services:[{name,kind,version,product,ports,cves,reviewed}], totals}`.
-- [ ] **D3.3** En modo TUI, `slog` escribe a `logs/tui.log`, no a stdout.
+  - Evidencia: `env -u DATABASE_URL go run . inventory --fixtures --json | jq`
+    → `snapshot=2026-12-03`, `totals={services:16,all:39,mapped:16,reviewed:831,affecting:0}`,
+    `apache2` `0/261` con puerto `[80]`, `compras-mysql8` `0/0` (sin catálogo).
+- [x] **D3.3** En modo TUI, `slog` escribe a `logs/tui.log`, no a stdout.
+  - Evidencia: `env -u DATABASE_URL go run . tui --fixtures` → stdout vacío y
+    `cat logs/tui.log` → `{"msg":"TUI preparada","servicios":16,"todas":39,"origen_catalogo":"fixtures"}`.
 - [ ] **D3.4** Verificar que TUI y JSON muestran lo mismo.
   - Evidencia: `go run . inventory --json | jq` y comparación de conteos.
+  - Bloqueado: la TUI interactiva llega en D4; se compara al cerrar D4.
 
 ## D4 · TUI (120 min)
 
