@@ -1,7 +1,9 @@
 # TODO-DEMO: TUI de inventario local
 
 Fecha: 2026-12-03
-Rama: `demo/tui-inventory` (spike, sin merge)
+Estado: **cerrado** el 2026-12-03.
+Rama: `demo/tui-inventory`, mergeada a `main` en `61ee491`; el resto del trabajo
+continuó en `main`.
 Origen: plan de sesión del 2026-12-03. Este TODO es autocontenido.
 Guía de uso de la demo: [`README.md`](README.md).
 
@@ -272,6 +274,27 @@ esperado es **0 CVEs con parche pendiente**, con 831 revisadas.
     `gofmt -l .` → sin salida. `inventory --fixtures --json` sigue en
     `services=16`, `all=39`, `reviewed=831`, `affecting=0`.
 
+## Cierre (2026-12-03)
+
+Verificación final repetida al cerrar, sobre `main` en `15c327f` y con Go 1.27.4
+(`/home/fabian/.local/go/bin/go`):
+
+- `env -u DATABASE_URL go test ./... -count=1` → exit 0; `catalog`, `discovery`,
+  `handlers`, `inventory`, `models`, `nvd` y `tui` en `ok`.
+- `go vet ./...` → exit 0.
+- `gofmt -l .` → sin salida.
+- `env -u DATABASE_URL go run . inventory --fixtures --json` →
+  `snapshot=2026-12-03`,
+  `totals={services:16,all:39,mapped:16,reviewed:831,affecting:0}`,
+  `apache2 0/261` con `ports=[80]` y `compras-mysql8 0/0` con `ports=[]`.
+- `jq '{snapshot, total: (.cves|length)}' demo/catalog.json` →
+  `{snapshot:"2026-12-03", total:831}`.
+
+El cambio OpenSpec `add-local-inventory-tui` (24/24 tareas, delta specs ya
+sincronizados) se archivó en
+`openspec/changes/archive/2026-12-03-add-local-inventory-tui/`. La demo queda
+cerrada; cualquier evolución del inventario local se abre como cambio nuevo.
+
 ## Definición de terminado
 
 - `go run . tui` abre sin base y muestra al menos 6 servicios systemd con
@@ -302,10 +325,13 @@ esperado es **0 CVEs con parche pendiente**, con 831 revisadas.
 - Edición de watchlist, panel web, alertas.
 - Comparación de versiones Debian en runtime.
 - Soporte para otras distros o macOS.
-- Merge a `main`, cambios en `DESIGN.md`/`ROADMAP.md`/`openspec/`.
+- Cambios en `DESIGN.md`/`ROADMAP.md`.
+- Mantener el spike sin merge: se mergeó en `61ee491` y el resto del trabajo
+  continuó en `main`; la documentación OpenSpec se agregó al cerrar.
 
 ## Después de la demo
 
-- Abrir `/opsx-propose "inventario local de servicios y matching de CVEs"`.
-- Decidir si el descubrimiento reemplaza o complementa la watchlist.
-- Evaluar comparación de versiones en runtime y sync real de CVEs.
+- [x] Abrir `/opsx-propose "inventario local de servicios y matching de CVEs"`.
+  Se materializó como `add-local-inventory-tui` y se archivó el 2026-12-03.
+- [ ] Decidir si el descubrimiento reemplaza o complementa la watchlist.
+- [ ] Evaluar comparación de versiones en runtime y sync real de CVEs.
