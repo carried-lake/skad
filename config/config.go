@@ -20,6 +20,7 @@ type Config struct {
 	NVDAPIKey       string
 	CVESyncInterval string
 	CVESyncDays     int
+	ShutdownTimeout string
 	LogLevel        string
 	LogDir          string
 }
@@ -54,6 +55,7 @@ func LoadOptional() (*Config, error) {
 		NVDAPIKey:       getEnv("NVD_API_KEY", ""),
 		CVESyncInterval: getEnv("CVE_SYNC_INTERVAL", "6h"),
 		CVESyncDays:     getEnvInt("CVE_SYNC_DAYS", 7),
+		ShutdownTimeout: getEnv("SHUTDOWN_TIMEOUT", "10s"),
 		LogLevel:        getEnv("LOG_LEVEL", "info"),
 		LogDir:          getEnv("LOG_DIR", "logs"),
 	}

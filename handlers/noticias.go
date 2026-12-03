@@ -67,14 +67,20 @@ func (h *NoticiasHandler) Listar(w http.ResponseWriter, r *http.Request) {
 	}
 
 	args = append(args, limit+1)
+	// La subquery correlacionada agrega categorías solo para las filas que
+	// entran en el LIMIT. Con GROUP BY, Postgres debía agrupar y ordenar las
+	// 20k filas antes de recortar, y el índice de cursor no podía evitar el
+	// Sort.
 	query := fmt.Sprintf(`
 		SELECT n.id, n.hn_id, n.titulo, n.url, n.contenido, n.autor, n.puntuacion, n.fuente,
 		       n.fecha_publicacion, n.creado_en,
-		       COALESCE(array_agg(c.categoria ORDER BY c.categoria) FILTER (WHERE c.categoria IS NOT NULL), '{}') AS categorias
+		       COALESCE((
+		           SELECT array_agg(c.categoria ORDER BY c.categoria)
+		           FROM public.noticias_categorias c
+		           WHERE c.hn_id = n.hn_id
+		       ), '{}') AS categorias
 		FROM noticias_hn n
-		LEFT JOIN public.noticias_categorias c ON c.hn_id = n.hn_id
 		WHERE %s
-		GROUP BY n.id
 		ORDER BY n.fecha_publicacion DESC NULLS LAST, n.id DESC
 		LIMIT $%d`, strings.Join(where, " AND "), len(args))
 

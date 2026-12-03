@@ -25,6 +25,10 @@ requisitos del MVP.
 - Sync de HN por categorías con rate limit y workers; sync de NVD por ventana de
   días.
 - Auth Bearer solo para métodos que mutan estado; GET público.
+- P0 de correctitud cerrado: paginación con fechas nulas, escaneo de `NULL`,
+  lotes de sync transaccionales, drenaje de schedulers, sync exclusivo por tipo,
+  auth 503/401, fechas y severidad normalizadas, e índices de cursor alineados
+  con el orden keyset.
 - Logs JSON a stdout y archivo diario; apagado ordenado básico.
 - Tests unitarios verdes; `go vet` y `gofmt` limpios.
 - Sin README, sin CI, sin panel, sin watchlist, sin vendor/CPE normalizado y sin

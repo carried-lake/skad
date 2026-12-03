@@ -16,6 +16,7 @@ func TestParseFecha(t *testing.T) {
 		{"solo fecha", "2024-01-02", false, time.Date(2024, 1, 2, 0, 0, 0, 0, time.UTC)},
 		{"rfc3339", "2024-01-02T15:04:05Z", false, time.Date(2024, 1, 2, 15, 4, 5, 0, time.UTC)},
 		{"con offset", "2024-01-02T15:04:05+02:00", false, time.Date(2024, 1, 2, 13, 4, 5, 0, time.UTC)},
+		{"sin zona", "2024-01-02T15:04:05", false, time.Date(2024, 1, 2, 15, 4, 5, 0, time.UTC)},
 		{"espacio", "2024-01-02 15:04:05", false, time.Date(2024, 1, 2, 15, 4, 5, 0, time.UTC)},
 		{"invalida", "02/01/2024", true, time.Time{}},
 	}

@@ -108,23 +108,3 @@ func parseRango(r *http.Request) (desde, hasta *time.Time, err error) {
 	}
 	return desde, hasta, nil
 }
-
-func parseFechaParam(s string) (*time.Time, error) {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return nil, nil
-	}
-
-	layouts := []string{
-		time.RFC3339Nano,
-		time.RFC3339,
-		"2006-01-02",
-	}
-	for _, layout := range layouts {
-		if t, err := time.Parse(layout, s); err == nil {
-			t = t.UTC()
-			return &t, nil
-		}
-	}
-	return nil, errors.New("fecha inválida, usa YYYY-MM-DD o RFC3339")
-}

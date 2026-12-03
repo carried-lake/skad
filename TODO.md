@@ -51,7 +51,7 @@ antes, test que pasa después o comando ejecutado con su salida.
   `TestNoticiaFechaPublicacionNulaJSON` y
   `TestFechaPublicacionAceptaNULLDePostgres` (pgx escanea NULL en `*time.Time`).
 
-### [ ] Propagar errores de batch en el sync de CVEs
+### [x] Propagar errores de batch en el sync de CVEs
 
 - **Archivos:** `handlers/cves_sync.go:58-99`.
 - **Problema:** `results.Exec()` ignora el error y solo incrementa el contador
@@ -62,8 +62,17 @@ antes, test que pasa después o comando ejecutado con su salida.
   continúa.
 - **Aceptación:** test con un lote que fuerza error; el error se ve en logs y el
   contador no lo cuenta como sincronizado.
+- **Hecho 2026-12-03:** `persistBatch` abre una transacción por lote, ejecuta el
+  `pgx.Batch` y hace `COMMIT` solo si todas las filas pasan; ante el primer
+  error registra `cve_id` y `error`, hace `ROLLBACK` y devuelve `(0, error)`.
+  `persist` acumula solo lotes confirmados y `Run` propaga el error (falla el
+  sync completo, sin seguir golpeando la base). Evidencia:
+  `TestPersistCVEConfirmaLote` (2 confirmados), `TestPersistCVERevierteLoteYRegistraError`
+  (rollback, contador 0 y log con `cve-2024-2`) y
+  `TestPersistCVELoteVacioNoAbreTransaccion`, con `go test ./handlers/` verde;
+  `go vet ./...`, `go build ./...` y `go test ./...` limpios.
 
-### [ ] Drenar los schedulers antes de cerrar el pool
+### [x] Drenar los schedulers antes de cerrar el pool
 
 - **Archivos:** `main.go:98-124`, `main.go:155-183`.
 - **Problema:** al recibir SIGTERM, `server.Shutdown` espera HTTP, pero los
@@ -73,8 +82,20 @@ antes, test que pasa después o comando ejecutado con su salida.
   terminen y recién después cerrar el pool. Timeout de drenaje configurable.
 - **Aceptación:** test o prueba manual con un sync lento y SIGTERM; el proceso
   espera a que el sync termine o al timeout, sin panic.
+- **Hecho 2026-12-03:** `schedulerGroup` agrupa ambos schedulers con un
+  `sync.WaitGroup`; `tickCtx` corta los ticks y `runCtx` permite cancelar syncs
+  en curso solo si vence el drenaje. En `runServer` el apagado espera
+  `server.Shutdown` (con `server.Close` de respaldo) y luego a los schedulers
+  antes de que el `defer pool.Close()` cierre el pool. El presupuesto total es
+  `SHUTDOWN_TIMEOUT` (default `10s`, validado al arrancar y documentado en
+  `.env.example`), con 2 s extra de gracia tras cancelar. Evidencia:
+  `TestSchedulerDrenaSyncEnCurso` (no vuelve antes de liberar el sync y no
+  dispara un tick extra), `TestSchedulerWaitAgotaTimeout`,
+  `TestSchedulerCancelarRunCtxLiberaSyncColgado`,
+  `TestSchedulerIntervaloInvalidoNoArranca` y `TestParseDrainTimeout`;
+  `go test . -race -count=3` verde y `go test ./...` completo verde.
 
-### [ ] Evitar syncs simultáneos
+### [x] Evitar syncs simultáneos
 
 - **Archivos:** `handlers/sync.go:44-59`, `handlers/cves_sync.go:22-37`,
   `main.go:98-112`.
@@ -84,8 +105,19 @@ antes, test que pasa después o comando ejecutado con su salida.
   responder 409 con un mensaje claro o devolver el resultado en curso.
 - **Aceptación:** dos POST concurrentes no lanzan dos ingestas; test con un
   cliente falso que cuenta llamadas.
+- **Hecho 2026-12-03:** `SyncHandler.Run` y `CVESyncHandler.Run` hacen
+  `mu.TryLock()`; si ya hay una ingesta del mismo tipo devuelven
+  `ErrSyncEnCurso`. El handler HTTP responde 409 con un mensaje explícito y el
+  scheduler loguea la omisión como info, sin duplicar llamadas a HN o NVD.
+  `CVESyncHandler.Client` pasó del `*nvd.Client` concreto a la interfaz
+  `cveSource` para inyectar el doble. Evidencia:
+  `TestSyncHandlerRechazaSyncSimultaneo` y
+  `TestCVESyncHandlerRechazaSyncSimultaneo` (segundo POST 409, cliente falso
+  con una sola llamada, primer POST termina 200) con
+  `go test ./handlers/ -race -count=3` verde; `go test ./... -race`,
+  `go vet ./...` y `go build ./...` limpios.
 
-### [ ] Alinear el contrato de auth con el código
+### [x] Alinear el contrato de auth con el código
 
 - **Archivos:** `handlers/auth.go:9-12`, `handlers/auth.go:21-24`,
   `handlers/auth_test.go:23-29`.
@@ -97,8 +129,15 @@ antes, test que pasa después o comando ejecutado con su salida.
   tests.
 - **Aceptación:** test con `apiKey=""` y POST espera 503; con key configurada y
   token inválido espera 401.
+- **Hecho 2026-12-03:** `RequireAuth` comprueba primero si `apiKey` está vacía
+  y devuelve 503 (`Servicio no disponible: API_KEY no configurada`) sin
+  `WWW-Authenticate`; con key configurada, token ausente o inválido devuelve
+  401 con el challenge Bearer. Los GET/HEAD/OPTIONS siguen públicos en ambos
+  casos. Evidencia: `TestRequireAuth` cubre POST con `apiKey=""` (con y sin
+  header) → 503 y token inválido → 401; `go test ./handlers/` verde y
+  `go test ./... -race`, `go vet ./...` y `go build ./...` limpios.
 
-### [ ] Unificar el parseo de fechas
+### [x] Unificar el parseo de fechas
 
 - **Archivos:** `handlers/cves.go:174-193`, `handlers/pagination.go:75-93`.
 - **Problema:** dos listas de layouts casi iguales. Un formato aceptado en un
@@ -106,8 +145,17 @@ antes, test que pasa después o comando ejecutado con su salida.
 - **Fix:** un solo helper `parseFecha` con los layouts soportados; usarlo en
   body y query.
 - **Aceptación:** tests de ambos endpoints con los mismos formatos.
+- **Hecho 2026-12-03:** `handlers/fechas.go` centraliza `layoutsFecha`,
+  `parseFecha` y `parseFechaParam`; el body de `POST /api/cves` y los parámetros
+  `?desde`/`?hasta` usan el mismo helper y aceptan los cinco formatos
+  (RFC3339Nano, RFC3339, fecha sola, sin zona y con espacio). Se eliminó la
+  lista duplicada de `cves.go` y `pagination.go`. Evidencia:
+  `TestParseFecha` ampliado con `sin zona` y
+  `TestParseRangoMismosFormatosQueBody` (compara query y body para los cinco
+  formatos) con `go test ./handlers/` verde; `go test ./... -race`,
+  `go vet ./...` y `go build ./...` limpios.
 
-### [ ] Normalizar la severidad
+### [x] Normalizar la severidad
 
 - **Archivos:** `handlers/cves.go:126-167`, `handlers/cves_sync.go:70-83`,
   `handlers/cves.go:49-52`.
@@ -116,8 +164,16 @@ antes, test que pasa después o comando ejecutado con su salida.
 - **Fix:** normalizar a mayúsculas y trim al escribir; comparar con
   `upper(severidad) = upper($n)`.
 - **Aceptación:** `POST` con `high`, `GET ?severidad=HIGH` devuelve la fila.
+- **Hecho 2026-12-03:** `normalizarSeveridad` (`upper(trim())`) se aplica al
+  crear por POST, al persistir lotes de NVD y al filtro de listado; la query
+  compara con `UPPER(severidad) = UPPER($n)` para cubrir filas antiguas en
+  minúsculas. Evidencia: `TestNormalizarSeveridad`,
+  `TestCrearYListarCVESeveridadNormalizada` (POST `high` guarda `HIGH` y GET
+  `?severidad=HIGH` devuelve la fila) y `TestPersistCVEConfirmaLote` con
+  severidades `" high "`/`"low"` normalizadas a `HIGH`/`LOW`; `go test ./... -race`,
+  `go vet ./...` y `go build ./...` limpios.
 
-### [ ] Corregir el orden de los índices de cursor
+### [x] Corregir el orden de los índices de cursor
 
 - **Archivos:** `migrations/000002_categorias.up.sql:16-17`,
   `migrations/000003_cves_indexes.up.sql:1-2`, `handlers/noticias.go:88`,
@@ -128,6 +184,19 @@ antes, test que pasa después o comando ejecutado con su salida.
   y borrar el índice viejo solo si no se usa.
 - **Aceptación:** `EXPLAIN (ANALYZE, BUFFERS)` muestra Index Scan sin Sort
   adicional con datos representativos.
+- **Hecho 2026-12-03:** migración aditiva `000004_cursor_indexes` que recrea
+  ambos índices como `(fecha_publicacion DESC NULLS LAST, id DESC)` y revierte
+  al orden anterior en el `.down.sql`. `handlers/noticias.go` reemplaza el
+  `LEFT JOIN + GROUP BY` por una subquery correlacionada de categorías, para
+  que el `LIMIT` se resuelva con el índice en vez de agrupar y ordenar todas
+  las filas. Evidencia con Postgres 16 y 20.000 filas por tabla (10 % con fecha
+  nula): `EXPLAIN (ANALYZE, BUFFERS)` de CVEs pasa de `Incremental Sort` a
+  `Index Scan using idx_cves_fecha_id` (0,05 ms); noticias pasa de
+  `Incremental Sort`/39 ms a `Index Scan using idx_noticias_hn_fecha_id` sin
+  Sort (0,2 ms). El down y up se aplicaron en el contenedor y
+  `pg_indexes` muestra el orden esperado en cada caso. La consulta vieja y la
+  nueva devuelven las mismas 20.000 filas (`EXCEPT` en ambos sentidos = 0).
+  `go test ./... -race`, `go vet ./...` y `go build ./...` limpios.
 
 ## P1: base operativa
 
@@ -180,9 +249,9 @@ antes, test que pasa después o comando ejecutado con su salida.
 
 ## P2: enriquecimiento de CVEs
 
-### [ ] Migración `000004_watchlist_panel`
+### [ ] Migración `000005_watchlist_panel`
 
-- **Archivo:** `migrations/000004_watchlist_panel.up.sql` y `.down.sql`.
+- **Archivo:** `migrations/000005_watchlist_panel.up.sql` y `.down.sql`.
 - **Contenido:** `cves.vendor`, `cves.product`, `cves.cvss_score`,
   `cves.cvss_vector`, `cves.updated_at`, `cve_products`, `watchlist_items`,
   `watchlist_aliases` e índices.
@@ -322,6 +391,9 @@ antes, test que pasa después o comando ejecutado con su salida.
 
 ## Hecho
 
+- [x] P0 de correctitud cerrado (9 ítems) con evidencia en cada entrada;
+  archivado en OpenSpec como `2026-12-03-close-p0-api-correctness` y spec
+  `openspec/specs/api-contract/spec.md`.
 - [x] Paginación por cursor con tests unitarios.
 - [x] Auth Bearer para métodos que mutan estado, con tests.
 - [x] Parseo de fechas con tests.

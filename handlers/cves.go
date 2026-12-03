@@ -47,7 +47,7 @@ func (h *CVEsHandler) Listar(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	severidad := strings.TrimSpace(r.URL.Query().Get("severidad"))
+	severidad := normalizarSeveridad(r.URL.Query().Get("severidad"))
 	producto := strings.TrimSpace(r.URL.Query().Get("producto"))
 
 	where := []string{"1 = 1"}
@@ -55,7 +55,7 @@ func (h *CVEsHandler) Listar(w http.ResponseWriter, r *http.Request) {
 
 	if severidad != "" {
 		args = append(args, severidad)
-		where = append(where, fmt.Sprintf("severidad = $%d", len(args)))
+		where = append(where, fmt.Sprintf("UPPER(severidad) = UPPER($%d)", len(args)))
 	}
 	if producto != "" {
 		args = append(args, producto)
@@ -147,7 +147,7 @@ func (h *CVEsHandler) Crear(w http.ResponseWriter, r *http.Request) {
 		 VALUES ($1, $2, $3, $4, $5)
 		 ON CONFLICT (cve_id) DO NOTHING
 		 RETURNING id, cve_id, descripcion, severidad, producto, fecha_publicacion, creado_en`,
-		cveID, body.Descripcion, body.Severidad, body.Producto, nullableFecha(fecha),
+		cveID, body.Descripcion, normalizarSeveridad(body.Severidad), body.Producto, nullableFecha(fecha),
 	).Scan(&creado.ID, &creado.CveID, &creado.Descripcion, &creado.Severidad,
 		&creado.Producto, &creado.FechaPublicacion, &creado.CreadoEn)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -165,30 +165,15 @@ func (h *CVEsHandler) Crear(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(creado)
 }
 
-func parseFecha(s string) (time.Time, error) {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return time.Time{}, nil
-	}
-
-	layouts := []string{
-		time.RFC3339Nano,
-		time.RFC3339,
-		"2006-01-02",
-		"2006-01-02T15:04:05",
-		"2006-01-02 15:04:05",
-	}
-	for _, layout := range layouts {
-		if t, err := time.Parse(layout, s); err == nil {
-			return t.UTC(), nil
-		}
-	}
-	return time.Time{}, errors.New("formato no reconocido, usa YYYY-MM-DD o RFC3339")
-}
-
 func nullableFecha(fecha time.Time) *time.Time {
 	if fecha.IsZero() {
 		return nil
 	}
 	return &fecha
+}
+
+// normalizarSeveridad unifica mayúsculas y espacios para que NVD, el POST
+// manual y el filtro de listado usen la misma representación.
+func normalizarSeveridad(s string) string {
+	return strings.ToUpper(strings.TrimSpace(s))
 }

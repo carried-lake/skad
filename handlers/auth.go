@@ -8,13 +8,19 @@ import (
 
 // RequireAuth protege los métodos que mutan estado (todo lo que no sea GET,
 // HEAD u OPTIONS) exigiendo una API key por header `Authorization: Bearer <key>`.
-// Si la API key no está configurada, bloquea esos métodos con 503 para evitar
-// dejar los endpoints expuestos por accidente.
+// Si la API key no está configurada, responde 503: el fallo es del servidor y
+// no debe confundirse con un token inválido del cliente. Con la API key
+// configurada, un token ausente o incorrecto responde 401.
 func RequireAuth(apiKey string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
 			next(w, r)
+			return
+		}
+
+		if apiKey == "" {
+			http.Error(w, "Servicio no disponible: API_KEY no configurada", http.StatusServiceUnavailable)
 			return
 		}
 
