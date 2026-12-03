@@ -1,0 +1,136 @@
+# Guion de la demo (90 s)
+
+Objetivo: mostrar en 90 segundos que la TUI descubre los servicios reales de la
+máquina, los cruza con un catálogo de CVEs de Debian y explica por qué el
+resultado es **0 afectan de 831 revisadas**.
+
+La demo es honesta: la máquina está al día. No hay un contenedor vulnerable
+artificial ni se descargan CVEs en vivo.
+
+## Antes de empezar (fuera de cámara)
+
+1. Terminal de 120x32, tema oscuro y fuente monoespaciada.
+2. Postgres de la demo parado. La TUI debe arrancar con `--fixtures`.
+3. Compilar el binario para no perder segundos en el arranque:
+
+   ```bash
+   go build -o /tmp/opencode/inventario-demo .
+   ```
+
+4. Comprobar los números una vez:
+
+   ```bash
+   env -u DATABASE_URL /tmp/opencode/inventario-demo inventory --fixtures --json \
+     | jq '{snapshot, totals}'
+   ```
+
+   Debe salir `snapshot=2026-12-03`, `services=16`, `all=39`, `reviewed=831`,
+   `affecting=0`.
+
+5. Cerrar notificaciones y comprobar que el contenedor `compras-mysql8` sigue
+   arriba (`podman ps`). Es el ejemplo de servicio sin catálogo.
+
+## Storyboard
+
+Los tiempos son orientativos; la grabación de respaldo dura 61 s.
+
+| Tiempo | Acción | Qué decir |
+| --- | --- | --- |
+| 0:00–0:06 | Arrancar `tui --fixtures` | “Esto es un inventario local: no hay nube ni agente instalado.” |
+| 0:06–0:12 | `/apache2` + `enter`, `tab` | “Descubre systemd y contenedores, y cruza cada servicio contra 831 CVEs de Debian trixie, snapshot del 3 de diciembre. Apache 2.4.71 con 261 revisadas.” |
+| 0:12–0:21 | `enter` en la primera CVE | “`0/261` significa cero que afectan de 261 revisadas; no significa que sea seguro. El popup explica la CVE y la versión que la corrige: `2.4.69-1~deb13u1`, anterior a la instalada.” |
+| 0:21–0:26 | `esc` ×3, `a`, `/mysql` | “La vista ‘todas’ incluye las 39 unidades, también las que no están en el catálogo curado.” |
+| 0:26–0:34 | Detalle del contenedor | “El contenedor de MySQL muestra imagen, tag y `—`: no tiene catálogo, así que no inventamos un cero.” |
+| 0:34–0:42 | `?` y `esc` | “La ayuda recuerda las teclas y la lectura correcta de los números.” |
+| 0:42–0:44 | `q` | “Salgo de la TUI.” |
+| 0:44–1:01 | `inventory --json` + `jq` | “El mismo inventario en JSON: 16 relevantes, 39 totales, 0 afectan, 831 revisadas. Apache y el contenedor coinciden con la TUI.” |
+
+## Secuencia exacta de teclas
+
+```text
+# 1. Arranque
+env -u DATABASE_URL /tmp/opencode/inventario-demo tui --fixtures
+
+# 2. Apache
+/apache2 <enter>
+<tab>
+j j
+
+# 3. Detalle de una CVE
+<enter>
+j j
+<esc>          # cierra el popup
+
+# 4. Todas las unidades y el contenedor
+<esc>          # vuelve del detalle a la lista
+<esc>          # limpia el filtro /apache2
+a              # relevantes -> todas (39)
+/mysql <enter>
+
+# 5. Ayuda y salida
+?
+<esc>
+q
+```
+
+## Cierre en JSON
+
+```bash
+env -u DATABASE_URL /tmp/opencode/inventario-demo inventory --fixtures --json \
+  | jq '{snapshot, totals}'
+
+env -u DATABASE_URL /tmp/opencode/inventario-demo inventory --fixtures --json \
+  | jq -r '.services[]
+      | select(.name == "apache2" or .name == "compras-mysql8")
+      | [.name, .kind, .version, .cves, .reviewed] | @tsv'
+```
+
+Salida esperada:
+
+```text
+apache2         systemd    2.4.71-1~deb13u1    0    261
+compras-mysql8  container  8.0.31              0    0
+```
+
+En la TUI, el contenedor se presenta con `—` porque no hay catálogo para
+`mysql`; el JSON conserva `0/0` para que el contrato sea estable.
+
+## Contingencia: Postgres caído
+
+Si alguien pregunta qué pasa sin base de datos, arrancar con una URL que no
+responda:
+
+```bash
+DATABASE_URL='postgres://postgres:demo@127.0.0.1:5433/noticias?sslmode=disable' \
+  /tmp/opencode/inventario-demo tui
+```
+
+La cabecera conserva `16/39 relevantes · 0 afectan · 831 revisadas`, la línea
+de snapshot termina en `(fixtures)` y aparece un banner de una línea:
+
+```text
+⚠ base de datos no disponible: …
+```
+
+La TUI degrada a `demo/catalog.json`; no se queda en blanco. Con `--fixtures`
+se fuerza el JSON aunque `DATABASE_URL` esté definida.
+
+## Si falla algo
+
+- **No arranca la TUI**: comprobar que se ejecuta desde la raíz del repo, donde
+  viven `demo/mapping.json` y `demo/catalog.json`.
+- **Salen menos contenedores**: el ejemplo de MySQL depende de que
+  `compras-mysql8` esté arriba; si no, usar cualquier unidad sin mapeo (`—`).
+- **La terminal es más chica**: la TUI avisa y el footer se reparte en dos
+  líneas; no se cortan atajos. Para la demo, 120x32 es el tamaño cómodo.
+- **Se cortó la demo**: está la grabación de respaldo
+  [`demo-respaldo.mp4`](demo-respaldo.mp4).
+
+## Límites que hay que decir en voz alta
+
+- `0/261` es “0 afectan de 261 revisadas en este catálogo”, no “seguro”.
+- El catálogo son CVEs con parche en Debian trixie, snapshot 2026-12-03.
+- La severidad es la urgencia de Debian, no una puntuación CVSS.
+- El estado se calculó al generar el snapshot con `dpkg --compare-versions`.
+- Los contenedores muestran imagen y tag; sin catálogo, `—`.
+- No hay sincronización en vivo ni llamadas de red durante la demo.

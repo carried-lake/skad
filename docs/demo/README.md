@@ -26,6 +26,12 @@ Sin `DATABASE_URL`, `tui` e `inventory` usan `demo/catalog.json`. Con
 `DATABASE_URL` intentan Postgres primero; si la base no responde, degradan a
 fixtures y muestran un banner de aviso en la TUI.
 
+## Guion y grabación
+
+- [`GUION.md`](GUION.md) — guion de 90 s con tiempos, teclas y contingencias.
+- [`demo-respaldo.mp4`](demo-respaldo.mp4) — grabación real de 61 s en una
+  terminal de 120x32, por si falla la demo en vivo.
+
 ## Flags
 
 | Flag | Efecto |

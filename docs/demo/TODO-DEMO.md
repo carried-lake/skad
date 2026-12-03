@@ -241,12 +241,36 @@ esperado es **0 CVEs con parche pendiente**, con 831 revisadas.
 
 ## D6 · Ensayo y demo (30 min)
 
-- [ ] **D6.1** Guion de 90 s: abrir, navegar a apache2, mostrar `0/261` y una
+- [x] **D6.1** Guion de 90 s: abrir, navegar a apache2, mostrar `0/261` y una
   CVE con su versión corregida, abrir popup, `a`, `?`, salir, `inventory --json`.
-- [ ] **D6.2** Contingencia: bajar Postgres y verificar el banner; `--fixtures`
+  - Evidencia: `docs/demo/GUION.md` con storyboard, secuencia exacta de teclas,
+    cierre en JSON y contingencias. La secuencia se ensayó en tmux 120x32 y es
+    la misma que graba D6.3; la grabación muestra `apache2 2.4.71 0/261`,
+    `CVE-2026-93546` con `Versión corregida: 2.4.69-1~deb13u1`, `a` con
+    `SERVICIOS · todas (39)`, el contenedor `compras-mysql8` con `—` y
+    `inventory --json` con `16/39 · 0 afectan · 831 revisadas`.
+- [x] **D6.2** Contingencia: bajar Postgres y verificar el banner; `--fixtures`
   sigue mostrando el catálogo.
-- [ ] **D6.3** Grabar un video de respaldo de 60–90 s.
-- [ ] **D6.4** Suite completa: `go test ./...`, `go vet ./...`, `gofmt -l .`.
+  - Evidencia: se levantó `demo-pg` con `--network host` y `PGPORT=5433`, se
+    aplicaron las tres migraciones y `demo/seed.sql` (`INSERT 0 831`); con
+    `DATABASE_URL` el inventario salió de Postgres (`snapshot 2026-12-03
+    (postgres)`, 17/40 porque el propio contenedor aparece como servicio).
+    Tras `podman stop demo-pg` y confirmar `PUERTO_CERRADO`, la TUI mostró
+    `16/39 relevantes · 0 afectan · 831 revisadas` y el banner
+    `⚠ base de datos no disponible: …`; `inventory --fixtures --json` siguió
+    devolviendo `snapshot=2026-12-03`, `reviewed=831`, `affecting=0` y el
+    contenedor se eliminó al parar (`--rm`).
+- [x] **D6.3** Grabar un video de respaldo de 60–90 s.
+  - Evidencia: `docs/demo/demo-respaldo.mp4` (533 KB, H.264, 1280x720, 4 fps,
+    `00:01:00.75`). Grabado con `tmux capture-pane -e` sobre la TUI real en un
+    pane de 120x32 y renderizado a PNG con la paleta del terminal; no es una
+    animación sintética. Cubre arranque, apache2, popup de CVE, `a`, contenedor
+    MySQL, ayuda, salida y los dos `jq` de cierre.
+- [x] **D6.4** Suite completa: `go test ./...`, `go vet ./...`, `gofmt -l .`.
+  - Evidencia: `env -u DATABASE_URL go test ./... -count=1` → exit 0, 0 fallos,
+    100 tests PASS (incluidos subtests); `go vet ./...` → exit 0;
+    `gofmt -l .` → sin salida. `inventory --fixtures --json` sigue en
+    `services=16`, `all=39`, `reviewed=831`, `affecting=0`.
 
 ## Definición de terminado
 
