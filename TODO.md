@@ -51,7 +51,7 @@ antes, test que pasa después o comando ejecutado con su salida.
   `TestNoticiaFechaPublicacionNulaJSON` y
   `TestFechaPublicacionAceptaNULLDePostgres` (pgx escanea NULL en `*time.Time`).
 
-### [ ] Propagar errores de batch en el sync de CVEs
+### [x] Propagar errores de batch en el sync de CVEs
 
 - **Archivos:** `handlers/cves_sync.go:58-99`.
 - **Problema:** `results.Exec()` ignora el error y solo incrementa el contador
@@ -62,8 +62,17 @@ antes, test que pasa después o comando ejecutado con su salida.
   continúa.
 - **Aceptación:** test con un lote que fuerza error; el error se ve en logs y el
   contador no lo cuenta como sincronizado.
+- **Hecho 2026-12-03:** `persistBatch` abre una transacción por lote, ejecuta el
+  `pgx.Batch` y hace `COMMIT` solo si todas las filas pasan; ante el primer
+  error registra `cve_id` y `error`, hace `ROLLBACK` y devuelve `(0, error)`.
+  `persist` acumula solo lotes confirmados y `Run` propaga el error (falla el
+  sync completo, sin seguir golpeando la base). Evidencia:
+  `TestPersistCVEConfirmaLote` (2 confirmados), `TestPersistCVERevierteLoteYRegistraError`
+  (rollback, contador 0 y log con `cve-2024-2`) y
+  `TestPersistCVELoteVacioNoAbreTransaccion`, con `go test ./handlers/` verde;
+  `go vet ./...`, `go build ./...` y `go test ./...` limpios.
 
-### [ ] Drenar los schedulers antes de cerrar el pool
+### [x] Drenar los schedulers antes de cerrar el pool
 
 - **Archivos:** `main.go:98-124`, `main.go:155-183`.
 - **Problema:** al recibir SIGTERM, `server.Shutdown` espera HTTP, pero los
@@ -73,6 +82,18 @@ antes, test que pasa después o comando ejecutado con su salida.
   terminen y recién después cerrar el pool. Timeout de drenaje configurable.
 - **Aceptación:** test o prueba manual con un sync lento y SIGTERM; el proceso
   espera a que el sync termine o al timeout, sin panic.
+- **Hecho 2026-12-03:** `schedulerGroup` agrupa ambos schedulers con un
+  `sync.WaitGroup`; `tickCtx` corta los ticks y `runCtx` permite cancelar syncs
+  en curso solo si vence el drenaje. En `runServer` el apagado espera
+  `server.Shutdown` (con `server.Close` de respaldo) y luego a los schedulers
+  antes de que el `defer pool.Close()` cierre el pool. El presupuesto total es
+  `SHUTDOWN_TIMEOUT` (default `10s`, validado al arrancar y documentado en
+  `.env.example`), con 2 s extra de gracia tras cancelar. Evidencia:
+  `TestSchedulerDrenaSyncEnCurso` (no vuelve antes de liberar el sync y no
+  dispara un tick extra), `TestSchedulerWaitAgotaTimeout`,
+  `TestSchedulerCancelarRunCtxLiberaSyncColgado`,
+  `TestSchedulerIntervaloInvalidoNoArranca` y `TestParseDrainTimeout`;
+  `go test . -race -count=3` verde y `go test ./...` completo verde.
 
 ### [ ] Evitar syncs simultáneos
 

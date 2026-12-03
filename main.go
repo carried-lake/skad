@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -85,6 +87,21 @@ func runServer() int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	// Los schedulers dejan de disparar ticks con tickCtx, pero los syncs en
+	// curso reciben runCtx para poder cancelarse solo si el drenaje agota el
+	// timeout.
+	tickCtx, stopTicks := context.WithCancel(context.Background())
+	defer stopTicks()
+
+	runCtx, cancelRuns := context.WithCancel(context.Background())
+	defer cancelRuns()
+
+	drainTimeout, err := parseDrainTimeout(cfg.ShutdownTimeout)
+	if err != nil {
+		slog.Error("Error en configuración de apagado", "error", err)
+		return 1
+	}
+
 	noticiasHandler := &handlers.NoticiasHandler{Pool: pool}
 	cvesHandler := &handlers.CVEsHandler{Pool: pool}
 	syncHandler := &handlers.SyncHandler{
@@ -139,7 +156,8 @@ func runServer() int {
 	addr := cfg.ServerBind + ":" + cfg.ServerPort
 	server := &http.Server{Addr: addr, Handler: logRequests(mux)}
 
-	go startScheduler(ctx, "Hacker News", cfg.SyncInterval, func(c context.Context) (int, error) {
+	var schedulers schedulerGroup
+	schedulers.start(tickCtx, runCtx, "Hacker News", cfg.SyncInterval, func(c context.Context) (int, error) {
 		res, err := syncHandler.Run(c)
 		if err != nil {
 			return 0, err
@@ -153,25 +171,80 @@ func runServer() int {
 		}
 		return res.Sincronizadas, nil
 	})
-	go startScheduler(ctx, "CVEs (NVD)", cfg.CVESyncInterval, cveSyncHandler.Run)
+	schedulers.start(tickCtx, runCtx, "CVEs (NVD)", cfg.CVESyncInterval, cveSyncHandler.Run)
 
 	slog.Info("Servidor iniciado", "addr", addr)
 
+	shutdownDone := make(chan struct{})
+	var shutdownDeadline time.Time
 	go func() {
+		defer close(shutdownDone)
 		<-ctx.Done()
 		slog.Info("Apagando servidor...")
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+
+		// No se disparan más syncs programados; los que ya están en curso
+		// siguen con runCtx.
+		stopTicks()
+
+		shutdownDeadline = time.Now().Add(drainTimeout)
+		shutdownCtx, cancel := context.WithDeadline(context.Background(), shutdownDeadline)
 		defer cancel()
 		if err := server.Shutdown(shutdownCtx); err != nil {
-			slog.Error("Error en shutdown", "error", err)
+			slog.Error("Error en shutdown HTTP", "error", err)
+			// Fuerza el cierre de conexiones y handlers que sigan colgados.
+			_ = server.Close()
 		}
 	}()
 
-	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	codigo := 0
+	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		slog.Error("Error iniciando servidor", "error", err)
-		return 1
+		codigo = 1
 	}
-	return 0
+
+	// Si el servidor falló sin señal, forzamos el apagado ordenado.
+	stop()
+	<-shutdownDone
+
+	// El presupuesto de drenaje es uno solo: lo que haya consumido el
+	// shutdown HTTP se descuenta de la espera de los schedulers.
+	drenado := false
+	if restante := time.Until(shutdownDeadline); restante > 0 {
+		drenado = schedulers.wait(restante)
+	}
+
+	if drenado {
+		slog.Info("Schedulers drenados")
+	} else {
+		slog.Warn("Timeout drenando schedulers; cancelando syncs en curso", "timeout", drainTimeout)
+		cancelRuns()
+		if !schedulers.wait(2 * time.Second) {
+			slog.Error("Schedulers no terminaron tras cancelar el contexto")
+		}
+	}
+
+	return codigo
+}
+
+// parseDrainTimeout valida SHUTDOWN_TIMEOUT. Un valor vacío usa el default;
+// un valor inválido o no positivo impide arrancar, porque un timeout de
+// drenaje mal configurado dejaría el apagado sin cota.
+func parseDrainTimeout(raw string) (time.Duration, error) {
+	const defaultDrainTimeout = 10 * time.Second
+
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return defaultDrainTimeout, nil
+	}
+
+	d, err := time.ParseDuration(raw)
+	if err != nil {
+		return 0, fmt.Errorf("SHUTDOWN_TIMEOUT inválido (%q): %w", raw, err)
+	}
+	if d <= 0 {
+		return 0, fmt.Errorf("SHUTDOWN_TIMEOUT debe ser positivo, recibido %q", raw)
+	}
+	return d, nil
 }
 
 // demoOptions comparte los flags de inventario y TUI.
@@ -360,7 +433,16 @@ func logRequests(next http.Handler) http.Handler {
 	})
 }
 
-func startScheduler(ctx context.Context, name, interval string, run func(context.Context) (int, error)) {
+// schedulerGroup agrupa los schedulers para poder drenarlos antes de cerrar
+// el pool. start no bloquea: lanza una goroutine por scheduler.
+type schedulerGroup struct {
+	wg sync.WaitGroup
+}
+
+// start lanza un scheduler que deja de disparar nuevos syncs cuando tickCtx se
+// cancela. Los syncs en curso reciben runCtx, que solo se cancela si el
+// drenaje agota su timeout.
+func (g *schedulerGroup) start(tickCtx, runCtx context.Context, name, interval string, run func(context.Context) (int, error)) {
 	if interval == "" {
 		return
 	}
@@ -371,21 +453,53 @@ func startScheduler(ctx context.Context, name, interval string, run func(context
 		return
 	}
 
-	ticker := time.NewTicker(d)
-	defer ticker.Stop()
+	g.wg.Add(1)
+	go func() {
+		defer g.wg.Done()
 
-	slog.Info("Sincronización programada", "scheduler", name, "intervalo", d)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			n, err := run(ctx)
-			if err != nil {
-				slog.Error("Error sincronizando", "scheduler", name, "error", err)
-				continue
+		ticker := time.NewTicker(d)
+		defer ticker.Stop()
+
+		slog.Info("Sincronización programada", "scheduler", name, "intervalo", d)
+		for {
+			select {
+			case <-tickCtx.Done():
+				return
+			case <-ticker.C:
+				// Evita disparar un sync si el tick y la cancelación
+				// llegaron a la vez durante el drenaje.
+				if tickCtx.Err() != nil {
+					return
+				}
+				n, err := run(runCtx)
+				if err != nil {
+					slog.Error("Error sincronizando", "scheduler", name, "error", err)
+					continue
+				}
+				slog.Info("Sincronización completada", "scheduler", name, "registros", n)
 			}
-			slog.Info("Sincronización completada", "scheduler", name, "registros", n)
 		}
+	}()
+}
+
+// wait espera a que terminen los schedulers lanzados. Devuelve false si
+// timeout vence antes; con timeout <= 0 espera indefinidamente.
+func (g *schedulerGroup) wait(timeout time.Duration) bool {
+	done := make(chan struct{})
+	go func() {
+		g.wg.Wait()
+		close(done)
+	}()
+
+	if timeout <= 0 {
+		<-done
+		return true
+	}
+
+	select {
+	case <-done:
+		return true
+	case <-time.After(timeout):
+		return false
 	}
 }
