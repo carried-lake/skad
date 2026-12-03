@@ -148,13 +148,10 @@ func runServer() int {
 		cveSyncHandler.Sync(w, r)
 	}))
 
-	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"status":"ok"}`))
-	})
+	mux.Handle("/health", &handlers.HealthHandler{Pool: pool})
 
 	addr := cfg.ServerBind + ":" + cfg.ServerPort
-	server := &http.Server{Addr: addr, Handler: logRequests(mux)}
+	server := newHTTPServer(addr, logRequests(mux))
 
 	var schedulers schedulerGroup
 	schedulers.start(tickCtx, runCtx, "Hacker News", cfg.SyncInterval, func(c context.Context) (int, error) {
@@ -224,6 +221,26 @@ func runServer() int {
 	}
 
 	return codigo
+}
+
+const (
+	serverReadHeaderTimeout = 5 * time.Second
+	serverReadTimeout       = 30 * time.Second
+	// Los syncs manuales corren dentro del handler (NVD puede paginar y
+	// respetar rate limits); el timeout debe dejarlos terminar.
+	serverWriteTimeout = 5 * time.Minute
+	serverIdleTimeout  = 60 * time.Second
+)
+
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: serverReadHeaderTimeout,
+		ReadTimeout:       serverReadTimeout,
+		WriteTimeout:      serverWriteTimeout,
+		IdleTimeout:       serverIdleTimeout,
+	}
 }
 
 // parseDrainTimeout valida SHUTDOWN_TIMEOUT. Un valor vacío usa el default;

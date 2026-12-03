@@ -1,6 +1,6 @@
 # TODO: api-noticias-y-cves
 
-Actualizado: 2026-12-02
+Actualizado: 2026-12-03
 Leyenda: `[ ]` pendiente, `[x]` hecho, `[~]` en curso.
 
 Ordenado por prioridad. Un ítem no se marca hecho sin evidencia: test que falla
@@ -200,29 +200,66 @@ antes, test que pasa después o comando ejecutado con su salida.
 
 ## P1: base operativa
 
-### [ ] README
+### [x] README
 
 - **Contenido:** qué hace, requisitos, `.env`, migraciones, cómo correr, cómo
   correr tests, endpoints, panel, límites conocidos.
 - **Aceptación:** alguien que no conoce el repo lo levanta en menos de 10
   minutos siguiendo el README.
+- **Hecho 2026-12-03:** `README.md` cubre arranque rápido, requisitos (Go 1.26+,
+  Postgres y `sqlx-cli`), tabla completa de variables, migraciones con `sqlx` y
+  alternativa con `psql`, comandos `run`/`inventory`/`tui`, contrato de la API
+  (auth 401/503, filtros, formatos de fecha, paginación por cursor y ejemplos
+  `curl`), tests, logs, estructura, demo y límites conocidos. Se agregaron
+  `HN_WORKERS` y `HN_RPS` a `.env.example`, que el código ya aceptaba.
+  Evidencia: con Postgres 16 en contenedor y `sqlx-cli 0.7.4`,
+  `sqlx migrate run` aplicó las 4 migraciones; el binario arrancó con
+  `go run .` y respondió como documenta el README (`/health` 200, `GET
+  /api/cves` 200, `POST` sin token 401, `POST` con Bearer 201, `GET
+  ?severidad=HIGH` devuelve la fila, `POST /api/noticias` 201). También se
+  repitió el arranque en una copia limpia del árbol (sin `.git`, con un `.env`
+  nuevo a partir de `.env.example`): `sqlx migrate run` aplicó las 4
+  migraciones y `go run .` respondió `/health` 200 y un `POST /api/cves` 201 en
+  segundos. `go test ./... -race`, `go vet ./...`, `gofmt -l .` (sin salida) y
+  `go build ./...` limpios con Go 1.26.0.
 
-### [ ] CI de GitLab
+### [x] CI de GitLab
 
 - **Archivo:** `.gitlab-ci.yml`.
 - **Contenido:** imagen de Go, cache de módulos, `go test ./...`,
   `go vet ./...`, `gofmt -l .`, `go build ./...`.
 - **Aceptación:** pipeline verde en `main`; un `gofmt` roto falla el pipeline.
+- **Hecho 2026-12-03:** `.gitlab-ci.yml` usa `golang:1.26`, cachea
+  `.go/pkg/mod` con clave por `go.sum`, fija `GOFLAGS=-mod=readonly` y corre el
+  job `checks` en merge requests y en la rama por defecto: `go test ./...
+  -count=1`, `go vet ./...`, chequeo de `gofmt` sobre archivos versionados
+  (`git ls-files '*.go'`, para no recorrer el cache `.go/`) y `go build ./...`.
+  Evidencia: YAML parseado con `js-yaml`; los cuatro comandos se ejecutaron
+  localmente con Go 1.26.0, `GOPATH` y `GOFLAGS` equivalentes, y quedaron
+  verdes; en un fixture con `func  malFormateado( ){}` el mismo bloque de
+  `gofmt` imprimió el archivo y salió con código 1, mientras un `.go/` con
+  código sucio quedó excluido. El pipeline remoto se confirmará en el primer
+  push a GitLab (no se hizo push en esta sesión).
 
-### [ ] Health con base de datos
+### [x] Health con base de datos
 
 - **Archivo:** `main.go:90-93`.
 - **Fix:** `GET /health` hace `pool.Ping` con timeout corto. 200 si responde,
   503 si no.
 - **Aceptación:** con la base caída, health devuelve 503; con la base arriba,
   200.
+- **Hecho 2026-12-03:** `handlers/health.go` define `HealthHandler` con
+  `Pool` (interfaz `pinger`) y `Timeout` (default 2 s); `main.go` monta
+  `&handlers.HealthHandler{Pool: pool}`. Responde JSON `{"status":"ok"}` o
+  `{"status":"unavailable"}`, y rechaza métodos distintos de GET con 405.
+  Evidencia: `TestHealthHandlerOK`, `TestHealthHandlerBaseCaida`,
+  `TestHealthHandlerRespetaTimeout` (timeout de 20 ms) y
+  `TestHealthHandlerRechazaMetodoNoGET`; prueba real con Postgres 16:
+  base arriba `{"status":"ok"} [200]`, contenedor detenido
+  `{"status":"unavailable"} [503]` con el error de conexión en el log.
+  `go test ./... -race`, `go vet ./...` y `go build ./...` limpios.
 
-### [ ] Validación de configuración
+### [x] Validación de configuración
 
 - **Archivo:** `config/config.go:46-48`.
 - **Fix:** validar `SERVER_PORT`, `HN_WORKERS > 0`, `HN_RPS > 0`,
@@ -230,22 +267,56 @@ antes, test que pasa después o comando ejecutado con su salida.
   intervalo inválido debe fallar al arranque, no solo loguear y omitir el
   scheduler.
 - **Aceptación:** tests de `config.Load` con valores inválidos.
+- **Hecho 2026-12-03:** `LoadOptional` parsea enteros y flotantes de forma
+  estricta (un valor no numérico ya no cae al default) y `Load` ejecuta
+  `Config.validate`, que exige `DATABASE_URL`, puerto 1–65535,
+  `HN_WORKERS > 0`, `HN_RPS` finito y positivo, `CVE_SYNC_DAYS > 0` e
+  intervalos parseables y positivos. Los intervalos vacíos siguen desactivando
+  el scheduler correspondiente. Evidencia: `TestLoadValido`,
+  `TestLoadRechazaValoresInvalidos` (14 casos: puerto, workers, RPS/NaN, días e
+  intervalos), `TestLoadPermiteDesactivarSchedulers`, `TestLoadExigeDatabaseURL`,
+  `TestLoadOptionalNoExigeDatabaseURL` y
+  `TestLoadOptionalRechazaEnteroInvalido`; además, arrancar el binario con
+  `SYNC_INTERVAL="cada rato"` sale con código 1 y
+  `config: SYNC_INTERVAL inválido ("cada rato")`. `go test ./... -race`,
+  `go vet ./...` y `go build ./...` limpios.
 
-### [ ] Límites de servidor
+### [x] Límites de servidor
 
 - **Archivo:** `main.go:96`.
 - **Fix:** `ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, `IdleTimeout` y
   `http.MaxBytesReader` en los handlers que leen body.
 - **Aceptación:** un body de 10 MB en `POST /api/cves` devuelve 413; un cliente
   lento no bloquea el servidor.
+- **Hecho 2026-12-03:** `newHTTPServer` configura `ReadHeaderTimeout=5s`,
+  `ReadTimeout=30s`, `WriteTimeout=5m` (los syncs corren dentro del handler) e
+  `IdleTimeout=60s`. `handlers/body.go` envuelve el body con
+  `http.MaxBytesReader` (1 MiB) y distingue `413` de `400`; lo usan
+  `POST /api/cves` y `POST /api/noticias`. Evidencia:
+  `TestNewHTTPServerConfiguraTimeouts`, `TestCrearCVEReportaBodyDemasiadoGrande`,
+  `TestCrearNoticiaReportaBodyDemasiadoGrande` y
+  `TestCrearCVEConBodyChicoInvalidoSigueSiendo400`; con el servidor real, un
+  JSON de 10 MiB en `POST /api/cves` devolvió `413` con el mensaje de límite, y
+  una conexión que envió solo headers parciales fue cerrada por el servidor a
+  los 5,00 s. `go test ./... -race`, `go vet ./...` y `go build ./...` limpios.
 
-### [ ] `.env.example` con el panel
+### [x] `.env.example` con el panel
 
 - **Archivo:** `.env.example`.
 - **Fix:** agregar `PANEL_ENABLED=false`, `SERVER_BIND=127.0.0.1` y una nota de
   que el panel no se expone sin auth.
 - **Aceptación:** `PANEL_ENABLED=true` con bind vacío falla al arrancar con un
   mensaje accionable.
+- **Hecho 2026-12-03:** `.env.example` usa `SERVER_BIND=127.0.0.1` y agrega
+  `PANEL_ENABLED=false` con la advertencia de que el panel no tiene auth y no
+  debe exponerse. `config.Load` parsea el booleano de forma estricta y, si está
+  activo, exige un bind loopback (`127.0.0.1`, `::1`, `[::1]` o `localhost`).
+  Evidencia: `TestLoadPanelAceptaLoopback`,
+  `TestLoadPanelRechazaBindNoLoopback` (vacío, `0.0.0.0`, IP de LAN y `::`) y
+  `TestLoadRechazaPanelEnabledInvalido`; arrancar el binario con
+  `PANEL_ENABLED=true SERVER_BIND=''` sale con código 1 y
+  `config: PANEL_ENABLED=true exige SERVER_BIND en loopback (127.0.0.1 o ::1)...`.
+  `go test ./... -race`, `go vet ./...` y `go build ./...` limpios.
 
 ## P2: enriquecimiento de CVEs
 
@@ -391,6 +462,9 @@ antes, test que pasa después o comando ejecutado con su salida.
 
 ## Hecho
 
+- [x] P1 de base operativa cerrado (6 ítems): README, CI de GitLab, health con
+  base, validación de configuración, límites de servidor y `.env.example` del
+  panel, con evidencia en cada entrada.
 - [x] P0 de correctitud cerrado (9 ítems) con evidencia en cada entrada;
   archivado en OpenSpec como `2026-12-03-close-p0-api-correctness` y spec
   `openspec/specs/api-contract/spec.md`.

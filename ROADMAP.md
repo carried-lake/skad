@@ -31,8 +31,11 @@ requisitos del MVP.
   con el orden keyset.
 - Logs JSON a stdout y archivo diario; apagado ordenado básico.
 - Tests unitarios verdes; `go vet` y `gofmt` limpios.
-- Sin README, sin CI, sin panel, sin watchlist, sin vendor/CPE normalizado y sin
-  CVSS score.
+- README con setup, migraciones, endpoints y límites conocidos.
+- CI de GitLab con tests, vet, gofmt y build.
+- `/health` hace ping a la base y responde 503 si no está disponible.
+- Configuración validada al arranque y timeouts/límite de body en el servidor.
+- Sin panel, sin watchlist, sin vendor/CPE normalizado y sin CVSS score.
 
 ## Principios
 

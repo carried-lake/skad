@@ -121,8 +121,7 @@ func (h *NoticiasHandler) Crear(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var noticia models.Noticia
-	if err := json.NewDecoder(r.Body).Decode(&noticia); err != nil {
-		http.Error(w, "JSON inválido", http.StatusBadRequest)
+	if !decodificarJSON(w, r, &noticia) {
 		return
 	}
 

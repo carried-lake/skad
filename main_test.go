@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"net/http"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -138,6 +139,31 @@ func TestSchedulerCancelarRunCtxLiberaSyncColgado(t *testing.T) {
 	cancelRuns()
 	if !g.wait(2 * time.Second) {
 		t.Fatal("wait no terminó tras cancelar runCtx")
+	}
+}
+
+func TestNewHTTPServerConfiguraTimeouts(t *testing.T) {
+	srv := newHTTPServer("127.0.0.1:0", http.NewServeMux())
+
+	if srv.ReadHeaderTimeout <= 0 {
+		t.Fatal("ReadHeaderTimeout debe ser positivo para cortar clientes lentos")
+	}
+	if srv.ReadTimeout <= 0 {
+		t.Fatal("ReadTimeout debe ser positivo")
+	}
+	if srv.WriteTimeout <= 0 {
+		t.Fatal("WriteTimeout debe ser positivo")
+	}
+	if srv.IdleTimeout <= 0 {
+		t.Fatal("IdleTimeout debe ser positivo")
+	}
+	// Los syncs manuales corren dentro del handler; el timeout de escritura
+	// tiene que dejarlos terminar.
+	if srv.WriteTimeout < time.Minute {
+		t.Fatalf("WriteTimeout = %s, demasiado corto para los syncs", srv.WriteTimeout)
+	}
+	if srv.ReadHeaderTimeout >= srv.ReadTimeout {
+		t.Fatalf("ReadHeaderTimeout (%s) debe ser menor que ReadTimeout (%s)", srv.ReadHeaderTimeout, srv.ReadTimeout)
 	}
 }
 
