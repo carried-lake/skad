@@ -53,6 +53,8 @@ func TestLoadRechazaValoresInvalidos(t *testing.T) {
 		{"puerto no numérico", "SERVER_PORT", "abc"},
 		{"puerto cero", "SERVER_PORT", "0"},
 		{"puerto fuera de rango", "SERVER_PORT", "70000"},
+		{"max items cero", "HN_MAX_ITEMS", "0"},
+		{"max items negativo", "HN_MAX_ITEMS", "-5"},
 		{"workers cero", "HN_WORKERS", "0"},
 		{"workers negativo", "HN_WORKERS", "-2"},
 		{"workers no numérico", "HN_WORKERS", "muchos"},

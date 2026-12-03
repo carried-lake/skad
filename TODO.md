@@ -347,52 +347,108 @@ antes, test que pasa después o comando ejecutado con su salida.
 
 ## P2: enriquecimiento de CVEs
 
-### [ ] Migración `000005_watchlist_panel`
+### [x] Migración `000005_watchlist_panel`
 
 - **Archivo:** `migrations/000005_watchlist_panel.up.sql` y `.down.sql`.
 - **Contenido:** `cves.vendor`, `cves.product`, `cves.cvss_score`,
   `cves.cvss_vector`, `cves.updated_at`, `cve_products`, `watchlist_items`,
-  `watchlist_aliases` e índices.
+  `watchlist_aliases`, `sync_runs` e índices.
 - **Aceptación:** `sqlx migrate run` desde cero y sobre una base existente;
   `sqlx migrate revert` deja el esquema anterior.
+- **Hecho 2026-12-03:** migración aditiva e idempotente con las columnas,
+  tablas, FK en cascada, backfill de `product` desde `producto` y el índice
+  parcial de backfill. Evidencia con Postgres 16: `sqlx migrate run` aplicó las
+  5 migraciones en una base vacía; `sqlx migrate revert` eliminó 5 columnas y 4
+  tablas (consultas a `information_schema`/`pg_tables` = 0) y el `run` posterior
+  volvió a aplicar. En una base con `000001`–`000004` y una fila
+  `producto='  PHP   8  '`, al aplicar `000005` quedó `product='php 8'`,
+  `vendor=NULL`, `cvss_score=NULL`. `pg_indexes` confirmó
+  `idx_cve_products_vendor_product`, `idx_cve_products_product`,
+  `idx_watchlist_aliases_alias`, `idx_sync_runs_kind_started`,
+  `idx_cves_severidad_fecha` e `idx_cves_backfill` con el `WHERE` esperado.
+  `sync_runs` se crea para la frescura del panel de P4 y todavía no se escribe.
 
-### [ ] Parsear todos los CPE de NVD
+### [x] Parsear todos los CPE de NVD
 
-- **Archivos:** `nvd/types.go:20-135`.
+- **Archivos:** `nvd/types.go`.
 - **Fix:** `Products []Product` con vendor, product y CPE de todos los
   `cpeMatch`; `Vendor` y `Product` del primero para compatibilidad.
 - **Aceptación:** test con un payload con dos CPE devuelve dos productos.
+- **Hecho 2026-12-03:** `Product{Vendor, Product, CPE}`,
+  `CVE.Products`, `Vendor`/`Product` desde el primer CPE y fallback a `affected`
+  solo cuando no hay CPE. El parser separa por `:` no escapados, descarta
+  comodines/CPE incompletos, normaliza minúsculas/espacios y deduplica por
+  vendor/product. Evidencia: `TestParseProductsTodosLosCPE` (dos CPE, primero
+  apache/http_server), `TestParseProductsIgnoraCPEIncompleto`,
+  `TestParseProductsSinCPEUsaAffected`, `TestParseProductsDeduplica`,
+  `TestParseCPEEscapedColon` y `TestParseProduct`; `go test ./nvd` verde.
 
-### [ ] Parsear CVSS score y vector
+### [x] Parsear CVSS score y vector
 
-- **Archivos:** `nvd/types.go:35-48`.
+- **Archivos:** `nvd/types.go`.
 - **Fix:** extraer `baseScore` y `vectorString` con prioridad v3.1, v4.0, v3.0,
   v2.
 - **Aceptación:** tests con métricas de cada versión y con métricas vacías.
+- **Hecho 2026-12-03:** `CVSSScore *float64` distingue ausencia de un 0.0
+  válido; `CVSSVector` se toma de la misma métrica; v2 usa `baseSeverity` a
+  nivel de métrica. Evidencia: `TestCVSSPrioridad` (v3.1 gana a v4.0),
+  `TestCVSSFallbackV2`, `TestBaseSeverityV2EnMetrica`, `TestCVSSVacio`,
+  `TestCVSSScoreCeroEsValido` y `TestLastModified`; `go test ./nvd` verde.
 
-### [ ] Upsert de CVE y productos en transacción
+### [x] Upsert de CVE y productos en transacción
 
-- **Archivo:** `handlers/cves_sync.go:58-99`.
+- **Archivo:** `handlers/cves_sync.go`.
 - **Fix:** por lote, `BEGIN`, upsert de `cves`, `DELETE` de `cve_products` del
   CVE y `INSERT` de los productos nuevos, `COMMIT`. Errores logueados.
 - **Aceptación:** una CVE con productos reemplaza los viejos, no acumula
   duplicados; un error deja el lote sin cambios.
+- **Hecho 2026-12-03:** `persistBatch` construye un `pgx.Batch` por lote con
+  upsert, delete e inserts, mantiene un slice paralelo de `cve_id` para loguear
+  la sentencia fallida y solo cuenta el lote si todo commitea. Evidencia:
+  `TestPersistCVEConfirmaLote`, `TestPersistCVEReemplazaProductos`,
+  `TestPersistCVESinProductosConservaCVE`,
+  `TestPersistCVERevierteLoteYRegistraError`,
+  `TestPersistCVELoteVacioNoAbreTransaccion` y
+  `TestIntegracionPersistReemplazaProductos` contra Postgres real (2 productos;
+  el re-sync deja 1 y actualiza el CPE). `go test ./handlers -race` verde.
 
-### [ ] Backfill de CVEs viejas
+### [x] Backfill de CVEs viejas
 
-- **Archivo:** nuevo comando o flag en `main.go`.
+- **Archivo:** comando `backfill-cves` en `main.go` y
+  `CVESyncHandler.Backfill`.
 - **Fix:** leer `cve_id` sin `vendor`/`product`, consultar NVD por `cveId` con
   rate limit y actualizar. Solo si el panel queda vacío por datos viejos.
 - **Aceptación:** una CVE vieja pasa de `producto` a `vendor`/`product` y
   aparece en el matching.
+- **Hecho 2026-12-03:** `nvd.GetByID` usa el parámetro `cveId` en mayúsculas y
+  el delay del cliente; `Backfill` selecciona
+  `vendor IS NULL AND product IS NULL AND producto IS NOT NULL`, consulta NVD,
+  reutiliza el upsert y continúa si una fila falla. Evidencia:
+  `TestGetByIDUsaParametroCveID`, `TestGetByIDSinResultados`,
+  `TestGetByIDIgnoraRechazadas`, `TestBackfillEnriqueceYContinuaConErrores`,
+  `TestBackfillSinFilasNoAbreTransaccion` y
+  `TestIntegracionBackfillEnriqueceVieja` (segunda corrida no llama a NVD).
+  Prueba real: `go run . backfill-cves --limit 1` enriqueció
+  `cve-2021-44228` con vendor/product, CVSS 10.0 y 166 filas en
+  `cve_products`; la consulta de matching se verifica en P3, que es donde se
+  implementa. `go run . backfill-cves --limit 5` sin candidatos imprime
+  `CVEs enriquecidas: 0`.
 
-### [ ] Tests de enriquecimiento
+### [x] Tests de enriquecimiento
 
-- **Archivos:** `nvd/types_test.go`, `handlers/cves_test.go`.
+- **Archivos:** `nvd/types_test.go`, `nvd/client_test.go`,
+  `handlers/cves_sync_test.go`,
+  `handlers/cves_sync_integration_test.go`.
 - **Contenido:** CPE sucio, CPE ausente, CVSS v2/v3/v4, severidad vacía.
 - **Aceptación:** `go test ./...` verde.
+- **Hecho 2026-12-03:** los tests cubren CPE con comodines/incompletos, CPE con
+  `:` escapado, deduplicación, fallback `affected`, CVSS v2/v3.1/v4.0, score
+  0.0, métricas vacías, `lastModified`, `GetByID` con mayúsculas, rollback y
+  reemplazo de productos. Evidencia: `go test ./... -race` verde;
+  `TEST_DATABASE_URL=... go test -tags integration ./handlers -run
+  TestIntegracion -v` verde con Postgres 16.
 
-### [ ] Validar `HN_MAX_ITEMS`
+### [x] Validar `HN_MAX_ITEMS`
 
 - **Origen:** deuda de configuración detectada al cerrar P1; se agenda en P2.
 - **Archivos:** `config/config.go`, `config/config_test.go`.
@@ -401,6 +457,10 @@ antes, test que pasa después o comando ejecutado con su salida.
   inserte nada sin avisar.
 - **Aceptación:** `TestLoadRechazaValoresInvalidos` cubre `0` y un valor
   negativo; el arranque falla con un mensaje que nombra la variable.
+- **Hecho 2026-12-03:** `Config.validate` rechaza `HN_MAX_ITEMS <= 0`. Evidencia:
+  casos `max items cero` y `max items negativo` en
+  `TestLoadRechazaValoresInvalidos`; el binario sale con código 1 y
+  `config: HN_MAX_ITEMS debe ser mayor que 0, recibido 0` (y `-1`).
 
 ## P3: watchlist y matching
 
@@ -499,6 +559,11 @@ antes, test que pasa después o comando ejecutado con su salida.
 
 ## Hecho
 
+- [x] P2 de enriquecimiento cerrado (7 ítems): migración `000005`, parseo de
+  todos los CPE, CVSS score/vector, upsert transaccional con reemplazo de
+  productos, backfill `backfill-cves`, tests de enriquecimiento y validación de
+  `HN_MAX_ITEMS`, con evidencia en cada entrada. El cambio OpenSpec es
+  `add-cve-enrichment`.
 - [x] P1 de base operativa cerrado (6 ítems): README, CI de GitLab, health con
   base, validación de configuración, límites de servidor y `.env.example` del
   panel, con evidencia en cada entrada.
