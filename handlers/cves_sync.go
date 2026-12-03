@@ -19,11 +19,19 @@ import (
 // inyectar un doble en los tests sin exigir una base real.
 type cveSyncDB interface {
 	Begin(ctx context.Context) (pgx.Tx, error)
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }
 
 // cveSource es el subconjunto del cliente NVD que usa el sync.
 type cveSource interface {
 	GetRecent(ctx context.Context, since time.Time, maxResults int) ([]nvd.CVE, error)
+	GetByID(ctx context.Context, cveID string) (*nvd.CVE, error)
+}
+
+// cveRateLimiter lo implementa el cliente NVD para que el backfill respete el
+// mismo espaciado entre requests que el sync normal.
+type cveRateLimiter interface {
+	Delay() time.Duration
 }
 
 type CVESyncHandler struct {
@@ -103,26 +111,66 @@ func (h *CVESyncHandler) persist(ctx context.Context, cves []nvd.CVE) (int, erro
 	return sincronizados, nil
 }
 
+// persistBatch hace upsert de cada CVE y reemplaza sus productos en una sola
+// transacción. Se usa un único pgx.Batch por lote; opCVEIDs permite saber a qué
+// CVE pertenece la sentencia que falló.
 func (h *CVESyncHandler) persistBatch(ctx context.Context, cves []nvd.CVE) (int, error) {
 	batch := &pgx.Batch{}
-	ids := make([]string, 0, len(cves))
+	opCVEIDs := make([]string, 0, len(cves)*2)
+	validas := 0
+
 	for _, cve := range cves {
-		if cve.ID == "" {
+		id := strings.ToLower(strings.TrimSpace(cve.ID))
+		if id == "" {
 			continue
 		}
+
+		actualizado := cve.LastModified
+		if actualizado.IsZero() {
+			actualizado = time.Now().UTC()
+		}
+
 		batch.Queue(
-			`INSERT INTO cves (cve_id, descripcion, severidad, producto, fecha_publicacion)
-			 VALUES ($1, $2, $3, $4, $5)
+			`INSERT INTO cves (cve_id, descripcion, severidad, producto, vendor, product, cvss_score, cvss_vector, fecha_publicacion, updated_at)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 			 ON CONFLICT (cve_id) DO UPDATE SET
 			     descripcion = EXCLUDED.descripcion,
 			     severidad = EXCLUDED.severidad,
 			     producto = EXCLUDED.producto,
-			     fecha_publicacion = EXCLUDED.fecha_publicacion`,
-			strings.ToLower(cve.ID), cve.Description, normalizarSeveridad(cve.Severity), cve.Product, cve.Published)
-		ids = append(ids, cve.ID)
+			     vendor = EXCLUDED.vendor,
+			     product = EXCLUDED.product,
+			     cvss_score = EXCLUDED.cvss_score,
+			     cvss_vector = EXCLUDED.cvss_vector,
+			     fecha_publicacion = EXCLUDED.fecha_publicacion,
+			     updated_at = EXCLUDED.updated_at`,
+			id, cve.Description, normalizarSeveridad(cve.Severity), cve.Product,
+			normalizarProducto(cve.Vendor), normalizarProducto(cve.Product),
+			cve.CVSSScore, cve.CVSSVector, cve.Published, actualizado)
+		opCVEIDs = append(opCVEIDs, id)
+
+		// Se reemplazan todos los productos del CVE: NVD es la fuente
+		// autoritativa y un re-sync no debe acumular filas viejas.
+		batch.Queue(`DELETE FROM cve_products WHERE cve_id = $1`, id)
+		opCVEIDs = append(opCVEIDs, id)
+
+		for _, product := range cve.Products {
+			vendor := normalizarProducto(product.Vendor)
+			nombre := normalizarProducto(product.Product)
+			if vendor == "" || nombre == "" {
+				continue
+			}
+			batch.Queue(
+				`INSERT INTO cve_products (cve_id, vendor, product, cpe)
+				 VALUES ($1, $2, $3, $4)
+				 ON CONFLICT (cve_id, vendor, product) DO UPDATE SET cpe = EXCLUDED.cpe`,
+				id, vendor, nombre, product.CPE)
+			opCVEIDs = append(opCVEIDs, id)
+		}
+
+		validas++
 	}
 
-	if len(ids) == 0 {
+	if validas == 0 {
 		return 0, nil
 	}
 
@@ -132,16 +180,14 @@ func (h *CVESyncHandler) persistBatch(ctx context.Context, cves []nvd.CVE) (int,
 	}
 	defer tx.Rollback(ctx)
 
-	sincronizados := 0
 	var batchErr error
 	results := tx.SendBatch(ctx, batch)
-	for i := 0; i < len(ids); i++ {
+	for i := 0; i < len(opCVEIDs); i++ {
 		if _, err := results.Exec(); err != nil {
-			slog.Error("sincronizar cves: upsert", "cve_id", ids[i], "error", err)
-			batchErr = fmt.Errorf("upsert %s: %w", ids[i], err)
+			slog.Error("sincronizar cves: upsert", "cve_id", opCVEIDs[i], "error", err)
+			batchErr = fmt.Errorf("persistir %s: %w", opCVEIDs[i], err)
 			break
 		}
-		sincronizados++
 	}
 	if err := results.Close(); err != nil && batchErr == nil {
 		batchErr = fmt.Errorf("cerrar batch: %w", err)
@@ -153,5 +199,98 @@ func (h *CVESyncHandler) persistBatch(ctx context.Context, cves []nvd.CVE) (int,
 	if err := tx.Commit(ctx); err != nil {
 		return 0, fmt.Errorf("confirmar lote: %w", err)
 	}
-	return sincronizados, nil
+	return validas, nil
+}
+
+// Backfill enriquece CVEs viejas que todavía no tienen vendor/product. Consulta
+// NVD por id, reutiliza el upsert transaccional y no se detiene si una fila
+// falla: devuelve el conteo y un error agregado al final.
+func (h *CVESyncHandler) Backfill(ctx context.Context, limit int) (int, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if limit <= 0 {
+		limit = 100
+	}
+
+	rows, err := h.Pool.Query(ctx,
+		`SELECT cve_id
+		 FROM cves
+		 WHERE vendor IS NULL
+		   AND product IS NULL
+		   AND producto IS NOT NULL
+		   AND btrim(producto) <> ''
+		 ORDER BY fecha_publicacion DESC NULLS LAST, id DESC
+		 LIMIT $1`, limit)
+	if err != nil {
+		return 0, fmt.Errorf("seleccionar CVEs para backfill: %w", err)
+	}
+	defer rows.Close()
+
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return 0, fmt.Errorf("leer CVE para backfill: %w", err)
+		}
+		if strings.TrimSpace(id) != "" {
+			ids = append(ids, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return 0, fmt.Errorf("recorrer CVEs para backfill: %w", err)
+	}
+	// Cerrar antes de abrir transacciones: con un pool pequeño, una fila
+	// abierta retiene una conexión que Begin podría necesitar.
+	rows.Close()
+
+	delay := time.Duration(0)
+	if limitado, ok := h.Client.(cveRateLimiter); ok {
+		delay = limitado.Delay()
+	}
+
+	enriquecidas := 0
+	var errs []error
+	for i, id := range ids {
+		if i > 0 && delay > 0 {
+			select {
+			case <-ctx.Done():
+				errs = append(errs, ctx.Err())
+				return enriquecidas, errors.Join(errs...)
+			case <-time.After(delay):
+			}
+		}
+
+		cve, err := h.Client.GetByID(ctx, id)
+		if err != nil {
+			slog.Error("backfill cve: consultar NVD", "cve_id", id, "error", err)
+			errs = append(errs, fmt.Errorf("%s: %w", id, err))
+			continue
+		}
+		if cve == nil {
+			err := fmt.Errorf("NVD no devolvió datos")
+			slog.Warn("backfill cve: sin datos", "cve_id", id)
+			errs = append(errs, fmt.Errorf("%s: %w", id, err))
+			continue
+		}
+		if cve.ID == "" {
+			cve.ID = id
+		}
+
+		n, err := h.persistBatch(ctx, []nvd.CVE{*cve})
+		if err != nil {
+			slog.Error("backfill cve: persistir", "cve_id", id, "error", err)
+			errs = append(errs, fmt.Errorf("%s: %w", id, err))
+			continue
+		}
+		enriquecidas += n
+	}
+
+	return enriquecidas, errors.Join(errs...)
+}
+
+// normalizarProducto unifica mayúsculas y espacios para que el matching y el
+// backfill comparen la misma representación.
+func normalizarProducto(s string) string {
+	return strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(s))), " ")
 }

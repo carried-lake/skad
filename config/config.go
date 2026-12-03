@@ -113,6 +113,9 @@ func (c *Config) validate() error {
 		errs = append(errs, fmt.Errorf("config: SERVER_PORT inválido (%q): debe ser un puerto entre 1 y 65535", c.ServerPort))
 	}
 
+	if c.HNMaxItems <= 0 {
+		errs = append(errs, fmt.Errorf("config: HN_MAX_ITEMS debe ser mayor que 0, recibido %d", c.HNMaxItems))
+	}
 	if c.HNWorkers <= 0 {
 		errs = append(errs, fmt.Errorf("config: HN_WORKERS debe ser mayor que 0, recibido %d", c.HNWorkers))
 	}

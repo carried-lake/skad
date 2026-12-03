@@ -25,8 +25,9 @@ checks:
     - go vet ./...
     - |
       # Solo archivos versionados: el cache de módulos vive en .go/ dentro del
-      # proyecto y no debe recorrerlo gofmt.
-      unformatted="$(git ls-files '*.go' | xargs gofmt -l)"
+      # proyecto y no debe recorrerlo gofmt. -z / -0 evita que xargs parta en
+      # dos una ruta con espacios.
+      unformatted="$(git ls-files -z '*.go' | xargs -0 gofmt -l)"
       if [ -n "$unformatted" ]; then
         echo "Archivos sin gofmt:"
         echo "$unformatted"

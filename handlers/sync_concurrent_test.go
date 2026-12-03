@@ -45,6 +45,10 @@ func (f *fakeCVESourceLento) GetRecent(ctx context.Context, since time.Time, max
 	return nil, nil
 }
 
+func (f *fakeCVESourceLento) GetByID(context.Context, string) (*nvd.CVE, error) {
+	return nil, nil
+}
+
 func TestSyncHandlerRechazaSyncSimultaneo(t *testing.T) {
 	fuente := &fakeNewsSourceLento{
 		iniciado: make(chan struct{}),

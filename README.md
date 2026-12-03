@@ -4,16 +4,17 @@ API HTTP en Go que agrega dos fuentes y las sirve como JSON paginado:
 
 - **Noticias de Hacker News** (`top`, `new`, `best`) con título, autor,
   puntuación, URL y categorías.
-- **CVEs de NVD** (`services.nvd.nist.gov`) con severidad, producto y fecha de
-  publicación.
+- **CVEs de NVD** (`services.nvd.nist.gov`) con severidad, producto, fecha de
+  publicación y, en la base, vendor, todos los CPE y CVSS score/vector.
 
 Incluye sincronización programada, sync manual autenticado, paginación por
-cursor y dos comandos de demo local (`inventory` y `tui`) que cruzan los
-servicios de la máquina contra un catálogo de CVEs sin necesidad de base de
-datos.
+cursor, backfill de CVEs viejas y dos comandos de demo local (`inventory` y
+`tui`) que cruzan los servicios de la máquina contra un catálogo de CVEs sin
+necesidad de base de datos.
 
-El proyecto está en construcción: la API y los syncs funcionan; el panel web y
-la watchlist todavía no existen (ver [Límites conocidos](#límites-conocidos)).
+El proyecto está en construcción: la API, los syncs y el enriquecimiento de CVEs
+funcionan; el panel web y la edición de la watchlist llegan en P4 (el esquema ya
+está creado; ver [Límites conocidos](#límites-conocidos)).
 
 ## Arranque rápido
 
@@ -91,9 +92,9 @@ entorno del proceso. Las variables de entorno tienen prioridad sobre `.env`.
 | `LOG_DIR` | `logs` | Carpeta de logs rotados por día. |
 
 Al arrancar la API, `config.Load` valida `DATABASE_URL`, `SERVER_PORT`,
-`HN_WORKERS`, `HN_RPS`, `CVE_SYNC_DAYS` y las duraciones de los schedulers. Un
-valor inválido impide arrancar con un error que nombra la variable; no se
-reemplaza en silencio por el default. Los comandos de demo usan
+`HN_MAX_ITEMS`, `HN_WORKERS`, `HN_RPS`, `CVE_SYNC_DAYS` y las duraciones de los
+schedulers. Un valor inválido impide arrancar con un error que nombra la
+variable; no se reemplaza en silencio por el default. Los comandos de demo usan
 `config.LoadOptional`, que no exige `DATABASE_URL` pero también rechaza valores
 con formato inválido.
 
@@ -128,11 +129,15 @@ done
 
 Notas:
 
-- Las migraciones son aditivas; para cambios nuevos agregá `000005_...` en vez de
+- Las migraciones son aditivas; para cambios nuevos agregá `000006_...` en vez de
   editar una ya aplicada.
 - `000004_cursor_indexes` recrea los índices de cursor para que coincidan con
   `ORDER BY fecha_publicacion DESC NULLS LAST, id DESC`. Sus `.down.sql`
   restauran el orden anterior.
+- `000005_watchlist_panel` agrega `cves.vendor/product/cvss_score/cvss_vector/
+  updated_at`, las tablas `cve_products`, `watchlist_items`, `watchlist_aliases`
+  y `sync_runs`, y un índice de backfill. Es reversible con
+  `sqlx migrate revert` y conserva `cves.producto`.
 - Contra Supabase, si el pooler rechaza DDL, usá la conexión directa para las
   migraciones y el pooler session (puerto 5432) para la API.
 
@@ -150,6 +155,9 @@ go build -o api .
 go run . inventory --fixtures
 go run . tui --fixtures
 go run . help
+
+# Enriquecer CVEs viejas (requiere DATABASE_URL y usa NVD_API_KEY si existe)
+go run . backfill-cves --limit 100
 ```
 
 Schedulers:
@@ -160,6 +168,27 @@ Schedulers:
   segundo recibe `409` (o el scheduler omite la corrida y lo registra en el log).
 - Al apagar, se dejan de programar ticks y se espera a que terminen los syncs en
   curso hasta `SHUTDOWN_TIMEOUT`. Recién después se cierra el pool.
+
+### Enriquecimiento de CVEs
+
+Cada lote del sync guarda en `cves` las columnas históricas y las nuevas
+(`vendor`, `product`, `cvss_score`, `cvss_vector`, `updated_at`), y reemplaza
+`cve_products` del CVE con todos los CPE de NVD. El score y el vector usan la
+primera métrica disponible con prioridad v3.1, v4.0, v3.0, v2. `producto`
+conserva el primer producto para no romper `GET /api/cves`.
+
+Las CVEs guardadas antes de `000005` no tienen vendor/product. El comando
+`backfill-cves` selecciona esas filas, consulta NVD por `cveId` respetando el
+rate limit y las enriquece sin tocar las que ya están completas:
+
+```bash
+DATABASE_URL=... go run . backfill-cves --limit 100
+```
+
+Cada corrida imprime `CVEs enriquecidas: N`. Si alguna consulta o escritura
+falla, la fila queda sin cambios, el error se registra y el comando termina con
+código 1 después de procesar el resto. La tabla `sync_runs` se crea en `000005`
+para la frescura del panel de P4; en P2 todavía no se escriben filas.
 
 ## API
 
@@ -347,6 +376,17 @@ gofmt -l .        # no debe imprimir nada
 go build ./...
 ```
 
+### Integración opcional con Postgres
+
+Los tests de integración validan el SQL real del upsert y del backfill. Se
+saltan si `TEST_DATABASE_URL` no está definida; apuntala a una base descartable
+con las migraciones aplicadas:
+
+```bash
+TEST_DATABASE_URL='postgresql://postgres:postgres@127.0.0.1:5432/cvetest?sslmode=disable' \
+  go test -tags integration ./handlers -run TestIntegracion -v
+```
+
 ### CI
 
 `.gitlab-ci.yml` corre en merge requests y en la rama por defecto con la imagen
@@ -355,7 +395,7 @@ go build ./...
 ```bash
 go test ./... -count=1
 go vet ./...
-git ls-files '*.go' | xargs gofmt -l   # falla si imprime algún archivo
+git ls-files -z '*.go' | xargs -0 gofmt -l   # falla si imprime algún archivo
 go build ./...
 ```
 
@@ -399,12 +439,16 @@ y guion en [`docs/demo/README.md`](docs/demo/README.md).
 
 ## Límites conocidos
 
-- **Sin panel ni watchlist.** El panel local, el matching por vendor/product y
-  las alertas están planificados en `TODO.md` (P2–P5).
+- **Panel y watchlist sin UI.** El esquema (`watchlist_items`, `watchlist_aliases`,
+  `cve_products`, `sync_runs`) existe desde P2, pero el store, el matching y las
+  pantallas llegan en P3/P4. Las alertas siguen en P5.
+- **`sync_runs` sin escritor.** La tabla se crea en `000005`; las corridas se
+  registrarán cuando el panel necesite mostrar frescura (P4).
 - **Sync exclusivo por proceso.** El mutex evita dos syncs en la misma
   instancia, pero no coordina varias instancias contra la misma base.
-- **NVD cubre una ventana.** Cada sync pide `CVE_SYNC_DAYS` días; no hay
-  backfill de CVEs viejas ni normalización de `vendor`/`product`/CVSS todavía.
+- **NVD cubre una ventana.** Cada sync pide `CVE_SYNC_DAYS` días; las CVEs
+  anteriores se completan con `backfill-cves`, que consulta NVD por id y respeta
+  el rate limit.
 - **GET públicos.** No hay rate limit ni auth para lectura; si se expone fuera
   de loopback, conviene poner un reverse proxy.
 - **Sin Dockerfile ni deploy.** El alcance actual es local.
@@ -416,7 +460,7 @@ y guion en [`docs/demo/README.md`](docs/demo/README.md).
 | Síntoma | Causa / solución |
 | --- | --- |
 | `invalid go version '1.26.0'` | El `go` instalado es viejo (a veces `gccgo`). Instalá Go 1.26+. |
-| `config: ... inválido` al arrancar | Revisá la variable que nombra el error. `SERVER_PORT` debe ser 1–65535, `HN_WORKERS`/`CVE_SYNC_DAYS` mayores que 0, `HN_RPS` un número positivo y los intervalos duraciones de Go (`1h`, `30m`). Vaciar `SYNC_INTERVAL` o `CVE_SYNC_INTERVAL` desactiva ese scheduler. |
+| `config: ... inválido` al arrancar | Revisá la variable que nombra el error. `SERVER_PORT` debe ser 1–65535, `HN_MAX_ITEMS`/`HN_WORKERS`/`CVE_SYNC_DAYS` mayores que 0, `HN_RPS` un número positivo y los intervalos duraciones de Go (`1h`, `30m`). Vaciar `SYNC_INTERVAL` o `CVE_SYNC_INTERVAL` desactiva ese scheduler. |
 | `PANEL_ENABLED=true exige SERVER_BIND en loopback` | Poné `SERVER_BIND=127.0.0.1` (o `::1`/`localhost`) o dejá `PANEL_ENABLED=false`. |
 | `Error conectando a Supabase` | `DATABASE_URL` incorrecta, base caída o pooler mal elegido. Probá la conexión directa. |
 | `permission denied to create extension "pgcrypto"` | El usuario no puede ejecutar `CREATE EXTENSION`. Usá un rol con permisos o instalá la extensión antes. |

@@ -43,6 +43,8 @@ func main() {
 		os.Exit(runInventory(args))
 	case "tui":
 		os.Exit(runTUI(args))
+	case "backfill-cves":
+		os.Exit(runBackfill(args))
 	case "help":
 		usage()
 	default:
@@ -53,11 +55,12 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprint(os.Stderr, `uso: api-noticias-y-cves [run|inventory|tui] [flags]
+	fmt.Fprint(os.Stderr, `uso: api-noticias-y-cves [run|inventory|tui|backfill-cves] [flags]
 
-  run        API HTTP y sincronizadores (por defecto)
-  inventory  inventario local de servicios y CVEs (--json, --fixtures)
-  tui        interfaz de terminal (--fixtures, --no-color)
+  run            API HTTP y sincronizadores (por defecto)
+  inventory      inventario local de servicios y CVEs (--json, --fixtures)
+  tui            interfaz de terminal (--fixtures, --no-color)
+  backfill-cves  enriquece CVEs viejas con vendor/product/CVSS (--limit)
 `)
 }
 
@@ -270,6 +273,56 @@ func demoOptions(fs *flag.FlagSet) (*bool, *string, *string) {
 	mappingPath := fs.String("mapping", inventory.DefaultMappingPath, "ruta del mapping curado")
 	catalogPath := fs.String("catalog", inventory.DefaultCatalogPath, "ruta del catálogo JSON")
 	return fixtures, mappingPath, catalogPath
+}
+
+// runBackfill enriquece CVEs guardadas antes de que existiera vendor/product.
+// Es un comando manual: no se ejecuta al arrancar ni compite con el scheduler.
+func runBackfill(args []string) int {
+	fs := flag.NewFlagSet("backfill-cves", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	limit := fs.Int("limit", 100, "máximo de CVEs a enriquecer en esta corrida")
+
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+
+	cfg, err := config.Load()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+
+	closeLog, err := log.Init(cfg.LogLevel, cfg.LogDir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+	defer closeLog()
+
+	pool, err := supabase.NewPool(cfg.DatabaseURL)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+	defer pool.Close()
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	handler := &handlers.CVESyncHandler{
+		Pool:   pool,
+		Client: nvd.NewClient(cfg.NVDAPIKey),
+		Days:   cfg.CVESyncDays,
+	}
+	enriquecidas, err := handler.Backfill(ctx, *limit)
+
+	fmt.Printf("CVEs enriquecidas: %d\n", enriquecidas)
+	if err != nil {
+		slog.Error("backfill de CVEs", "error", err)
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+	return 0
 }
 
 func runInventory(args []string) int {

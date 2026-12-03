@@ -12,12 +12,13 @@ import (
 	"time"
 )
 
-const baseURL = "https://services.nvd.nist.gov/rest/json/cves/2.0"
+const defaultBaseURL = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 
 type Client struct {
 	apiKey     string
 	httpClient *http.Client
 	delay      time.Duration
+	baseURL    string
 }
 
 func NewClient(apiKey string) *Client {
@@ -29,7 +30,14 @@ func NewClient(apiKey string) *Client {
 		apiKey:     apiKey,
 		httpClient: &http.Client{Timeout: 60 * time.Second},
 		delay:      delay,
+		baseURL:    defaultBaseURL,
 	}
+}
+
+// Delay expone el espaciado que el cliente usa entre requests. El backfill lo
+// reutiliza para no golpear NVD con una ráfaga de consultas por id.
+func (c *Client) Delay() time.Duration {
+	return c.delay
 }
 
 type response struct {
@@ -61,7 +69,14 @@ func (c *Client) GetRecent(ctx context.Context, since time.Time, maxResults int)
 	startIndex := 0
 
 	for {
-		page, err := c.fetchWithRetry(ctx, since, until, startIndex, resultsPerPage)
+		page, err := c.fetchWithRetry(ctx, func() (*response, error) {
+			params := url.Values{}
+			params.Set("pubStartDate", since.UTC().Format("2006-01-02T15:04:05.000"))
+			params.Set("pubEndDate", until.Format("2006-01-02T15:04:05.000"))
+			params.Set("resultsPerPage", strconv.Itoa(resultsPerPage))
+			params.Set("startIndex", strconv.Itoa(startIndex))
+			return c.fetch(ctx, params)
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -91,7 +106,34 @@ func (c *Client) GetRecent(ctx context.Context, since time.Time, maxResults int)
 	return out, nil
 }
 
-func (c *Client) fetchWithRetry(ctx context.Context, since, until time.Time, startIndex, resultsPerPage int) (*response, error) {
+// GetByID pide un CVE puntual con el parámetro cveId. Devuelve nil sin error si
+// NVD no lo tiene o si está marcado como Rejected.
+func (c *Client) GetByID(ctx context.Context, cveID string) (*CVE, error) {
+	// La base guarda cve_id en minúsculas, pero la API de NVD espera el id en
+	// mayúsculas y responde 404 si recibe minúsculas.
+	param := strings.ToUpper(strings.TrimSpace(cveID))
+	page, err := c.fetchWithRetry(ctx, func() (*response, error) {
+		params := url.Values{}
+		params.Set("cveId", param)
+		return c.fetch(ctx, params)
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	for _, v := range page.Vulnerabilities {
+		if v.CVE.VulnStatus == "Rejected" {
+			continue
+		}
+		if strings.EqualFold(v.CVE.ID, cveID) {
+			cve := mapCVE(v.CVE)
+			return &cve, nil
+		}
+	}
+	return nil, nil
+}
+
+func (c *Client) fetchWithRetry(ctx context.Context, fetch func() (*response, error)) (*response, error) {
 	const maxAttempts = 3
 
 	backoff := c.delay
@@ -99,7 +141,7 @@ func (c *Client) fetchWithRetry(ctx context.Context, since, until time.Time, sta
 
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		var page *response
-		page, err = c.fetch(ctx, since, until, startIndex, resultsPerPage)
+		page, err = fetch()
 		if err == nil {
 			return page, nil
 		}
@@ -135,18 +177,12 @@ func (c *Client) fetchWithRetry(ctx context.Context, since, until time.Time, sta
 	return nil, err
 }
 
-func (c *Client) fetch(ctx context.Context, since, until time.Time, startIndex, resultsPerPage int) (*response, error) {
-	u, err := url.Parse(baseURL)
+func (c *Client) fetch(ctx context.Context, params url.Values) (*response, error) {
+	u, err := url.Parse(c.baseURL)
 	if err != nil {
 		return nil, err
 	}
-
-	q := u.Query()
-	q.Set("pubStartDate", since.UTC().Format("2006-01-02T15:04:05.000"))
-	q.Set("pubEndDate", until.UTC().Format("2006-01-02T15:04:05.000"))
-	q.Set("resultsPerPage", strconv.Itoa(resultsPerPage))
-	q.Set("startIndex", strconv.Itoa(startIndex))
-	u.RawQuery = q.Encode()
+	u.RawQuery = params.Encode()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
