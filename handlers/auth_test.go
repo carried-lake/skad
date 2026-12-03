@@ -26,7 +26,8 @@ func TestRequireAuth(t *testing.T) {
 		{"post sin header", key, http.MethodPost, "", http.StatusUnauthorized},
 		{"post con key incorrecta", key, http.MethodPost, "Bearer otra", http.StatusUnauthorized},
 		{"post con prefijo distinto", key, http.MethodPost, "Token " + key, http.StatusUnauthorized},
-		{"post sin API key configurada", "", http.MethodPost, "Bearer " + key, http.StatusUnauthorized},
+		{"post sin API key configurada", "", http.MethodPost, "Bearer " + key, http.StatusServiceUnavailable},
+		{"post sin header con API key vacía", "", http.MethodPost, "", http.StatusServiceUnavailable},
 	}
 
 	for _, c := range cases {

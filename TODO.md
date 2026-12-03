@@ -117,7 +117,7 @@ antes, test que pasa después o comando ejecutado con su salida.
   `go test ./handlers/ -race -count=3` verde; `go test ./... -race`,
   `go vet ./...` y `go build ./...` limpios.
 
-### [ ] Alinear el contrato de auth con el código
+### [x] Alinear el contrato de auth con el código
 
 - **Archivos:** `handlers/auth.go:9-12`, `handlers/auth.go:21-24`,
   `handlers/auth_test.go:23-29`.
@@ -129,6 +129,13 @@ antes, test que pasa después o comando ejecutado con su salida.
   tests.
 - **Aceptación:** test con `apiKey=""` y POST espera 503; con key configurada y
   token inválido espera 401.
+- **Hecho 2026-12-03:** `RequireAuth` comprueba primero si `apiKey` está vacía
+  y devuelve 503 (`Servicio no disponible: API_KEY no configurada`) sin
+  `WWW-Authenticate`; con key configurada, token ausente o inválido devuelve
+  401 con el challenge Bearer. Los GET/HEAD/OPTIONS siguen públicos en ambos
+  casos. Evidencia: `TestRequireAuth` cubre POST con `apiKey=""` (con y sin
+  header) → 503 y token inválido → 401; `go test ./handlers/` verde y
+  `go test ./... -race`, `go vet ./...` y `go build ./...` limpios.
 
 ### [ ] Unificar el parseo de fechas
 
