@@ -1,0 +1,691 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/fabian/api-noticias-y-cves/catalog"
+	"github.com/fabian/api-noticias-y-cves/discovery"
+	"github.com/fabian/api-noticias-y-cves/inventory"
+)
+
+// View declara la pantalla completa. Bubble Tea aplica el perfil de color y el
+// alt screen; el contenido se calcula de forma pura.
+func (m Model) View() tea.View {
+	v := tea.NewView(m.render())
+	v.AltScreen = true
+	v.WindowTitle = "Inventario local · CVEs"
+	return v
+}
+
+func (m Model) render() string {
+	if m.help {
+		return m.renderHelp()
+	}
+	if m.popup != nil {
+		return m.renderPopup(*m.popup)
+	}
+	if m.width > 0 && m.height > 0 && (m.width < 60 || m.height < 14) {
+		return m.renderTiny()
+	}
+	if m.loading && len(m.services) == 0 {
+		return m.renderLoading()
+	}
+
+	header := m.renderHeader()
+	banner := m.renderBanner()
+	footer := m.renderFooter()
+	body := m.renderBody()
+
+	parts := []string{header}
+	if banner != "" {
+		parts = append(parts, banner)
+	}
+	parts = append(parts, body, footer)
+	return lipgloss.JoinVertical(lipgloss.Left, parts...)
+}
+
+func (m Model) renderHeader() string {
+	host := m.opts.Hostname
+	if host == "" {
+		host = "localhost"
+	}
+	line1 := styleHeader.Render("INVENTARIO LOCAL") + styleMuted.Render("  ·  "+host)
+
+	source := m.source
+	if source == "" {
+		source = "—"
+	}
+	snapshot := m.snapshot
+	if snapshot == "" {
+		snapshot = "—"
+	}
+
+	counts := fmt.Sprintf("%d/%d relevantes · %d afectan · %d revisadas · snapshot %s (%s)",
+		m.totals.Services, m.totals.All, m.totals.Affecting, m.totals.Reviewed, snapshot, source)
+	if m.loading {
+		counts += "  ·  actualizando…"
+	}
+	line2 := styleMuted.Render(counts)
+
+	return lipgloss.JoinVertical(lipgloss.Left,
+		truncate(line1, m.width),
+		truncate(line2, m.width),
+	)
+}
+
+func (m Model) renderBanner() string {
+	if !m.hasBanner() {
+		return ""
+	}
+
+	text := ""
+	switch {
+	case m.err != nil:
+		text = "error: " + m.err.Error() + " · r reintenta · q sale"
+	case len(m.warnings) > 0:
+		text = strings.Join(m.warnings, " · ")
+	case m.source != inventory.SourcePostgres:
+		text = "catálogo JSON (fixtures) · sin base de datos"
+	}
+
+	text = oneLine(text)
+	style := styleWarning
+	if m.err != nil {
+		style = styleDanger
+	}
+	line := style.Render("⚠ " + truncate(text, max(m.width-3, 1)))
+	return truncate(line, m.width)
+}
+
+func (m Model) renderBody() string {
+	bodyH := m.bodyHeight()
+	leftW := clamp(int(float64(m.width)*0.46), 34, 54)
+	if m.width-leftW < 24 {
+		leftW = max(m.width-24, 20)
+	}
+	rightW := max(m.width-leftW, 20)
+
+	left := m.renderServices(leftW, bodyH)
+	right := m.renderDetail(rightW, bodyH)
+	return lipgloss.JoinHorizontal(lipgloss.Top, left, right)
+}
+
+func (m Model) renderServices(width, height int) string {
+	active := m.focus == focusServices
+	contentW := max(width-4, 1)
+	contentH := max(height-2, 1)
+
+	title := " SERVICIOS "
+	if m.all {
+		title = fmt.Sprintf(" SERVICIOS · todas (%d) ", m.totals.All)
+	} else {
+		title = fmt.Sprintf(" SERVICIOS · relevantes (%d) ", m.totals.Services)
+	}
+
+	lines := make([]string, 0, contentH)
+	lines = append(lines, m.panelTitle(title, active, contentW))
+
+	if m.filtering || m.filter != "" {
+		lines = append(lines, m.renderFilter(contentW))
+	}
+
+	services := m.visibleServices()
+	if len(services) == 0 {
+		message := "sin resultados"
+		if m.filter == "" {
+			message = "sin servicios"
+		}
+		lines = append(lines, styleMuted.Render(truncate(message, contentW)))
+	}
+
+	rows := contentH - len(lines)
+	start := clamp(m.offset, 0, max(len(services)-1, 0))
+	if rows > 0 {
+		for i := start; i < len(services) && i < start+rows; i++ {
+			lines = append(lines, m.renderServiceRow(services[i], i == m.cursor, contentW))
+		}
+	}
+	for len(lines) < contentH {
+		lines = append(lines, strings.Repeat(" ", contentW))
+	}
+
+	return m.panel(width, height, active).Render(strings.Join(lines[:contentH], "\n"))
+}
+
+func (m Model) renderFilter(width int) string {
+	label := "filtro: /" + m.filter
+	if m.filtering {
+		label += "█"
+	}
+	return styleInfo.Render(truncate(label, width))
+}
+
+func (m Model) renderServiceRow(service discovery.Service, selected bool, width int) string {
+	prefix := "  "
+	if selected && m.focus == focusServices {
+		prefix = "▸ "
+	}
+
+	nameW := max(width-24, 6)
+	versionW := 11
+	countW := 7
+	name := truncate(service.Name, nameW)
+
+	version := "—"
+	if service.Version != "" {
+		version = discovery.ShortVersion(service.Version)
+	}
+	version = truncate(version, versionW)
+
+	counts := "—"
+	if service.Catalog {
+		counts = fmt.Sprintf("%d/%d", service.CVEs, service.Reviewed)
+	}
+
+	icon := serviceIcon(service)
+	line := fmt.Sprintf("%s%s %s %s %s",
+		prefix,
+		icon,
+		padRight(name, nameW),
+		padRight(version, versionW),
+		padLeft(counts, countW),
+	)
+	if selected {
+		line = styleSelected.Width(width).MaxWidth(width).Render(line)
+	} else {
+		line = truncate(line, width)
+	}
+	return line
+}
+
+func serviceIcon(service discovery.Service) string {
+	switch {
+	case service.CVEs > 0:
+		return "!"
+	case service.Catalog && service.Reviewed > 0:
+		return "✓"
+	case service.Catalog:
+		return "?"
+	case service.Mapped:
+		return "·"
+	default:
+		return "—"
+	}
+}
+
+func (m Model) renderDetail(width, height int) string {
+	active := m.focus == focusDetail
+	contentW := max(width-4, 1)
+	contentH := max(height-2, 1)
+
+	title := " DETALLE "
+	if service, ok := m.selectedService(); ok {
+		label := service.Label
+		if label == "" {
+			label = service.Name
+		}
+		title = " " + label + " "
+	}
+
+	lines := []string{m.panelTitle(title, active, contentW)}
+	service, ok := m.selectedService()
+	if !ok {
+		lines = append(lines, styleMuted.Render("ningún servicio seleccionado"))
+		return m.panel(width, height, active).Render(strings.Join(fill(lines, contentH, contentW), "\n"))
+	}
+
+	lines = append(lines,
+		m.field("Tipo", service.Kind, contentW),
+		"",
+	)
+	if service.Kind == discovery.KindContainer {
+		lines = append(lines, m.field("Imagen", orDash(service.Image), contentW))
+	} else {
+		lines = append(lines, m.field("Unidad", orDash(service.Unit), contentW))
+	}
+	lines = append(lines,
+		m.field("Versión", orDash(service.Version), contentW),
+		"",
+	)
+
+	product := orDash(service.Product)
+	if !service.Mapped {
+		product += " · sin mapeo"
+	}
+	lines = append(lines, m.field("Producto", product, contentW))
+
+	ports := "—"
+	if len(service.Ports) > 0 {
+		parts := make([]string, 0, len(service.Ports))
+		for _, port := range service.Ports {
+			parts = append(parts, fmt.Sprintf("%d", port))
+		}
+		ports = strings.Join(parts, ", ")
+	}
+	lines = append(lines, m.field("Puertos", ports, contentW))
+
+	state := "— · sin catálogo"
+	switch {
+	case !service.Mapped:
+		state = "— · sin mapeo"
+	case service.Catalog:
+		state = fmt.Sprintf("%d afectan / %d revisadas", service.CVEs, service.Reviewed)
+	}
+	stateLine := styleMuted.Render("Estado: ") + state
+	if service.Catalog && service.CVEs == 0 {
+		stateLine = styleMuted.Render("Estado: ") + styleOK.Render(state)
+	}
+	lines = append(lines, truncate(stateLine, contentW))
+
+	if service.Catalog {
+		snapshot := m.snapshot
+		if snapshot == "" {
+			snapshot = "—"
+		}
+		source := m.source
+		if source == "" {
+			source = "—"
+		}
+		lines = append(lines, truncate(styleMuted.Render(fmt.Sprintf("Catálogo: snapshot %s (%s)", snapshot, source)), contentW))
+	}
+
+	lines = append(lines, "")
+
+	cves := m.cvesFor(service)
+	switch {
+	case !service.Mapped:
+		lines = append(lines, styleMuted.Render("Sin mapeo: este servicio no está en el catálogo curado."))
+	case !service.Catalog:
+		lines = append(lines, styleMuted.Render("Sin catálogo para este producto."))
+	case len(cves) == 0:
+		lines = append(lines, styleMuted.Render("Sin CVEs en el catálogo."))
+	default:
+		shown := min(len(cves), m.cveRows())
+		lines = append(lines, styleTitle.Render(fmt.Sprintf("CVEs recientes (%d de %d)", shown, len(cves))))
+		start := clamp(m.cveOffset, 0, max(len(cves)-1, 0))
+		for i := start; i < len(cves) && i < start+shown; i++ {
+			lines = append(lines, m.renderCVERow(cves[i], i == m.cveCursor, contentW))
+		}
+	}
+
+	return m.panel(width, height, active).Render(strings.Join(fill(lines, contentH, contentW), "\n"))
+}
+
+func (m Model) renderCVERow(cve catalog.CVE, selected bool, width int) string {
+	severity := severityLabel(cve.Severity)
+	cveID := truncate(cve.CVEID, 15)
+	fixed := truncate(orDash(cve.FixedVersion), 11)
+	summaryW := max(width-(5+1+15+1+11+1), 4)
+	summary := truncate(oneLine(cve.Summary), summaryW)
+
+	line := fmt.Sprintf("%s %s %s %s", padRight(severity, 5), padRight(cveID, 15), padRight(fixed, 11), summary)
+	line = truncate(line, width)
+
+	if selected {
+		return styleSelected.Width(width).MaxWidth(width).Render(line)
+	}
+	if strings.EqualFold(cve.Status, "afecta") {
+		return styleDanger.Render(line)
+	}
+	return line
+}
+
+func (m Model) field(label, value string, width int) string {
+	head := label + ": "
+	value = truncate(value, max(width-len([]rune(head)), 1))
+	return styleLabel.Render(head) + value
+}
+
+func (m Model) panelTitle(title string, active bool, width int) string {
+	title = truncate(title, width)
+	style := styleMuted
+	if active {
+		style = lipgloss.NewStyle().Foreground(colorFocus).Bold(true)
+	}
+	return style.Render(title)
+}
+
+func (m Model) panel(width, height int, active bool) lipgloss.Style {
+	return panelStyle(active).
+		Padding(0, 1).
+		Width(width).
+		Height(height)
+}
+
+func (m Model) renderFooter() string {
+	return strings.Join(m.footerLines(), "\n")
+}
+
+// footerLines reparte las teclas en tantas líneas como haga falta para no
+// perder atajos cuando la terminal se achica. Con espacio suficiente queda una
+// sola línea, como en el diseño original.
+func (m Model) footerLines() []string {
+	if m.filtering {
+		return []string{
+			styleFooterText.Render("filtro: ") + styleInfo.Render("/"+m.filter) +
+				styleFooterText.Render("  ·  ") + key("enter") + styleFooterText.Render(" aplicar  ·  ") +
+				key("esc") + styleFooterText.Render(" cancelar"),
+		}
+	}
+
+	pairs := [][2]string{
+		{"j/k", "mover"},
+		{"tab", "panel"},
+		{"enter", "CVE"},
+		{"/", "filtrar"},
+		{"a", "todas"},
+		{"r", "recargar"},
+		{"?", "ayuda"},
+		{"q", "salir"},
+	}
+
+	items := make([]string, 0, len(pairs))
+	for _, pair := range pairs {
+		items = append(items, key(pair[0])+styleFooterText.Render(" "+pair[1]))
+	}
+
+	if m.width <= 0 {
+		return []string{strings.Join(items, "  ")}
+	}
+
+	lines := make([]string, 0, 2)
+	current := ""
+	for _, item := range items {
+		candidate := item
+		if current != "" {
+			candidate = current + "  " + item
+		}
+		if current != "" && ansi.StringWidth(candidate) > m.width {
+			lines = append(lines, current)
+			current = item
+			continue
+		}
+		current = candidate
+	}
+	if current != "" {
+		lines = append(lines, current)
+	}
+	if len(lines) == 0 {
+		lines = append(lines, "")
+	}
+	return lines
+}
+
+func (m Model) footerHeight() int {
+	if m.width <= 0 {
+		return 1
+	}
+	return max(len(m.footerLines()), 1)
+}
+
+func key(value string) string {
+	return styleFooterKey.Render("[" + value + "]")
+}
+
+func (m Model) renderLoading() string {
+	content := lipgloss.JoinVertical(lipgloss.Center,
+		styleHeader.Render("INVENTARIO LOCAL"),
+		"",
+		styleMuted.Render("Descubriendo servicios y cargando catálogo…"),
+		"",
+		styleMuted.Render("systemctl · dpkg · ss · podman"),
+	)
+	return lipgloss.Place(max(m.width, 1), max(m.height, 1), lipgloss.Center, lipgloss.Center, content)
+}
+
+func (m Model) renderTiny() string {
+	lines := []string{
+		styleHeader.Render("INVENTARIO LOCAL"),
+		"",
+		styleWarning.Render(fmt.Sprintf("Terminal demasiado chica: %dx%d (mínimo 60x14).", m.width, m.height)),
+		"",
+		styleMuted.Render(m.statusLine()),
+		"",
+		key("q") + styleFooterText.Render(" salir  ·  ") + key("?") + styleFooterText.Render(" ayuda"),
+	}
+	return strings.Join(lines, "\n")
+}
+
+// popupChromeLines cuenta borde, título, campos, separadores y pie. Las líneas
+// restantes son las que puede ocupar la descripción en pantalla.
+const popupChromeLines = 11
+
+func (m Model) popupWidth() int {
+	return clamp(m.width-8, 34, 78)
+}
+
+func (m Model) popupContentWidth() int {
+	return max(m.popupWidth()-4, 1)
+}
+
+func (m Model) popupDescription() []string {
+	if m.popup == nil {
+		return nil
+	}
+	return wrapText(description(m.popup.Summary), m.popupContentWidth())
+}
+
+func (m Model) popupVisibleLines() int {
+	return max(m.height-popupChromeLines, 1)
+}
+
+func (m Model) popupMaxScroll() int {
+	return max(len(m.popupDescription())-m.popupVisibleLines(), 0)
+}
+
+func (m Model) popupPage() int {
+	return max(m.popupVisibleLines()-1, 1)
+}
+
+func (m Model) renderPopup(cve catalog.CVE) string {
+	width := m.popupWidth()
+	contentW := m.popupContentWidth()
+
+	severity := severityLabel(cve.Severity)
+	badge := severityStyle(severity).Render(severity)
+	if severity == "S/D" {
+		badge = styleMuted.Render("sin dato")
+	}
+
+	descriptionLines := m.popupDescription()
+	visible := m.popupVisibleLines()
+	scroll := clamp(m.popupScroll, 0, max(len(descriptionLines)-visible, 0))
+	end := min(len(descriptionLines), scroll+visible)
+
+	footer := "esc cerrar"
+	if len(descriptionLines) > visible {
+		if contentW < 40 {
+			footer = fmt.Sprintf("j/k · esc (%d/%d)", end, len(descriptionLines))
+		} else {
+			footer = fmt.Sprintf("j/k desplazar (%d/%d) · esc cerrar", end, len(descriptionLines))
+		}
+	}
+
+	lines := []string{
+		styleTitle.Render(cve.CVEID) + "  " + badge,
+		"",
+		m.field("Producto", orDash(cve.Product), contentW),
+		m.field("Estado", statusLabel(cve.Status), contentW),
+		m.field("Versión corregida", orDash(cve.FixedVersion), contentW),
+		m.field("Fuente", orDash(cve.Source), contentW),
+		"",
+	}
+	lines = append(lines, descriptionLines[scroll:end]...)
+	lines = append(lines, "", styleFooterText.Render(footer))
+
+	box := lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(colorFocus).
+		Padding(0, 1).
+		Width(width).
+		Render(strings.Join(lines, "\n"))
+
+	return lipgloss.Place(max(m.width, 1), max(m.height, 1), lipgloss.Center, lipgloss.Center, box)
+}
+
+func wrapText(value string, width int) []string {
+	value = oneLine(value)
+	if value == "" {
+		return []string{"sin descripción"}
+	}
+	return strings.Split(lipgloss.Wrap(value, max(width, 1), ""), "\n")
+}
+
+func (m Model) renderHelp() string {
+	width := clamp(m.width-8, 40, 70)
+	contentW := width - 4
+
+	rows := [][2]string{
+		{"j / k, ↑ / ↓", "mover en el panel activo"},
+		{"tab", "cambiar entre servicios y detalle"},
+		{"enter", "abrir el popup de la CVE seleccionada"},
+		{"esc", "cerrar popup, volver al panel o limpiar filtro"},
+		{"/", "filtrar por nombre o producto"},
+		{"a", "alternar relevantes / todas las unidades"},
+		{"r", "volver a descubrir y recargar el catálogo"},
+		{"?", "mostrar u ocultar esta ayuda"},
+		{"q", "salir"},
+	}
+
+	lines := []string{
+		styleTitle.Render("AYUDA"),
+		"",
+		styleMuted.Render("0/N significa 0 afectan de N revisadas en este catálogo;"),
+		styleMuted.Render("no significa que el servicio sea seguro."),
+		"",
+	}
+	for _, row := range rows {
+		label := styleFooterKey.Render(padRight(row[0], 14))
+		lines = append(lines, label+styleFooterText.Render(truncate(row[1], max(contentW-14, 1))))
+	}
+	lines = append(lines, "", styleFooterText.Render("esc cerrar"))
+
+	box := lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(colorFocus).
+		Padding(0, 1).
+		Width(width).
+		Render(strings.Join(lines, "\n"))
+
+	return lipgloss.Place(max(m.width, 1), max(m.height, 1), lipgloss.Center, lipgloss.Center, box)
+}
+
+func severityLabel(severity string) string {
+	switch strings.ToUpper(strings.TrimSpace(severity)) {
+	case "ALTA", "HIGH", "CRITICAL", "CRÍTICA", "CRITICA":
+		return "ALTA"
+	case "MEDIA", "MEDIUM", "MODERATE", "MODERADA":
+		return "MEDIA"
+	case "BAJA", "LOW":
+		return "BAJA"
+	case "", "SIN DATO", "SIN_DATO", "DESCONOCIDA", "UNKNOWN", "—":
+		return "S/D"
+	default:
+		return truncate(strings.ToUpper(severity), 5)
+	}
+}
+
+func statusLabel(status string) string {
+	status = strings.TrimSpace(status)
+	if status == "" {
+		return "—"
+	}
+	return strings.ReplaceAll(status, "_", " ")
+}
+
+func severityStyle(severity string) lipgloss.Style {
+	switch strings.ToUpper(severity) {
+	case "ALTA", "CRITICA", "CRÍTICA", "HIGH", "CRITICAL":
+		return styleDanger
+	case "MEDIA", "MEDIUM", "MODERADA":
+		return styleWarning
+	case "BAJA", "LOW":
+		return styleInfo
+	default:
+		return styleMuted
+	}
+}
+
+func shortVersion(version string) string {
+	if version == "" {
+		return "—"
+	}
+	return discovery.ShortVersion(version)
+}
+
+func orDash(value string) string {
+	if value == "" {
+		return "—"
+	}
+	return value
+}
+
+func description(value string) string {
+	value = oneLine(value)
+	if value == "" {
+		return "sin descripción"
+	}
+	return value
+}
+
+func oneLine(value string) string {
+	return strings.Join(strings.Fields(value), " ")
+}
+
+func padRight(value string, width int) string {
+	value = truncate(value, width)
+	if padding := width - len([]rune(value)); padding > 0 {
+		return value + strings.Repeat(" ", padding)
+	}
+	return value
+}
+
+func padLeft(value string, width int) string {
+	value = truncate(value, width)
+	if padding := width - len([]rune(value)); padding > 0 {
+		return strings.Repeat(" ", padding) + value
+	}
+	return value
+}
+
+func truncate(value string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	if ansi.StringWidth(value) <= width {
+		return value
+	}
+	return ansi.Truncate(value, width, "…")
+}
+
+func fill(lines []string, height, width int) []string {
+	if len(lines) > height {
+		lines = lines[:height]
+	}
+	for i := range lines {
+		lines[i] = truncate(lines[i], width)
+	}
+	for len(lines) < height {
+		lines = append(lines, strings.Repeat(" ", width))
+	}
+	return lines
+}
+
+func max(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}

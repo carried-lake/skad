@@ -1,0 +1,30 @@
+INVENTARIO LOCAL  ·  demo-host                                                                      
+3/4 relevantes · 0 afectan · 467 revisadas · snapshot 2026-12-03 (fixtures)                         
+⚠ catálogo JSON (fixtures) · sin base de datos                                                      
+╭────────────────────────────────────────────╮╭────────────────────────────────────────────────────╮
+│  SERVICIOS · relevantes (3)                ││  Apache HTTP Server                                │
+│ ▸ ✓ apache2            2.4.66        0/261 ││ Tipo: systemd                                      │
+│   ✓ smbd               4.22.11+df…   0/206 ││                                                    │
+│   · compras-mysql8     8.0.31            — ││ Unidad: apache2.service                            │
+│                                            ││ Versión: 2.4.66-1                                  │
+│                                            ││                                                    │
+│                                            ││ Producto: apache2                                  │
+│                                            ││ Puertos: 80                                        │
+│                                            ││ Estado: 0 afectan / 261 revisadas                  │
+│                                            ││ Catálogo: snapshot 2026-12-03 (fixtures)           │
+│                                            ││                                                    │
+│                                            ││ CVEs recientes (2 de 2)                            │
+│                                            ││ ALTA  CVE-2026-0002   2.4.67-1    Fallo de ejempl… │
+│                                            ││ MEDIA CVE-2025-0001   2.4.66-1    Otro fallo de e… │
+│                                            ││                                                    │
+│                                            ││                                                    │
+│                                            ││                                                    │
+│                                            ││                                                    │
+│                                            ││                                                    │
+│                                            ││                                                    │
+│                                            ││                                                    │
+│                                            ││                                                    │
+│                                            ││                                                    │
+│                                            ││                                                    │
+╰────────────────────────────────────────────╯╰────────────────────────────────────────────────────╯
+[j/k] mover  [tab] panel  [enter] CVE  [/] filtrar  [a] todas  [r] recargar  [?] ayuda  [q] salir   

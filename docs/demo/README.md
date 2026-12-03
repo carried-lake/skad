@@ -1,0 +1,81 @@
+# Demo: inventario local y CVEs en la TUI
+
+Spike de demo sobre `api-noticias-y-cves`. Descubre los servicios systemd y los
+contenedores de la máquina, busca su versión y cruza el resultado contra un
+catálogo curado de CVEs de Debian (snapshot `2026-12-03`).
+
+La demo es honesta por diseño: la máquina está al día, así que el resultado
+esperado es **0 CVEs con parche pendiente** y **831 revisadas**.
+
+## Arranque
+
+```bash
+# TUI con el catálogo JSON de fixtures (no necesita base de datos)
+go run . tui --fixtures
+
+# Igual, pero sin colores
+go run . tui --fixtures --no-color
+NO_COLOR=1 go run . tui --fixtures
+
+# Inventario en texto o JSON, para comparar con la TUI
+go run . inventory
+env -u DATABASE_URL go run . inventory --fixtures --json
+```
+
+Sin `DATABASE_URL`, `tui` e `inventory` usan `demo/catalog.json`. Con
+`DATABASE_URL` intentan Postgres primero; si la base no responde, degradan a
+fixtures y muestran un banner de aviso en la TUI.
+
+## Flags
+
+| Flag | Efecto |
+| --- | --- |
+| `--fixtures` | Fuerza el catálogo JSON e ignora `DATABASE_URL`. |
+| `--no-color` | Fuerza el perfil ASCII: elimina color, conserva texto y negritas. |
+| `--mapping` | Ruta alternativa para `demo/mapping.json`. |
+| `--catalog` | Ruta alternativa para `demo/catalog.json`. |
+
+`NO_COLOR=1` también desactiva los colores, de acuerdo con la convención de
+[no-color.org](https://no-color.org/).
+
+## Teclas
+
+| Tecla | Acción |
+| --- | --- |
+| `j` / `k`, `↑` / `↓` | Mover en el panel activo. |
+| `tab` | Cambiar entre servicios y detalle. |
+| `enter` | Abrir el popup de la CVE seleccionada. |
+| `esc` | Cerrar popup, volver al panel o limpiar el filtro. |
+| `/` | Filtrar por nombre o producto. |
+| `a` | Alternar relevantes / todas las unidades. |
+| `r` | Volver a descubrir y recargar el catálogo. |
+| `?` | Mostrar u ocultar la ayuda. |
+| `q` | Salir. |
+
+En el popup, `j`/`k` y `pgup`/`pgdown` desplazan la descripción completa. El
+footer reparte las teclas en varias líneas cuando la terminal es angosta, en vez
+de truncar atajos.
+
+## Lectura de los números
+
+- `0/261` significa **0 afectan de 261 revisadas** en este catálogo; no
+  significa que el servicio sea seguro.
+- El catálogo contiene CVEs con parche publicado en Debian trixie, snapshot
+  `2026-12-03`.
+- La severidad es la urgencia de Debian, no una puntuación CVSS.
+- El estado se calculó al generar el snapshot con `dpkg --compare-versions`.
+- Los contenedores muestran imagen y tag; si no tienen catálogo, muestran `—`,
+  nunca `0`.
+- No hay sincronización en vivo ni llamadas de red durante la demo.
+
+## Verificación
+
+```bash
+go test ./... -count=1
+go vet ./...
+gofmt -l .
+```
+
+La TUI y `inventory --json` comparten el mismo inventario y catálogo. El detalle
+de las tareas y la evidencia de cada bloque están en
+[`TODO-DEMO.md`](TODO-DEMO.md).

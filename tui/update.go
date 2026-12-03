@@ -1,0 +1,295 @@
+package tui
+
+import (
+	"fmt"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/fabian/api-noticias-y-cves/inventory"
+)
+
+// Update aplica una transición pura: nunca muta el modelo recibido, siempre
+// devuelve una copia. El I/O solo aparece a través de los comandos.
+func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width = msg.Width
+		m.height = msg.Height
+		return m.clamp(), nil
+
+	case inventoryMsg:
+		if m.res == nil {
+			m.res = &resources{}
+		}
+		if m.res.bundle != nil {
+			m.res.bundle.Close()
+		}
+		m.res.bundle = msg.bundle
+		m = m.withInventory(msg.bundle)
+		return m, m.catalogCommand()
+
+	case cvesMsg:
+		m.cves = msg.cves
+		m.cveCursor = 0
+		m.cveOffset = 0
+		return m.clampCVEs(), nil
+
+	case errMsg:
+		m.loading = false
+		m.err = msg.err
+		return m, nil
+
+	case tea.KeyPressMsg:
+		return m.handleKey(msg)
+	}
+
+	return m, nil
+}
+
+// withInventory incorpora un bundle recién cargado y deja la vista lista.
+func (m Model) withInventory(bundle *inventory.Bundle) Model {
+	m.services = bundle.Inventory.All
+	m.totals = bundle.Inventory.Totals
+	m.snapshot = bundle.Snapshot
+	m.source = bundle.Source
+	m.warnings = append([]string{}, bundle.Warnings...)
+	m.loading = false
+	m.err = nil
+	m.popup = nil
+	m.popupScroll = 0
+	m.cursor = 0
+	m.offset = 0
+	m.cveCursor = 0
+	m.cveOffset = 0
+	return m.clamp()
+}
+
+func (m Model) catalogCommand() tea.Cmd {
+	if m.res == nil || m.res.bundle == nil || m.res.bundle.Catalog == nil {
+		return nil
+	}
+	products := catalogProducts(m.res.bundle.Inventory)
+	if len(products) == 0 {
+		return nil
+	}
+	return catalogCmd(m.ctx, m.res.bundle.Catalog, products)
+}
+
+func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	key := msg.String()
+
+	if key == "ctrl+c" {
+		return m, tea.Quit
+	}
+
+	if m.help {
+		switch key {
+		case "esc", "?", "q":
+			m.help = false
+		}
+		return m, nil
+	}
+
+	if m.popup != nil {
+		switch key {
+		case "esc", "q", "enter":
+			m.popup = nil
+			m.popupScroll = 0
+		case "down", "j":
+			m.popupScroll = clamp(m.popupScroll+1, 0, m.popupMaxScroll())
+		case "up", "k":
+			m.popupScroll = clamp(m.popupScroll-1, 0, m.popupMaxScroll())
+		case "pgdown", " ":
+			m.popupScroll = clamp(m.popupScroll+m.popupPage(), 0, m.popupMaxScroll())
+		case "pgup":
+			m.popupScroll = clamp(m.popupScroll-m.popupPage(), 0, m.popupMaxScroll())
+		case "home":
+			m.popupScroll = 0
+		case "end":
+			m.popupScroll = m.popupMaxScroll()
+		}
+		return m, nil
+	}
+
+	if m.filtering {
+		return m.handleFilterKey(msg)
+	}
+
+	switch key {
+	case "q":
+		return m, tea.Quit
+	case "?":
+		m.help = true
+	case "/":
+		m.filtering = true
+		m.filterDraft = m.filter
+	case "a":
+		m.all = !m.all
+		m.cursor = 0
+		m.offset = 0
+		m.cveCursor = 0
+		m.cveOffset = 0
+		m = m.clamp()
+	case "r":
+		m.loading = true
+		m.err = nil
+		return m, refreshCmd(m.ctx, m.opts.Inventory)
+	case "tab":
+		if m.focus == focusServices {
+			m.focus = focusDetail
+			m = m.clampCVEs()
+		} else {
+			m.focus = focusServices
+		}
+	case "up", "k":
+		m = m.move(-1)
+	case "down", "j":
+		m = m.move(1)
+	case "enter":
+		if cve, ok := m.selectedCVE(); ok {
+			cve := cve
+			m.popup = &cve
+			m.popupScroll = 0
+		}
+	case "esc":
+		if m.focus == focusDetail {
+			m.focus = focusServices
+		} else if m.filter != "" {
+			m.filter = ""
+			m.cursor = 0
+			m.offset = 0
+			m = m.clamp()
+		}
+	}
+	return m, nil
+}
+
+func (m Model) handleFilterKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	key := msg.String()
+	switch key {
+	case "enter":
+		m.filtering = false
+		m.filterDraft = ""
+		m.cursor = 0
+		m.offset = 0
+		m = m.clamp()
+		return m, nil
+	case "esc":
+		m.filtering = false
+		m.filter = m.filterDraft
+		m.filterDraft = ""
+		m.cursor = 0
+		m.offset = 0
+		m = m.clamp()
+		return m, nil
+	case "backspace":
+		m.filter = trimLastRune(m.filter)
+	case "ctrl+u":
+		m.filter = ""
+	default:
+		if text := msg.Key().Text; text != "" {
+			m.filter += text
+		}
+	}
+	m.cursor = 0
+	m.offset = 0
+	m.cveCursor = 0
+	m.cveOffset = 0
+	m = m.clamp()
+	return m, nil
+}
+
+func trimLastRune(value string) string {
+	runes := []rune(value)
+	if len(runes) == 0 {
+		return value
+	}
+	return string(runes[:len(runes)-1])
+}
+
+func (m Model) move(delta int) Model {
+	if m.focus == focusServices {
+		services := m.visibleServices()
+		if len(services) == 0 {
+			return m
+		}
+		m.cursor = clamp(m.cursor+delta, 0, len(services)-1)
+		if rows := m.serviceRows(); rows > 0 {
+			if m.cursor < m.offset {
+				m.offset = m.cursor
+			}
+			if m.cursor >= m.offset+rows {
+				m.offset = m.cursor - rows + 1
+			}
+		}
+		// Al cambiar de servicio el detalle vuelve al primer CVE.
+		m.cveCursor = 0
+		m.cveOffset = 0
+		return m.clampCVEs()
+	}
+
+	cves := m.currentCVEs()
+	if len(cves) == 0 {
+		return m
+	}
+	m.cveCursor = clamp(m.cveCursor+delta, 0, len(cves)-1)
+	if rows := m.cveRows(); rows > 0 {
+		if m.cveCursor < m.cveOffset {
+			m.cveOffset = m.cveCursor
+		}
+		if m.cveCursor >= m.cveOffset+rows {
+			m.cveOffset = m.cveCursor - rows + 1
+		}
+	}
+	return m
+}
+
+// serviceRows estima cuántas filas de la lista caben con el layout actual.
+func (m Model) serviceRows() int {
+	rows := m.bodyHeight() - 2 - 1 // borde + título
+	if m.filtering || m.filter != "" {
+		rows--
+	}
+	return max(rows, 1)
+}
+
+// cveRows estima cuántas CVEs caben en el detalle (máximo 15, como el plan).
+func (m Model) cveRows() int {
+	rows := m.bodyHeight() - 2 - 8
+	return clamp(rows, 1, 15)
+}
+
+func (m Model) bodyHeight() int {
+	height := m.height - m.headerHeight() - m.bannerHeight() - m.footerHeight()
+	return max(height, 3)
+}
+
+func (m Model) headerHeight() int {
+	return 2
+}
+
+func (m Model) bannerHeight() int {
+	if m.hasBanner() {
+		return 1
+	}
+	return 0
+}
+
+func (m Model) hasBanner() bool {
+	if m.loading && len(m.services) == 0 {
+		return false
+	}
+	return m.source != inventory.SourcePostgres || len(m.warnings) > 0 || m.err != nil
+}
+
+func (m Model) statusLine() string {
+	selected, ok := m.selectedService()
+	if !ok {
+		return "sin servicios"
+	}
+	counts := "—"
+	if selected.Catalog {
+		counts = fmt.Sprintf("%d/%d", selected.CVEs, selected.Reviewed)
+	}
+	return fmt.Sprintf("%s · %s · %s", selected.Name, shortVersion(selected.Version), counts)
+}

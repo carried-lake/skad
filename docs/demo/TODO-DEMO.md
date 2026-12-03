@@ -3,6 +3,7 @@
 Fecha: 2026-12-03
 Rama: `demo/tui-inventory` (spike, sin merge)
 Origen: plan de sesión del 2026-12-03. Este TODO es autocontenido.
+Guía de uso de la demo: [`README.md`](README.md).
 
 Leyenda: `[ ]` pendiente, `[~]` en curso, `[x]` hecho.
 Regla: ningún ítem se marca `[x]` sin evidencia ejecutada (comando + salida, test
@@ -138,48 +139,105 @@ esperado es **0 CVEs con parche pendiente**, con 831 revisadas.
     → `snapshot=2026-12-03`, `totals={services:16,all:39,mapped:16,reviewed:831,affecting:0}`,
     `apache2` `0/261` con puerto `[80]`, `compras-mysql8` `0/0` (sin catálogo).
 - [x] **D3.3** En modo TUI, `slog` escribe a `logs/tui.log`, no a stdout.
-  - Evidencia: `env -u DATABASE_URL go run . tui --fixtures` → stdout vacío y
-    `cat logs/tui.log` → `{"msg":"TUI preparada","servicios":16,"todas":39,"origen_catalogo":"fixtures"}`.
-- [ ] **D3.4** Verificar que TUI y JSON muestran lo mismo.
-  - Evidencia: `go run . inventory --json | jq` y comparación de conteos.
-  - Dependencia: D4.3/D4.5 (la TUI interactiva debe existir para comparar).
-    No se marca hasta cerrar D4.
+  - Evidencia: `env -u DATABASE_URL go run . tui --fixtures` no escribe logs en
+    stdout; `tail logs/tui.log` → `{"msg":"TUI preparada","hostname":"fabian","fixtures":true}`
+    seguido de `{"msg":"TUI finalizada"}` al salir con `q`.
+- [x] **D3.4** Verificar que TUI y JSON muestran lo mismo.
+  - Evidencia: `env -u DATABASE_URL go run . inventory --fixtures --json`
+    → `16/39 relevantes · 0 afectan · 831 revisadas · snapshot 2026-12-03`,
+    `apache2 0/261` con `[80]` y `compras-mysql8 0/0` con `[]`.
+  - Captura real de `tui --fixtures` en tmux 120x32 → misma cabecera
+    (`16/39 … 831 … 2026-12-03`), `apache2 0/261` y contenedor con `—`.
+  - `go test ./tui -run 'TestHeaderReflejaTotales|TestGolden100x30'` PASS.
 
 ## D4 · TUI (120 min)
 
-- [ ] **D4.1** `tui/model.go`: estado (`services`, `cves`, `cursor`, `focus`,
+- [x] **D4.1** `tui/model.go`: estado (`services`, `cves`, `cursor`, `focus`,
   `filter`, `all`, `loading`, `err`, `width`, `height`).
-- [ ] **D4.2** `tui/update.go`: transiciones puras + tests.
+  - Evidencia: `go vet ./tui` limpio; estado adicional `totals`, `snapshot`,
+    `source`, `warnings`, `cveCursor` y `popup` para el detalle.
+- [x] **D4.2** `tui/update.go`: transiciones puras + tests.
   - Flechas/`jk`, `tab`, `enter`, `esc`, `/`, `a`, `r`, `?`, `q`.
   - Test: el modelo original no se muta.
-- [ ] **D4.3** `tui/view.go`: layout de dos paneles, header y footer.
-- [ ] **D4.4** `tui/commands.go`: `discoverCmd`, `catalogCmd`, `refreshCmd`.
+  - Evidencia: `go test ./tui -run 'TestUpdateNoMuta|TestNavegacion|TestFiltro|TestRecargar|TestMensajes|TestEnter' -v`
+    → 8 tests PASS; `TestUpdateNoMutaElModeloOriginal` verifica cursor, foco,
+    filtro, toggle y cursor de CVE.
+- [x] **D4.3** `tui/view.go`: layout de dos paneles, header y footer.
+  - Evidencia: `TestGolden100x30` PASS; `tui/testdata/model_100x30.golden`
+    muestra header de 2 líneas, banner, paneles redondeados y footer de teclas.
+- [x] **D4.4** `tui/commands.go`: `discoverCmd`, `catalogCmd`, `refreshCmd`.
   - Todo el I/O acá; `update.go` no importa `os`, `exec` ni `pgx`.
-- [ ] **D4.5** Lista y detalle.
+  - Evidencia: `grep -E '"(os|os/exec|github.com/jackc/pgx)' tui/update.go` sin
+    resultados; `go test ./tui -run 'TestDiscoverCmd|TestRefreshCmd|TestCatalogCmd' -v`
+    → 5 tests PASS (`inventoryMsg`, `cvesMsg`, `errMsg`).
+- [x] **D4.5** Lista y detalle.
   - Lista: nombre, versión corta, `afectan/revisadas`, ícono.
   - Detalle: kind, unidad, versión completa, producto, puertos, resumen de
     catálogo y hasta 15 CVEs.
-- [ ] **D4.6** Interacción.
+  - Evidencia: captura real 120x32 → `apache2 2.4.71 0/261`; detalle con
+    `Tipo`, `Unidad`, `Versión` completa, `Producto`, `Puertos 80`,
+    `Estado: 0 afectan / 261 revisadas` y `CVEs recientes (15 de 261)`; el
+    contenedor `compras-mysql8` muestra `—`.
+- [x] **D4.6** Interacción.
   - `/` filtra por nombre o producto; `a` alterna relevantes/todas; `tab`
     cambia panel; `enter` abre popup de CVE; `esc` vuelve; `q` sale.
-- [ ] **D4.7** Estados: cargando, sin base (banner amarillo), sin mapeo (`—`),
+  - Evidencia: en tmux, `/samba` deja `nmbd` y `smbd` con
+    `filtro: /samba`; `enter` abre el popup de `CVE-2026-6949`; `?` abre la
+    ayuda y `q` cierra. Cubierto por `TestFiltroYToggleTodas`,
+    `TestNavegacionTabYPopup`, `TestEnterDesdeServiciosAbreLaPrimeraCVE`.
+- [x] **D4.7** Estados: cargando, sin base (banner amarillo), sin mapeo (`—`),
   sin CVEs, filtro sin resultados, terminal chica.
-- [ ] **D4.8** Tests de `commands` y `view`.
+  - Evidencia: `TestVistaCargando`, `TestVistaSinMapeoYSinCatalogo`,
+    `TestVistaSinCVEs`, `TestVistaFiltroSinResultados` y
+    `TestVistaTerminalChica` PASS. Con `DATABASE_URL` apuntando a un puerto
+    cerrado, la cabecera conserva `16/39 … 831` y aparece
+    `⚠ base de datos no disponible: …` en una sola línea.
+- [x] **D4.8** Tests de `commands` y `view`.
   - `msg := cmd()` devuelve `inventoryMsg`/`cvesMsg`/`errMsg`.
   - Un golden 100x30 con `tea.WithColorProfile(colorprofile.ASCII)`.
+  - Evidencia: `go test ./tui -v` → 23 tests PASS; `TestGolden100x30` genera y
+    compara el golden con el perfil `colorprofile.ASCII` y stripping ANSI.
+    `go test ./... -count=1` → 80 PASS; `go vet ./...` y `gofmt -l .` limpios.
 
 ## D5 · Estilo lazygit (45 min)
 
-- [ ] **D5.1** `tui/styles.go` con la paleta del plan (foco verde, header azul,
+- [x] **D5.1** `tui/styles.go` con la paleta del plan (foco verde, header azul,
   selección `#2a2e3a`, ok/ALTA/MEDIA/BAJA/sin dato).
-- [ ] **D5.2** Bordes redondeados, borde verde en panel activo y gris en el
+  - Evidencia: `tui/styles.go` concentra las constantes `palette*` y los estilos
+    semánticos; `view.go` ya no declara colores. `go test ./tui -run
+    'TestPaletaSemantica|TestSeveridadTieneColorPropio' -v` → 2 tests PASS
+    (header `#7aa2f7`, foco/ok `#9ece6a`, selección `#2a2e3a`, ALTA/MEDIA/BAJA/
+    S-D con danger/warning/info/muted).
+- [x] **D5.2** Bordes redondeados, borde verde en panel activo y gris en el
   inactivo.
-- [ ] **D5.3** Header con hostname y conteos; footer con teclas en verde y
+  - Evidencia: `panelStyle(active)` usa `lipgloss.RoundedBorder()` y alterna
+    `#9ece6a`/`#565f89`; `TestPanelActivoVerdeEInactivoGris` PASS. Capturas de
+    tmux a 120x32 y 80x24 muestran `╭─╮`/`╰─╯` en ambos paneles.
+- [x] **D5.3** Header con hostname y conteos; footer con teclas en verde y
   etiquetas en gris.
-- [ ] **D5.4** Popup de CVE con descripción completa y `esc` para cerrar; modal
+  - Evidencia: `TestHeaderReflejaTotales` y `TestFooterConTeclasYEtiquetas`
+    PASS. Captura real 120x32 → `INVENTARIO LOCAL · fabian` y
+    `16/39 relevantes · 0 afectan · 831 revisadas · snapshot 2026-12-03
+    (fixtures)`; footer `[j/k] mover … [q] salir`. A 80 columnas el footer se
+    reparte en dos líneas en vez de truncar atajos.
+- [x] **D5.4** Popup de CVE con descripción completa y `esc` para cerrar; modal
   de ayuda con `?`.
-- [ ] **D5.5** Resize y `NO_COLOR`/`--no-color` sin perder información.
-- [ ] **D5.6** Revisar a 120x32 y 80x24; sin cortes ni panic.
+  - Evidencia: `TestPopupDescripcionCompletaConScroll` PASS: un resumen largo se
+    envuelve, `j/k` lo desplaza hasta el final y `esc` cierra/resetea. Captura
+    real 80x24 de `CVE-2026-93546` → resumen completo, `Versión corregida:
+    2.4.69-1~deb13u1` y `esc cerrar`; `?` abre `AYUDA` con la nota `0/N`.
+- [x] **D5.5** Resize y `NO_COLOR`/`--no-color` sin perder información.
+  - Evidencia: `TestResizeConservaLaVista` y `TestNoColorConservaInformacion`
+    PASS (120x32 → 80x24 → 40x10 → 120x32; la vista ASCII conserva host,
+    totales, `apache2`, `0/261` y estado).
+  - En tmux 80x24, `tui --fixtures --no-color` emite `0` códigos SGR de color
+    frente a `160` sin el flag; `NO_COLOR=1` también emite `0`. Se mantienen
+    `\x1b[0m`/`\x1b[1m` (reset y negrita), sin perder texto ni estructura.
+- [x] **D5.6** Revisar a 120x32 y 80x24; sin cortes ni panic.
+  - Evidencia: `go test ./tui -run 'TestViewNoCortaConAnchosRaros' -v` PASS.
+    Capturas reales en tmux: 120x32 → exactamente 32 líneas, 80x24 → 24 líneas,
+    con paneles, detalle, CVEs y footer completos (el footer pasa a 2 líneas a
+    80 columnas). Sin panic.
 
 ## D6 · Ensayo y demo (30 min)
 

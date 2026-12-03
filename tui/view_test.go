@@ -1,0 +1,225 @@
+package tui
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
+	"github.com/charmbracelet/x/ansi"
+)
+
+func renderASCII(value string) string {
+	var builder strings.Builder
+	writer := &colorprofile.Writer{Forward: &builder, Profile: colorprofile.ASCII}
+	_, _ = writer.WriteString(value)
+	return ansi.Strip(builder.String())
+}
+
+func TestGolden100x30(t *testing.T) {
+	model := testModel()
+	model.width = 100
+	model.height = 30
+
+	got := renderASCII(model.render())
+	goldenPath := filepath.Join("testdata", "model_100x30.golden")
+
+	if os.Getenv("UPDATE_GOLDEN") == "1" {
+		if err := os.MkdirAll("testdata", 0o755); err != nil {
+			t.Fatalf("crear testdata: %v", err)
+		}
+		if err := os.WriteFile(goldenPath, []byte(got), 0o644); err != nil {
+			t.Fatalf("escribir golden: %v", err)
+		}
+	}
+
+	want, err := os.ReadFile(goldenPath)
+	if err != nil {
+		t.Fatalf("leer golden (ejecuta UPDATE_GOLDEN=1 go test ./tui): %v", err)
+	}
+	if got != string(want) {
+		t.Fatalf("golden distinto\n--- got ---\n%s\n--- want ---\n%s", got, want)
+	}
+
+	if lines := strings.Count(strings.TrimRight(got, "\n"), "\n") + 1; lines != 30 {
+		t.Fatalf("alto = %d líneas, quiero 30", lines)
+	}
+	for i, line := range strings.Split(got, "\n") {
+		if width := len([]rune(line)); width > 100 {
+			t.Fatalf("línea %d mide %d, máximo 100", i+1, width)
+		}
+	}
+}
+
+func TestVistaCargando(t *testing.T) {
+	model := NewModel(context.Background(), Options{Hostname: "demo-host"})
+	model.width, model.height = 100, 30
+	view := model.render()
+	if !contains(view, "Descubriendo servicios") {
+		t.Fatalf("vista de carga inesperada:\n%s", view)
+	}
+}
+
+func TestVistaSinMapeoYSinCatalogo(t *testing.T) {
+	model := testModel()
+
+	// cron es la unidad sin mapeo (cuarta fila con "a").
+	model.all = true
+	model.cursor = 3
+	model = model.clamp()
+	view := renderASCII(model.render())
+	if !contains(view, "sin mapeo") {
+		t.Fatalf("falta sin mapeo:\n%s", view)
+	}
+	if !contains(view, "Estado: — · sin mapeo") {
+		t.Fatalf("el estado sin mapeo no usa —:\n%s", view)
+	}
+
+	// El contenedor mysql está mapeado pero no tiene catálogo.
+	model.cursor = 2
+	model = model.clamp()
+	view = renderASCII(model.render())
+	if !contains(view, "sin catálogo") {
+		t.Fatalf("falta sin catálogo:\n%s", view)
+	}
+}
+
+func TestVistaSinCVEs(t *testing.T) {
+	model := testModel()
+	model.cves = nil
+	view := model.render()
+	if !contains(view, "Sin CVEs en el catálogo") {
+		t.Fatalf("falta el vacío de CVEs:\n%s", view)
+	}
+}
+
+func TestVistaFiltroSinResultados(t *testing.T) {
+	model := testModel()
+	model.filter = "zzz"
+	model = model.clamp()
+	view := model.render()
+	if !contains(view, "sin resultados") {
+		t.Fatalf("falta sin resultados:\n%s", view)
+	}
+	if !contains(view, "ningún servicio seleccionado") {
+		t.Fatalf("el detalle debería estar vacío:\n%s", view)
+	}
+}
+
+func TestVistaTerminalChica(t *testing.T) {
+	model := testModel()
+	model.width, model.height = 40, 10
+	view := model.render()
+	if !contains(view, "demasiado chica") {
+		t.Fatalf("falta aviso de terminal chica:\n%s", view)
+	}
+}
+
+func TestPopupYAyuda(t *testing.T) {
+	model := testModel()
+	cve := model.cves[0]
+	model.popup = &cve
+	view := model.render()
+	for _, needle := range []string{"CVE-2026-0002", "Versión corregida", "2.4.67-1", "esc cerrar"} {
+		if !contains(view, needle) {
+			t.Fatalf("popup sin %q:\n%s", needle, view)
+		}
+	}
+
+	model.popup = nil
+	model.help = true
+	view = model.render()
+	for _, needle := range []string{"AYUDA", "tab", "filtrar", "0/N significa"} {
+		if !contains(view, needle) {
+			t.Fatalf("ayuda sin %q:\n%s", needle, view)
+		}
+	}
+}
+
+func TestBannerSinBase(t *testing.T) {
+	model := testModel()
+	if !contains(model.render(), "sin base de datos") {
+		t.Fatalf("falta banner de fixtures:\n%s", model.render())
+	}
+
+	model.source = "postgres"
+	model.warnings = nil
+	if contains(model.render(), "sin base de datos") {
+		t.Fatalf("con Postgres no debe aparecer el banner:\n%s", model.render())
+	}
+
+	model.warnings = []string{"base de datos no disponible: connection refused"}
+	view := model.render()
+	if !contains(view, "connection refused") {
+		t.Fatalf("el banner debe mostrar el warning:\n%s", view)
+	}
+}
+
+func TestHeaderReflejaTotales(t *testing.T) {
+	model := testModel()
+	view := renderASCII(model.render())
+	for _, needle := range []string{"3/4 relevantes", "0 afectan", "467 revisadas", "snapshot 2026-12-03 (fixtures)"} {
+		if !contains(view, needle) {
+			t.Fatalf("cabecera sin %q:\n%s", needle, view)
+		}
+	}
+}
+
+func TestViewNoCortaConAnchosRaros(t *testing.T) {
+	for _, size := range [][2]int{{60, 14}, {80, 24}, {120, 32}, {200, 60}} {
+		model := testModel()
+		model.width, model.height = size[0], size[1]
+		view := renderASCII(model.render())
+		lines := strings.Split(strings.TrimRight(view, "\n"), "\n")
+		if len(lines) != size[1] {
+			t.Fatalf("alto en %dx%d = %d líneas, quiero %d", size[0], size[1], len(lines), size[1])
+		}
+		for i, line := range lines {
+			if width := len([]rune(line)); width > size[0] {
+				t.Fatalf("%dx%d: línea %d mide %d", size[0], size[1], i+1, width)
+			}
+		}
+	}
+}
+
+func TestResizeConservaLaVista(t *testing.T) {
+	model := testModel()
+	for _, size := range [][2]int{{120, 32}, {80, 24}, {40, 10}, {120, 32}} {
+		next, _ := model.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		model = next.(Model)
+		if model.width != size[0] || model.height != size[1] {
+			t.Fatalf("tamaño = %dx%d, quiero %dx%d", model.width, model.height, size[0], size[1])
+		}
+		view := renderASCII(model.render())
+		if view == "" {
+			t.Fatalf("vista vacía tras resize a %dx%d", size[0], size[1])
+		}
+	}
+}
+
+func TestNoColorConservaInformacion(t *testing.T) {
+	model := testModel()
+	model.width, model.height = 80, 24
+	view := renderASCII(model.render())
+	for _, needle := range []string{
+		"INVENTARIO LOCAL", "demo-host", "0 afectan", "467 revisadas",
+		"apache2", "0/261", "Apache HTTP Server", "Estado: 0 afectan / 261 revisadas",
+	} {
+		if !contains(view, needle) {
+			t.Fatalf("sin color falta %q:\n%s", needle, view)
+		}
+	}
+}
+
+func TestFooterConTeclasYEtiquetas(t *testing.T) {
+	model := testModel()
+	view := renderASCII(model.render())
+	for _, needle := range []string{"[j/k] mover", "[tab] panel", "[enter] CVE", "[?] ayuda", "[q] salir"} {
+		if !contains(view, needle) {
+			t.Fatalf("footer sin %q:\n%s", needle, view)
+		}
+	}
+}

@@ -24,6 +24,7 @@ import (
 	"github.com/fabian/api-noticias-y-cves/lib/log"
 	"github.com/fabian/api-noticias-y-cves/nvd"
 	"github.com/fabian/api-noticias-y-cves/supabase"
+	"github.com/fabian/api-noticias-y-cves/tui"
 )
 
 func main() {
@@ -54,7 +55,7 @@ func usage() {
 
   run        API HTTP y sincronizadores (por defecto)
   inventory  inventario local de servicios y CVEs (--json, --fixtures)
-  tui        interfaz de terminal (--fixtures)
+  tui        interfaz de terminal (--fixtures, --no-color)
 `)
 }
 
@@ -273,6 +274,7 @@ func runTUI(args []string) int {
 	fs := flag.NewFlagSet("tui", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	fixtures, mappingPath, catalogPath := demoOptions(fs)
+	noColor := fs.Bool("no-color", false, "desactivar colores (también NO_COLOR=1)")
 
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -294,30 +296,26 @@ func runTUI(args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	bundle, err := inventory.Load(ctx, inventory.Options{
-		MappingPath: *mappingPath,
-		CatalogPath: *catalogPath,
-		DatabaseURL: cfg.DatabaseURL,
-		Fixtures:    *fixtures,
+	hostname, _ := os.Hostname()
+	model := tui.NewModel(ctx, tui.Options{
+		Inventory: inventory.Options{
+			MappingPath: *mappingPath,
+			CatalogPath: *catalogPath,
+			DatabaseURL: cfg.DatabaseURL,
+			Fixtures:    *fixtures,
+		},
+		Hostname: hostname,
+		NoColor:  *noColor,
 	})
-	if err != nil {
-		slog.Error("Error cargando inventario", "error", err)
+	defer model.Close()
+
+	slog.Info("TUI preparada", "hostname", hostname, "fixtures", *fixtures)
+	if err := tui.Run(model); err != nil {
+		slog.Error("TUI terminó con error", "error", err)
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
 	}
-	defer bundle.Close()
-
-	for _, warning := range bundle.Warnings {
-		slog.Warn("Aviso de inventario", "aviso", warning)
-	}
-
-	// La TUI interactiva llega en D4. Por ahora el comando valida el arranque
-	// (sin exigir DATABASE_URL) y deja los logs en logs/tui.log.
-	slog.Info("TUI preparada",
-		"servicios", bundle.Inventory.Totals.Services,
-		"todas", bundle.Inventory.Totals.All,
-		"origen_catalogo", bundle.Source)
-	fmt.Fprintln(os.Stderr, "TUI pendiente (D4); usa `go run . inventory` para ver el inventario.")
+	slog.Info("TUI finalizada")
 	return 0
 }
 
