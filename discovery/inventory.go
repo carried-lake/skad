@@ -1,0 +1,295 @@
+// Package discovery descubre los servicios de la máquina (systemd y
+// contenedores podman) y los cruza con el mapping curado de la demo. Todo el
+// I/O pasa por Runner para poder testear con fixtures de texto.
+package discovery
+
+import (
+	"context"
+	"errors"
+	"sort"
+	"strings"
+)
+
+// Tipos de servicio que entiende el inventario.
+const (
+	KindSystemd   = "systemd"
+	KindContainer = "container"
+)
+
+// Count es el par revisadas/afectan de un producto del catálogo.
+type Count struct {
+	Reviewed  int
+	Affecting int
+}
+
+// Service es una fila del inventario. Los campos sin tag JSON son internos
+// para la TUI y no forman parte del contrato de `inventory --json`.
+type Service struct {
+	Name     string `json:"name"`
+	Kind     string `json:"kind"`
+	Version  string `json:"version"`
+	Product  string `json:"product,omitempty"`
+	Ports    []int  `json:"ports"`
+	CVEs     int    `json:"cves"`
+	Reviewed int    `json:"reviewed"`
+
+	Unit    string `json:"-"`
+	Image   string `json:"-"`
+	Label   string `json:"-"`
+	Mapped  bool   `json:"-"`
+	Catalog bool   `json:"-"`
+}
+
+// Totals resume el inventario. Reviewed y Affecting cuentan productos únicos
+// del catálogo, no unidades, para que smbd y nmbd no dupliquen los 206 CVEs de
+// samba.
+type Totals struct {
+	Services  int `json:"services"`
+	All       int `json:"all"`
+	Mapped    int `json:"mapped"`
+	Reviewed  int `json:"reviewed"`
+	Affecting int `json:"affecting"`
+}
+
+// Inventory es el resultado del descubrimiento. Services contiene solo los
+// servicios mapeados (la vista relevante por defecto); All agrega las unidades
+// no internas sin mapeo.
+type Inventory struct {
+	Snapshot string    `json:"snapshot"`
+	Services []Service `json:"services"`
+	Totals   Totals    `json:"totals"`
+
+	All      []Service `json:"-"`
+	Warnings []string  `json:"-"`
+}
+
+// List devuelve la vista relevante o todas las unidades, según el toggle de la
+// TUI.
+func (inv *Inventory) List(all bool) []Service {
+	if inv == nil {
+		return nil
+	}
+	if all {
+		return inv.All
+	}
+	return inv.Services
+}
+
+// SetCounts cruza el inventario con los conteos del catálogo por producto y
+// recalcula los totales.
+func (inv *Inventory) SetCounts(counts map[string]Count) {
+	if inv == nil {
+		return
+	}
+
+	seen := make(map[string]bool)
+	inv.Totals = Totals{All: len(inv.All), Mapped: len(inv.Services)}
+
+	for i := range inv.All {
+		service := &inv.All[i]
+		count, ok := counts[service.Product]
+		if !ok {
+			service.CVEs, service.Reviewed = 0, 0
+			continue
+		}
+		service.CVEs, service.Reviewed = count.Affecting, count.Reviewed
+
+		if service.Catalog && !seen[service.Product] {
+			seen[service.Product] = true
+			inv.Totals.Reviewed += count.Reviewed
+			inv.Totals.Affecting += count.Affecting
+		}
+	}
+
+	inv.Services = inv.Services[:0]
+	for _, service := range inv.All {
+		if service.Mapped {
+			inv.Services = append(inv.Services, service)
+		}
+	}
+	inv.Totals.Services = len(inv.Services)
+	inv.Totals.Mapped = len(inv.Services)
+}
+
+// ShortVersion recorta epoch y revisión Debian para la lista de la TUI.
+func ShortVersion(version string) string {
+	if i := strings.IndexByte(version, ':'); i >= 0 {
+		version = version[i+1:]
+	}
+	if i := strings.LastIndexByte(version, '-'); i > 0 {
+		version = version[:i]
+	}
+	return version
+}
+
+// Discover ejecuta systemctl, dpkg-query, ss y podman, y arma el inventario.
+func Discover(ctx context.Context, runner Runner, mapping *Mapping) (*Inventory, error) {
+	if runner == nil {
+		return nil, errors.New("discovery: runner nil")
+	}
+	if mapping == nil {
+		return nil, errors.New("discovery: mapping nil")
+	}
+
+	units, err := listUnits(ctx, runner)
+	if err != nil {
+		return nil, err
+	}
+
+	inv := &Inventory{
+		Services: []Service{},
+		All:      []Service{},
+	}
+
+	listening, err := listListeningPorts(ctx, runner)
+	if err != nil {
+		inv.Warnings = append(inv.Warnings, "puertos no disponibles: "+err.Error())
+		listening = nil
+	}
+
+	packages, err := readPackages(ctx, runner)
+	if err != nil {
+		return nil, err
+	}
+	byPackage := make(map[string]Package, len(packages))
+	for _, pkg := range packages {
+		byPackage[pkg.PackageName()] = pkg
+	}
+	versions := sourceVersions(packages)
+
+	var paths []string
+	for _, unit := range units {
+		if isInternal(unit.Name) {
+			continue
+		}
+		paths = append(paths, unit.Paths()...)
+	}
+	owners, err := readOwners(ctx, runner, paths)
+	if err != nil {
+		return nil, err
+	}
+
+	seen := make(map[string]bool)
+	for _, unit := range units {
+		if isInternal(unit.Name) {
+			continue
+		}
+		service := resolveUnit(unit, mapping, byPackage, owners, versions, listening)
+		addService(inv, seen, service)
+	}
+
+	containers, err := listContainers(ctx, runner)
+	if err != nil {
+		inv.Warnings = append(inv.Warnings, "contenedores no disponibles: "+err.Error())
+	} else {
+		for _, container := range containers {
+			if container.State != "" && container.State != "running" {
+				continue
+			}
+			addService(inv, seen, resolveContainer(container, mapping, listening))
+		}
+	}
+
+	sort.SliceStable(inv.All, func(i, j int) bool {
+		if inv.All[i].Name != inv.All[j].Name {
+			return inv.All[i].Name < inv.All[j].Name
+		}
+		return inv.All[i].Kind < inv.All[j].Kind
+	})
+	inv.Services = inv.Services[:0]
+	for _, service := range inv.All {
+		if service.Mapped {
+			inv.Services = append(inv.Services, service)
+		}
+	}
+	inv.Totals = Totals{
+		Services: len(inv.Services),
+		All:      len(inv.All),
+		Mapped:   len(inv.Services),
+	}
+	return inv, nil
+}
+
+func addService(inv *Inventory, seen map[string]bool, service Service) {
+	key := service.Kind + "\x00" + strings.ToLower(service.Name)
+	if seen[key] {
+		return
+	}
+	seen[key] = true
+	if service.Ports == nil {
+		service.Ports = []int{}
+	}
+	inv.All = append(inv.All, service)
+}
+
+func resolveUnit(unit Unit, mapping *Mapping, packages map[string]Package, owners map[string]string, versions map[string]string, listening []int) Service {
+	service := Service{
+		Name:  strings.TrimSuffix(unit.Name, ".service"),
+		Kind:  KindSystemd,
+		Unit:  unit.Name,
+		Ports: []int{},
+	}
+
+	firstVersion := ""
+	for _, path := range unit.Paths() {
+		packageName, ok := owners[path]
+		if !ok {
+			continue
+		}
+		pkg, ok := packages[packageName]
+		if !ok {
+			continue
+		}
+		if firstVersion == "" {
+			firstVersion = pkg.Version
+		}
+		if product, ok := mapping.ProductBySource(pkg.SourceName()); ok {
+			return fillProduct(service, product, versions, pkg.Version, listening)
+		}
+	}
+
+	// Fallback del mapping: unidades cuyo paquete fuente no coincide (por
+	// ejemplo nfs-server, cups-browsed o rpcbind) se resuelven por nombre.
+	if product, ok := mapping.ProductByUnit(unit.Name); ok {
+		return fillProduct(service, product, versions, firstVersion, listening)
+	}
+
+	service.Version = firstVersion
+	return service
+}
+
+func fillProduct(service Service, product Product, versions map[string]string, fallbackVersion string, listening []int) Service {
+	service.Product = product.Key
+	service.Label = product.Label
+	service.Mapped = true
+	service.Catalog = product.Catalog
+
+	service.Version = fallbackVersion
+	for _, source := range product.Sources {
+		if version := versions[source]; version != "" {
+			service.Version = version
+			break
+		}
+	}
+
+	service.Ports = intersectPorts(product.Ports, listening)
+	return service
+}
+
+func resolveContainer(container Container, mapping *Mapping, listening []int) Service {
+	service := Service{
+		Name:    container.Name,
+		Kind:    KindContainer,
+		Image:   container.Image,
+		Version: container.Tag,
+		Ports:   intersectPorts(container.Ports, listening),
+	}
+
+	if product, ok := mapping.ProductByImage(container.Repo); ok {
+		service.Product = product.Key
+		service.Label = product.Label
+		service.Mapped = true
+		service.Catalog = product.Catalog
+	}
+	return service
+}

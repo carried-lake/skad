@@ -73,30 +73,55 @@ esperado es **0 CVEs con parche pendiente**, con 831 revisadas.
 
 ## D2 · Discovery (75 min)
 
-- [ ] **D2.1** `discovery/runner.go`: interfaz `Runner` + implementación con
+- [x] **D2.1** `discovery/runner.go`: interfaz `Runner` + implementación con
   `exec.CommandContext` y timeout de 5 s.
-- [ ] **D2.2** `discovery/systemd.go`: parsear
+  - Evidencia: `go vet ./discovery` limpio; `DefaultTimeout = 5s` y, si el
+    comando falla, `Run` devuelve stdout parcial (necesario para `dpkg -S`).
+- [x] **D2.2** `discovery/systemd.go`: parsear
   `systemctl list-units --type=service --state=running --output=json` y
   `systemctl show <units> -p Id -p ExecStart` en una sola llamada.
-- [ ] **D2.3** `discovery/dpkg.go`: parsear `dpkg-query -W` (paquete, fuente,
+  - Evidencia: `TestParseUnitShowAcumulaExecStart`; corrida real con 45
+    unidades resueltas usando una sola invocación de `systemctl show`.
+- [x] **D2.3** `discovery/dpkg.go`: parsear `dpkg-query -W` (paquete, fuente,
   versión) y `dpkg-query -S` (ruta → paquete).
-- [ ] **D2.4** `discovery/podman.go`: parsear `podman ps --format json`
+  - Evidencia: `TestParsePackageListYSourceName`,
+    `TestParseSearchOwnersVariosPaquetes` y
+    `TestReadOwnersUsaSalidaParcialConError`.
+- [x] **D2.4** `discovery/podman.go`: parsear `podman ps --format json`
   (`Names[0]`, `Image`, `State`); separar repo y tag.
-- [ ] **D2.5** `discovery/ports.go`: parsear `ss -ltnH` y devolver el set de
+  - Evidencia: `TestParseContainersSinPuertos` y `TestSplitImage`; el
+    contenedor real `compras-mysql8` se resuelve como `mysql` `8.0.31`.
+- [x] **D2.5** `discovery/ports.go`: parsear `ss -ltnH` y devolver el set de
   puertos a la escucha.
-- [ ] **D2.6** `discovery/mapping.go`: cargar `demo/mapping.json`; resolver
+  - Evidencia: `TestParseListeningDedupYOrden` (IPv4, IPv6, `*:80`, duplicados
+    y orden ascendente).
+- [x] **D2.6** `discovery/mapping.go`: cargar `demo/mapping.json`; resolver
   unidad → `ExecStart` → `dpkg -S` → fuente → producto. Fallback por nombre de
   unidad (`nfs-server` → `nfs-utils`) y por repo de imagen (`httpd`).
-- [ ] **D2.7** `discovery/inventory.go`: merge, dedupe y filtros.
+  - Evidencia: `TestMappingLookups` y `TestDemoMappingCargaPuertos`. El
+    mapping ganó el campo `ports` (17 declaraciones en 12 productos) que exige
+    la intersección de D2.7; los fallbacks `nfs-server` y `httpd` están
+    cubiertos.
+- [x] **D2.7** `discovery/inventory.go`: merge, dedupe y filtros.
   - Relevantes: `Mapped=true`.
   - Todas: las 45 unidades menos internas (`systemd-*`, `dbus`, `polkit`,
     `user@*`).
   - Puertos mostrados = intersección mapping ∩ `ss`.
-- [ ] **D2.8** Tests de discovery con fixtures de texto.
+  - Evidencia: corrida real → `relevantes=16 todas=39` (38 unidades no
+    internas + 1 contenedor), `totals={Services:16 All:39 Mapped:16
+    Reviewed:831 Affecting:0}`, `warnings=[]`. Puertos: apache2 `[80]`, samba
+    `[139 445]`, cups `[631]`, exim4 `[25]`, NFS `[2049 111]`, mysql
+    contenedor `[]` (sin publicar). Nota: `nfs-server` está `active (exited)`
+    y no aparece en `--state=running`; NFS queda representado por `fsidd`,
+    `nfs-mountd`, `nfs-idmapd`, `nfsdcld`, `nfs-blkmap`, `rpc-statd` y
+    `rpcbind`.
+- [x] **D2.8** Tests de discovery con fixtures de texto.
   - Casos: Apache con `ExecStart` real, NFS con wrapper `/bin/sh`, Samba con
     epoch en la versión, contenedor mysql sin puertos publicados, unidad sin
     mapeo.
-  - Evidencia: `go test ./discovery` sin ejecutar systemctl ni podman.
+  - Evidencia: `go test ./discovery -v` → 20 tests PASS
+    (`TestDiscover*`, `TestParse*`, `TestMapping*`, `TestShortVersion`), sin
+    ejecutar systemctl ni podman (todo pasa por `fakeRunner`).
 
 ## D3 · CLI y arranque (20 min)
 

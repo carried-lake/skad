@@ -1,6 +1,7 @@
 {
   "apache2": {
     "label": "Apache HTTP Server",
+    "ports": [80, 443],
     "sources": ["apache2"],
     "units": ["apache2"],
     "images": [],
@@ -8,6 +9,7 @@
   },
   "samba": {
     "label": "Samba",
+    "ports": [139, 445],
     "sources": ["samba"],
     "units": ["smbd", "nmbd", "winbind", "samba"],
     "images": ["samba"],
@@ -15,6 +17,7 @@
   },
   "nfs-utils": {
     "label": "NFS",
+    "ports": [2049, 111],
     "sources": ["nfs-utils"],
     "units": ["nfs-server", "nfs-mountd", "nfs-idmapd", "nfsdcld", "rpc-statd", "rpcbind", "nfs-blkmap"],
     "images": [],
@@ -22,6 +25,7 @@
   },
   "clamav": {
     "label": "ClamAV",
+    "ports": [3310],
     "sources": ["clamav"],
     "units": ["clamav-daemon", "clamav-freshclam"],
     "images": ["clamav"],
@@ -29,6 +33,7 @@
   },
   "cups": {
     "label": "CUPS",
+    "ports": [631],
     "sources": ["cups"],
     "units": ["cups", "cups-browsed"],
     "images": [],
@@ -36,6 +41,7 @@
   },
   "exim4": {
     "label": "Exim",
+    "ports": [25],
     "sources": ["exim4"],
     "units": ["exim4"],
     "images": [],
@@ -43,6 +49,7 @@
   },
   "openssh": {
     "label": "OpenSSH",
+    "ports": [22],
     "sources": ["openssh"],
     "units": ["ssh", "sshd"],
     "images": [],
@@ -50,6 +57,7 @@
   },
   "postgresql": {
     "label": "PostgreSQL",
+    "ports": [5432],
     "sources": ["postgresql-16", "postgresql"],
     "units": ["postgresql", "postgresql@16-main"],
     "images": ["postgres"],
@@ -57,6 +65,7 @@
   },
   "mysql": {
     "label": "MySQL",
+    "ports": [3306],
     "sources": ["mysql-server-8.0", "mysql-server"],
     "units": ["mysql", "mysqld"],
     "images": ["mysql"],
@@ -64,6 +73,7 @@
   },
   "mariadb": {
     "label": "MariaDB",
+    "ports": [3306],
     "sources": ["mariadb"],
     "units": ["mariadb", "mariadbd"],
     "images": ["mariadb"],
@@ -71,6 +81,7 @@
   },
   "nginx": {
     "label": "nginx",
+    "ports": [80, 443],
     "sources": ["nginx"],
     "units": ["nginx"],
     "images": ["nginx"],
@@ -78,6 +89,7 @@
   },
   "httpd": {
     "label": "Apache httpd (contenedor)",
+    "ports": [80, 443],
     "sources": [],
     "units": ["httpd"],
     "images": ["httpd"],
