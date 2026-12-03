@@ -118,7 +118,7 @@ func (h *CVESyncHandler) persistBatch(ctx context.Context, cves []nvd.CVE) (int,
 			     severidad = EXCLUDED.severidad,
 			     producto = EXCLUDED.producto,
 			     fecha_publicacion = EXCLUDED.fecha_publicacion`,
-			strings.ToLower(cve.ID), cve.Description, cve.Severity, cve.Product, cve.Published)
+			strings.ToLower(cve.ID), cve.Description, normalizarSeveridad(cve.Severity), cve.Product, cve.Published)
 		ids = append(ids, cve.ID)
 	}
 

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 )
@@ -69,6 +70,39 @@ func TestParseRangoInvalido(t *testing.T) {
 	r := httptest.NewRequest("GET", "/?desde=2024/01/02", nil)
 	if _, _, err := parseRango(r); err == nil {
 		t.Fatalf("esperado error para fecha inválida")
+	}
+}
+
+// TestParseRangoMismosFormatosQueBody fija la paridad entre el parseo del
+// query (?desde/?hasta) y el del body de POST /api/cves.
+func TestParseRangoMismosFormatosQueBody(t *testing.T) {
+	formatos := []string{
+		"2024-01-02T15:04:05.123456789Z",
+		"2024-01-02T15:04:05Z",
+		"2024-01-02",
+		"2024-01-02T15:04:05",
+		"2024-01-02 15:04:05",
+	}
+
+	for _, formato := range formatos {
+		t.Run(formato, func(t *testing.T) {
+			r := httptest.NewRequest("GET", "/?desde="+url.QueryEscape(formato), nil)
+			desde, hasta, err := parseRango(r)
+			if err != nil {
+				t.Fatalf("parseRango(%q): %v", formato, err)
+			}
+			if desde == nil || hasta != nil {
+				t.Fatalf("desde/hasta = %v/%v", desde, hasta)
+			}
+
+			esperado, err := parseFecha(formato)
+			if err != nil {
+				t.Fatalf("parseFecha(%q): %v", formato, err)
+			}
+			if !desde.Equal(esperado) {
+				t.Fatalf("desde = %v, body = %v", desde, esperado)
+			}
+		})
 	}
 }
 

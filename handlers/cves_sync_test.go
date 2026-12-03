@@ -24,8 +24,8 @@ func TestPersistCVEConfirmaLote(t *testing.T) {
 	ctx := context.Background()
 	publicado := time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC)
 	cves := []nvd.CVE{
-		{ID: "CVE-2024-1", Description: "uno", Severity: "HIGH", Product: "p", Published: publicado},
-		{ID: "CVE-2024-2", Description: "dos", Severity: "LOW", Product: "q", Published: publicado},
+		{ID: "CVE-2024-1", Description: "uno", Severity: " high ", Product: "p", Published: publicado},
+		{ID: "CVE-2024-2", Description: "dos", Severity: "low", Product: "q", Published: publicado},
 	}
 
 	mock.ExpectBegin()

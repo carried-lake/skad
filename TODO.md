@@ -137,7 +137,7 @@ antes, test que pasa después o comando ejecutado con su salida.
   header) → 503 y token inválido → 401; `go test ./handlers/` verde y
   `go test ./... -race`, `go vet ./...` y `go build ./...` limpios.
 
-### [ ] Unificar el parseo de fechas
+### [x] Unificar el parseo de fechas
 
 - **Archivos:** `handlers/cves.go:174-193`, `handlers/pagination.go:75-93`.
 - **Problema:** dos listas de layouts casi iguales. Un formato aceptado en un
@@ -145,8 +145,17 @@ antes, test que pasa después o comando ejecutado con su salida.
 - **Fix:** un solo helper `parseFecha` con los layouts soportados; usarlo en
   body y query.
 - **Aceptación:** tests de ambos endpoints con los mismos formatos.
+- **Hecho 2026-12-03:** `handlers/fechas.go` centraliza `layoutsFecha`,
+  `parseFecha` y `parseFechaParam`; el body de `POST /api/cves` y los parámetros
+  `?desde`/`?hasta` usan el mismo helper y aceptan los cinco formatos
+  (RFC3339Nano, RFC3339, fecha sola, sin zona y con espacio). Se eliminó la
+  lista duplicada de `cves.go` y `pagination.go`. Evidencia:
+  `TestParseFecha` ampliado con `sin zona` y
+  `TestParseRangoMismosFormatosQueBody` (compara query y body para los cinco
+  formatos) con `go test ./handlers/` verde; `go test ./... -race`,
+  `go vet ./...` y `go build ./...` limpios.
 
-### [ ] Normalizar la severidad
+### [x] Normalizar la severidad
 
 - **Archivos:** `handlers/cves.go:126-167`, `handlers/cves_sync.go:70-83`,
   `handlers/cves.go:49-52`.
@@ -155,6 +164,14 @@ antes, test que pasa después o comando ejecutado con su salida.
 - **Fix:** normalizar a mayúsculas y trim al escribir; comparar con
   `upper(severidad) = upper($n)`.
 - **Aceptación:** `POST` con `high`, `GET ?severidad=HIGH` devuelve la fila.
+- **Hecho 2026-12-03:** `normalizarSeveridad` (`upper(trim())`) se aplica al
+  crear por POST, al persistir lotes de NVD y al filtro de listado; la query
+  compara con `UPPER(severidad) = UPPER($n)` para cubrir filas antiguas en
+  minúsculas. Evidencia: `TestNormalizarSeveridad`,
+  `TestCrearYListarCVESeveridadNormalizada` (POST `high` guarda `HIGH` y GET
+  `?severidad=HIGH` devuelve la fila) y `TestPersistCVEConfirmaLote` con
+  severidades `" high "`/`"low"` normalizadas a `HIGH`/`LOW`; `go test ./... -race`,
+  `go vet ./...` y `go build ./...` limpios.
 
 ### [ ] Corregir el orden de los índices de cursor
 
