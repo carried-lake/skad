@@ -142,7 +142,8 @@ esperado es **0 CVEs con parche pendiente**, con 831 revisadas.
     `cat logs/tui.log` → `{"msg":"TUI preparada","servicios":16,"todas":39,"origen_catalogo":"fixtures"}`.
 - [ ] **D3.4** Verificar que TUI y JSON muestran lo mismo.
   - Evidencia: `go run . inventory --json | jq` y comparación de conteos.
-  - Bloqueado: la TUI interactiva llega en D4; se compara al cerrar D4.
+  - Dependencia: D4.3/D4.5 (la TUI interactiva debe existir para comparar).
+    No se marca hasta cerrar D4.
 
 ## D4 · TUI (120 min)
 
