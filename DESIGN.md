@@ -104,7 +104,7 @@ sin reescribir el modelo de datos.
 
 ### Data model
 
-Migración `000004_watchlist_panel.up.sql`, aditiva e idempotente:
+Migración `000005_watchlist_panel.up.sql`, aditiva e idempotente:
 
 ```sql
 ALTER TABLE public.cves
@@ -563,7 +563,7 @@ paso de `tasks.md` cuando se abra el change de OpenSpec.
 - [ ] **T2 (P1, human: ~2h / CC: ~15min)** — migrations — `000004` con columnas de
   `cves`, `cve_products`, `watchlist_items`, `watchlist_aliases`, `sync_runs` e índices.
   - Surfaced by: Pass 2 D7 — la frescura no tiene fuente válida.
-  - Files: `migrations/000004_watchlist_panel.up.sql`, `.down.sql`
+  - Files: `migrations/000005_watchlist_panel.up.sql`, `.down.sql`
   - Verify: `sqlx migrate run` desde cero y sobre base existente; `revert` deja el esquema previo.
 - [ ] **T3 (P1, human: ~4h / CC: ~25min)** — nvd — todos los CPE y CVSS score/vector
   con prioridad v3.1, v4.0, v3.0, v2.

@@ -1,0 +1,111 @@
+# Spec Delta
+
+## Purpose
+
+Define el contrato observable de la API de noticias y CVEs: paginación estable,
+sync confiable y exclusivo, apagado ordenado, auth clara y entradas
+normalizadas.
+
+## ADDED Requirements
+
+### Requirement: Paginación estable con fechas nulas
+
+El listado SHALL recorrer cada fila exactamente una vez cuando hay filas con
+`fecha_publicacion` nula, sin perder ni repetir resultados entre páginas.
+
+#### Scenario: Recorrido con fechas mixtas
+
+- **WHEN** existen filas con y sin fecha y se pagina con un límite menor al total
+- **THEN** las páginas cubren todas las filas exactamente una vez
+- **AND** las filas sin fecha aparecen después de las que tienen fecha
+
+#### Scenario: Cursor sobre una fila sin fecha
+
+- **WHEN** la última fila de una página no tiene fecha
+- **THEN** el siguiente cursor continúa por identificador entre las filas sin fecha
+
+### Requirement: Fechas de publicación opcionales
+
+La API SHALL aceptar y devolver `fecha_publicacion` nula sin fallar al leerla
+desde la base de datos.
+
+#### Scenario: CVE creada sin fecha
+
+- **WHEN** se crea una CVE sin `fecha_publicacion`
+- **THEN** la creación responde 201 y el listado posterior responde 200 con `fecha_publicacion: null`
+
+### Requirement: Sync por lotes atómico y observable
+
+Cada lote de sincronización SHALL confirmarse completo o revertirse completo, y
+los fallos SHALL registrarse con el identificador de la CVE.
+
+#### Scenario: Fila inválida en un lote
+
+- **WHEN** una fila del lote falla al guardarse
+- **THEN** el lote se revierte, el contador no la cuenta como sincronizada y el error incluye el `cve_id`
+
+### Requirement: Apagado ordenado
+
+El proceso SHALL dejar de programar syncs al recibir una señal de término y
+SHALL esperar a que los syncs en curso terminen antes de cerrar el pool.
+
+#### Scenario: Sync lento durante SIGTERM
+
+- **WHEN** llega SIGTERM mientras un sync está en curso
+- **THEN** el proceso espera a que termine o al timeout configurado
+- **AND** no cierra el pool mientras el sync lo está usando
+
+### Requirement: Sync exclusivo por tipo
+
+El sistema SHALL impedir dos ingestas simultáneas del mismo tipo, ya sean
+manuales o programadas.
+
+#### Scenario: Dos POST concurrentes
+
+- **WHEN** se envía un segundo POST de sync mientras el primero sigue en curso
+- **THEN** el segundo responde 409 y no se realiza una segunda ingesta
+
+### Requirement: Contrato de auth explícito
+
+Los métodos que mutan estado SHALL responder 503 si el servidor no tiene
+`API_KEY`, y 401 si el token falta o es inválido.
+
+#### Scenario: Servidor sin API key
+
+- **WHEN** `API_KEY` está vacía y se envía un POST
+- **THEN** la respuesta es 503
+
+#### Scenario: Token inválido
+
+- **WHEN** `API_KEY` está configurada y el token falta o no coincide
+- **THEN** la respuesta es 401 con challenge Bearer
+
+### Requirement: Fechas de entrada consistentes
+
+El body y los parámetros de rango SHALL aceptar el mismo conjunto de formatos de
+fecha.
+
+#### Scenario: Mismos formatos en body y query
+
+- **WHEN** se envía una fecha en cualquiera de los formatos soportados
+- **THEN** el body y `?desde`/`?hasta` la interpretan igual
+
+### Requirement: Severidad normalizada
+
+La severidad SHALL guardarse y compararse sin distinguir mayúsculas ni espacios
+externos.
+
+#### Scenario: Alta con minúsculas y filtro en mayúsculas
+
+- **WHEN** se crea una CVE con `high` y se lista con `?severidad=HIGH`
+- **THEN** la CVE aparece en el resultado
+
+### Requirement: Índices alineados al orden keyset
+
+Los listados paginados SHALL ordenar por fecha descendente con nulos al final y
+desempatar por identificador descendente usando un índice que cubra ese orden.
+
+#### Scenario: Plan sin ordenamiento adicional
+
+- **WHEN** se ejecuta el listado con datos representativos y `EXPLAIN (ANALYZE, BUFFERS)`
+- **THEN** el plan usa un Index Scan sobre el índice de cursor sin un Sort adicional

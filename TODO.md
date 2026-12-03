@@ -173,7 +173,7 @@ antes, test que pasa después o comando ejecutado con su salida.
   severidades `" high "`/`"low"` normalizadas a `HIGH`/`LOW`; `go test ./... -race`,
   `go vet ./...` y `go build ./...` limpios.
 
-### [ ] Corregir el orden de los índices de cursor
+### [x] Corregir el orden de los índices de cursor
 
 - **Archivos:** `migrations/000002_categorias.up.sql:16-17`,
   `migrations/000003_cves_indexes.up.sql:1-2`, `handlers/noticias.go:88`,
@@ -184,6 +184,19 @@ antes, test que pasa después o comando ejecutado con su salida.
   y borrar el índice viejo solo si no se usa.
 - **Aceptación:** `EXPLAIN (ANALYZE, BUFFERS)` muestra Index Scan sin Sort
   adicional con datos representativos.
+- **Hecho 2026-12-03:** migración aditiva `000004_cursor_indexes` que recrea
+  ambos índices como `(fecha_publicacion DESC NULLS LAST, id DESC)` y revierte
+  al orden anterior en el `.down.sql`. `handlers/noticias.go` reemplaza el
+  `LEFT JOIN + GROUP BY` por una subquery correlacionada de categorías, para
+  que el `LIMIT` se resuelva con el índice en vez de agrupar y ordenar todas
+  las filas. Evidencia con Postgres 16 y 20.000 filas por tabla (10 % con fecha
+  nula): `EXPLAIN (ANALYZE, BUFFERS)` de CVEs pasa de `Incremental Sort` a
+  `Index Scan using idx_cves_fecha_id` (0,05 ms); noticias pasa de
+  `Incremental Sort`/39 ms a `Index Scan using idx_noticias_hn_fecha_id` sin
+  Sort (0,2 ms). El down y up se aplicaron en el contenedor y
+  `pg_indexes` muestra el orden esperado en cada caso. La consulta vieja y la
+  nueva devuelven las mismas 20.000 filas (`EXCEPT` en ambos sentidos = 0).
+  `go test ./... -race`, `go vet ./...` y `go build ./...` limpios.
 
 ## P1: base operativa
 
@@ -236,9 +249,9 @@ antes, test que pasa después o comando ejecutado con su salida.
 
 ## P2: enriquecimiento de CVEs
 
-### [ ] Migración `000004_watchlist_panel`
+### [ ] Migración `000005_watchlist_panel`
 
-- **Archivo:** `migrations/000004_watchlist_panel.up.sql` y `.down.sql`.
+- **Archivo:** `migrations/000005_watchlist_panel.up.sql` y `.down.sql`.
 - **Contenido:** `cves.vendor`, `cves.product`, `cves.cvss_score`,
   `cves.cvss_vector`, `cves.updated_at`, `cve_products`, `watchlist_items`,
   `watchlist_aliases` e índices.
@@ -378,6 +391,9 @@ antes, test que pasa después o comando ejecutado con su salida.
 
 ## Hecho
 
+- [x] P0 de correctitud cerrado (9 ítems) con evidencia en cada entrada;
+  archivado en OpenSpec como `2026-12-03-close-p0-api-correctness` y spec
+  `openspec/specs/api-contract/spec.md`.
 - [x] Paginación por cursor con tests unitarios.
 - [x] Auth Bearer para métodos que mutan estado, con tests.
 - [x] Parseo de fechas con tests.
