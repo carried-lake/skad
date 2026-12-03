@@ -1,0 +1,38 @@
+stages:
+  - test
+
+variables:
+  # Cachea módulos dentro del proyecto para que GitLab pueda guardarlos.
+  GOPATH: "$CI_PROJECT_DIR/.go"
+  GOFLAGS: "-mod=readonly"
+  GOTOOLCHAIN: "local"
+
+default:
+  image: golang:1.26
+  cache:
+    key:
+      files:
+        - go.sum
+    paths:
+      - .go/pkg/mod/
+  before_script:
+    - go version
+
+checks:
+  stage: test
+  script:
+    - go test ./... -count=1
+    - go vet ./...
+    - |
+      # Solo archivos versionados: el cache de módulos vive en .go/ dentro del
+      # proyecto y no debe recorrerlo gofmt.
+      unformatted="$(git ls-files '*.go' | xargs gofmt -l)"
+      if [ -n "$unformatted" ]; then
+        echo "Archivos sin gofmt:"
+        echo "$unformatted"
+        exit 1
+      fi
+    - go build ./...
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

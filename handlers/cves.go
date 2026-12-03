@@ -124,8 +124,7 @@ func (h *CVEsHandler) Crear(w http.ResponseWriter, r *http.Request) {
 		Producto         string `json:"producto"`
 		FechaPublicacion string `json:"fecha_publicacion"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		http.Error(w, "JSON inválido", http.StatusBadRequest)
+	if !decodificarJSON(w, r, &body) {
 		return
 	}
 

@@ -13,5 +13,8 @@ DESIGN.md.review.*/
 # Binarios compilados
 /api
 
+# Cache de módulos del CI (GOPATH dentro del proyecto)
+/.go/
+
 # Logs de runtime
 /logs

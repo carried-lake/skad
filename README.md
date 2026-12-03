@@ -1,0 +1,428 @@
+# api-noticias-y-cves
+
+API HTTP en Go que agrega dos fuentes y las sirve como JSON paginado:
+
+- **Noticias de Hacker News** (`top`, `new`, `best`) con título, autor,
+  puntuación, URL y categorías.
+- **CVEs de NVD** (`services.nvd.nist.gov`) con severidad, producto y fecha de
+  publicación.
+
+Incluye sincronización programada, sync manual autenticado, paginación por
+cursor y dos comandos de demo local (`inventory` y `tui`) que cruzan los
+servicios de la máquina contra un catálogo de CVEs sin necesidad de base de
+datos.
+
+El proyecto está en construcción: la API y los syncs funcionan; el panel web y
+la watchlist todavía no existen (ver [Límites conocidos](#límites-conocidos)).
+
+## Arranque rápido
+
+Requisitos: **Go 1.26 o superior** y un **Postgres** accesible (probado con
+Postgres 16 y Supabase). Para las migraciones hace falta `sqlx-cli` o `psql`.
+
+```bash
+# 1. Variables de entorno
+cp .env.example .env
+# Editar .env y completar DATABASE_URL y API_KEY
+
+# 2. Aplicar migraciones (una sola vez)
+sqlx migrate run
+
+# 3. Arrancar la API
+go run .
+
+# 4. Comprobar que responde
+curl http://127.0.0.1:8080/health
+# {"status":"ok"}
+```
+
+`.env` mínimo para arrancar:
+
+```dotenv
+DATABASE_URL=postgresql://usuario:password@127.0.0.1:5432/api_noticias?sslmode=disable
+API_KEY=cambiame-por-un-token-largo
+SERVER_BIND=127.0.0.1
+```
+
+Generar una API key:
+
+```bash
+openssl rand -hex 32
+```
+
+Si `API_KEY` queda vacía, la API arranca y los `GET` siguen públicos, pero todo
+`POST` responde `503` para no confundir un servidor mal configurado con un token
+inválido.
+
+## Requisitos
+
+| Requisito | Detalle |
+| --- | --- |
+| Go | 1.26+ (`go.mod` fija `go 1.26.0`). Verificar con `go version`. |
+| Postgres | 14+; probado con 16. La migración inicial crea la extensión `pgcrypto`, así que el usuario necesita permiso para `CREATE EXTENSION` (o la extensión ya instalada). |
+| `sqlx-cli` | Opcional pero recomendado para migraciones: `cargo install sqlx-cli --no-default-features --features postgres`. Alternativa: `psql`. |
+| NVD API key | Opcional. Sin key, NVD limita a ~5 requests cada 30 s y el cliente espera 6 s entre páginas. Con key, 1 s. |
+
+En Debian/Ubuntu el paquete `golang` puede instalar un `gccgo` viejo que no
+entiende `go 1.26.0`. Si `go version` muestra menos de 1.26, instalá el
+toolchain oficial desde <https://go.dev/dl/>.
+
+## Configuración
+
+La aplicación carga `.env` del directorio actual (con `godotenv`) y luego lee el
+entorno del proceso. Las variables de entorno tienen prioridad sobre `.env`.
+
+| Variable | Default | Descripción |
+| --- | --- | --- |
+| `DATABASE_URL` | — | **Obligatoria** para `run`. Cadena de conexión de Postgres/Supabase. `tui` e `inventory` pueden funcionar sin ella usando fixtures. |
+| `SERVER_PORT` | `8080` | Puerto HTTP. |
+| `SERVER_BIND` | vacío (todas las interfaces) | Interfaz de escucha. `.env.example` usa `127.0.0.1`; vacío escucha en todas. |
+| `API_KEY` | vacío | Token Bearer para `POST`. Si está vacío, los `POST` responden `503`. |
+| `PANEL_ENABLED` | `false` | Activa el panel web local (las rutas llegan en P4). Si es `true`, `SERVER_BIND` debe ser loopback. |
+| `SHUTDOWN_TIMEOUT` | `10s` | Presupuesto máximo para drenar HTTP y syncs al recibir SIGTERM/SIGINT. Un valor inválido o no positivo impide arrancar. |
+| `HN_MAX_ITEMS` | `50` | Noticias máximas por categoría en cada sync. |
+| `HN_WORKERS` | `8` | Workers concurrentes del sync de HN. |
+| `HN_RPS` | `5` | Requests por segundo contra Hacker News. |
+| `SYNC_INTERVAL` | `1h` | Intervalo del sync programado de HN. Vacío desactiva el scheduler. |
+| `NVD_API_KEY` | vacío | API key de NVD (opcional, sube el rate limit). |
+| `CVE_SYNC_INTERVAL` | `6h` | Intervalo del sync programado de CVEs. Vacío desactiva el scheduler. |
+| `CVE_SYNC_DAYS` | `7` | Ventana de días hacia atrás que pide el sync de NVD. |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` o `error`. Un valor desconocido impide arrancar. |
+| `LOG_DIR` | `logs` | Carpeta de logs rotados por día. |
+
+Al arrancar la API, `config.Load` valida `DATABASE_URL`, `SERVER_PORT`,
+`HN_WORKERS`, `HN_RPS`, `CVE_SYNC_DAYS` y las duraciones de los schedulers. Un
+valor inválido impide arrancar con un error que nombra la variable; no se
+reemplaza en silencio por el default. Los comandos de demo usan
+`config.LoadOptional`, que no exige `DATABASE_URL` pero también rechaza valores
+con formato inválido.
+
+`PANEL_ENABLED=true` exige que `SERVER_BIND` sea loopback (`127.0.0.1`, `::1` o
+`localhost`). Con bind vacío o en `0.0.0.0` el arranque falla: el panel no tiene
+auth y no debe quedar expuesto a la red.
+
+## Migraciones
+
+Los archivos viven en `migrations/` con el formato de `sqlx`:
+`000001_init.up.sql`, `000001_init.down.sql`, etc. `sqlx` registra lo aplicado
+en la tabla `_sqlx_migrations`.
+
+```bash
+# Aplicar todas las pendientes
+sqlx migrate run
+
+# Ver el estado
+sqlx migrate info
+
+# Revertir la última
+sqlx migrate revert
+```
+
+Si no querés instalar `sqlx`, aplicá los `.up.sql` en orden con `psql`:
+
+```bash
+for f in migrations/*.up.sql; do
+  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
+done
+```
+
+Notas:
+
+- Las migraciones son aditivas; para cambios nuevos agregá `000005_...` en vez de
+  editar una ya aplicada.
+- `000004_cursor_indexes` recrea los índices de cursor para que coincidan con
+  `ORDER BY fecha_publicacion DESC NULLS LAST, id DESC`. Sus `.down.sql`
+  restauran el orden anterior.
+- Contra Supabase, si el pooler rechaza DDL, usá la conexión directa para las
+  migraciones y el pooler session (puerto 5432) para la API.
+
+## Ejecutar
+
+```bash
+# API + schedulers (comando por defecto)
+go run .
+
+# Binario
+go build -o api .
+./api
+
+# Comandos de demo sin base de datos
+go run . inventory --fixtures
+go run . tui --fixtures
+go run . help
+```
+
+Schedulers:
+
+- Se disparan **después** del primer intervalo, no al arrancar. Para forzar una
+  ingesta inmediata usá los endpoints `POST .../sync`.
+- Un solo sync por tipo a la vez. Si el scheduler y un `POST` coinciden, el
+  segundo recibe `409` (o el scheduler omite la corrida y lo registra en el log).
+- Al apagar, se dejan de programar ticks y se espera a que terminen los syncs en
+  curso hasta `SHUTDOWN_TIMEOUT`. Recién después se cierra el pool.
+
+## API
+
+Base local: `http://127.0.0.1:8080`. Todas las respuestas son JSON excepto los
+errores, que usan `text/plain` mediante `http.Error`.
+
+### Autenticación
+
+| Situación | Respuesta |
+| --- | --- |
+| `GET`, `HEAD`, `OPTIONS` | Públicos, sin token. |
+| `POST` con `Authorization: Bearer <API_KEY>` correcta | Continúa. |
+| `POST` sin token o con token inválido | `401` + `WWW-Authenticate: Bearer realm="api"`. |
+| `POST` con `API_KEY` vacía en el servidor | `503` (`API_KEY no configurada`). |
+
+### Endpoints
+
+| Método | Ruta | Auth | Descripción |
+| --- | --- | --- | --- |
+| `GET` | `/health` | No | Liveness + readiness. Hace `pool.Ping` con timeout de 2 s: `200 {"status":"ok"}` si la base responde, `503 {"status":"unavailable"}` si no. |
+| `GET` | `/api/noticias` | No | Lista noticias con cursor y filtros. |
+| `POST` | `/api/noticias` | Bearer | Crea una noticia por `hn_id` (`409` si ya existe). |
+| `GET` | `/api/cves` | No | Lista CVEs con cursor y filtros. |
+| `POST` | `/api/cves` | Bearer | Crea un CVE por `cve_id` (`409` si ya existe). |
+| `POST` | `/api/noticias/sync` | Bearer | Ejecuta un sync de HN y devuelve el resumen. |
+| `POST` | `/api/cves/sync` | Bearer | Ejecuta un sync de NVD y devuelve `{"sincronizados":N}`. |
+
+Códigos habituales: `200`, `201`, `400` (JSON o fecha inválida), `401`, `405`,
+`409` (registro o sync ya existente), `413` (body demasiado grande), `500`,
+`503` (falta `API_KEY` o base caída en `/health`).
+
+Los `POST` que leen cuerpo aceptan hasta **1 MiB**; un body mayor devuelve
+`413`. El servidor HTTP usa `ReadHeaderTimeout=5s`, `ReadTimeout=30s`,
+`WriteTimeout=5m` e `IdleTimeout=60s`. El timeout de escritura es amplio a
+propósito: los syncs manuales corren dentro del handler y NVD puede paginar con
+rate limit.
+
+### Paginación
+
+Ambos listados devuelven:
+
+```json
+{
+  "data": [],
+  "next_cursor": null
+}
+```
+
+- `limit`: 1–200, default 50. Valores inválidos o fuera de rango caen al default
+  o al máximo.
+- `cursor`: cadena opaca que devuelve `next_cursor`. No se construye a mano.
+- Orden: `fecha_publicacion DESC NULLS LAST, id DESC`.
+- Las filas sin fecha van al final. El cursor maneja ese caso: una página puede
+  terminar en una fila sin fecha y la siguiente continúa por `id`, sin perder ni
+  repetir filas.
+- Cuando no hay más páginas, `next_cursor` es `null`.
+
+Ejemplo de recorrido completo:
+
+```bash
+cursor=""
+while :; do
+  url="http://127.0.0.1:8080/api/cves?limit=100"
+  [ -n "$cursor" ] && url="$url&cursor=$cursor"
+  page=$(curl -s "$url")
+  echo "$page" | jq -r '.data[].cve_id'
+  cursor=$(echo "$page" | jq -r '.next_cursor // empty')
+  [ -z "$cursor" ] && break
+done
+```
+
+### Filtros
+
+`GET /api/noticias`:
+
+| Parámetro | Ejemplo | Efecto |
+| --- | --- | --- |
+| `tipo` | `top` | Categoría (`top`, `new`, `best`). |
+| `fuente` | `Hacker News` | Igualdad exacta con `fuente`. |
+| `desde` | `2026-12-01` | `fecha_publicacion >= desde`. |
+| `hasta` | `2026-12-31T23:59:59Z` | `fecha_publicacion <= hasta`. |
+| `limit`, `cursor` | | Paginación. |
+
+`GET /api/cves`:
+
+| Parámetro | Ejemplo | Efecto |
+| --- | --- | --- |
+| `severidad` | `HIGH` | Compara sin distinguir mayúsculas ni espacios (`high` también vale). |
+| `producto` | `php` | Igualdad exacta con `producto`. |
+| `desde`, `hasta` | | Rango de `fecha_publicacion`. |
+| `limit`, `cursor` | | Paginación. |
+
+Formatos de fecha aceptados en body y query:
+
+- `2006-01-02` → `2026-12-01`
+- RFC3339 → `2026-12-01T10:00:00Z`
+- RFC3339Nano → `2026-12-01T10:00:00.123456Z`
+- Sin zona → `2026-12-01T10:00:00`
+- Con espacio → `2026-12-01 10:00:00`
+
+Se interpretan y devuelven como instantes; el JSON puede mostrar el offset local
+del servidor. Una fecha vacía en el body significa `NULL`.
+
+### Ejemplos
+
+Listar CVEs:
+
+```bash
+curl 'http://127.0.0.1:8080/api/cves?severidad=HIGH&limit=20'
+```
+
+Crear un CVE (sin fecha):
+
+```bash
+curl -X POST http://127.0.0.1:8080/api/cves \
+  -H "Authorization: Bearer $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "cve_id": "CVE-2026-0001",
+    "descripcion": "Ejemplo",
+    "severidad": "high",
+    "producto": "php"
+  }'
+```
+
+Respuesta `201`:
+
+```json
+{
+  "id": "99cce9d6-3434-430d-bf96-9114626d9eba",
+  "cve_id": "cve-2026-0001",
+  "descripcion": "Ejemplo",
+  "severidad": "HIGH",
+  "producto": "php",
+  "fecha_publicacion": null,
+  "creado_en": "2026-12-03T15:09:27-03:00"
+}
+```
+
+`cve_id` se guarda en minúsculas y `severidad` en mayúsculas. Un `cve_id`
+repetido devuelve `409`.
+
+Crear una noticia:
+
+```bash
+curl -X POST http://127.0.0.1:8080/api/noticias \
+  -H "Authorization: Bearer $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "hn_id": 424242,
+    "titulo": "Ejemplo",
+    "url": "https://example.com",
+    "autor": "alguien",
+    "puntuacion": 10,
+    "fecha_publicacion": "2026-12-01T10:00:00Z",
+    "categorias": ["top", "new"]
+  }'
+```
+
+`hn_id` y `titulo` son obligatorios. Un `hn_id` repetido devuelve `409`.
+
+Sync manual:
+
+```bash
+curl -X POST http://127.0.0.1:8080/api/noticias/sync \
+  -H "Authorization: Bearer $API_KEY"
+
+curl -X POST http://127.0.0.1:8080/api/cves/sync \
+  -H "Authorization: Bearer $API_KEY"
+```
+
+El sync de CVEs puede tardar minutos la primera vez: NVD devuelve hasta 2000
+resultados por página y el cliente respeta el rate limit. Un segundo `POST`
+mientras corre devuelve `409`.
+
+## Tests y checks
+
+No hace falta base de datos: los handlers usan `pgxmock` y clientes falsos.
+
+```bash
+go test ./...
+go test ./... -race
+go vet ./...
+gofmt -l .        # no debe imprimir nada
+go build ./...
+```
+
+### CI
+
+`.gitlab-ci.yml` corre en merge requests y en la rama por defecto con la imagen
+`golang:1.26`. Cachea `.go/pkg/mod` y ejecuta, en orden:
+
+```bash
+go test ./... -count=1
+go vet ./...
+git ls-files '*.go' | xargs gofmt -l   # falla si imprime algún archivo
+go build ./...
+```
+
+El job se llama `checks`. Un archivo sin `gofmt` hace fallar el pipeline.
+
+## Logs
+
+- La API escribe JSON a **stdout** y a `LOG_DIR/app-YYYY-MM-DD.log`.
+- La TUI escribe solo a `LOG_DIR/tui.log` para no romper la interfaz.
+- Cada request se registra con método, ruta, status y duración.
+
+## Estructura
+
+```
+main.go                 arranque, rutas, schedulers y apagado ordenado
+config/                 carga y defaults de variables de entorno
+handlers/               endpoints HTTP, auth, paginación, syncs
+hackernews/             cliente de Hacker News con rate limit
+nvd/                    cliente de NVD y mapeo de CVEs
+models/                 modelos JSON/DB
+migrations/             esquema sqlx (up/down)
+supabase/               pool de pgx
+lib/log/                slog JSON con rotación diaria
+inventory/, discovery/  inventario local de servicios (demo)
+catalog/, tui/          catálogo de CVEs y TUI (demo)
+docs/demo/              guion y documentación de la demo
+```
+
+## Demo local (inventario + TUI)
+
+No necesita base de datos ni red:
+
+```bash
+go run . tui --fixtures
+go run . inventory --fixtures
+```
+
+La demo descubre servicios `systemd` y contenedores, los cruza contra
+`demo/catalog.json` y muestra cuántas CVEs revisadas los afectan. Detalle, teclas
+y guion en [`docs/demo/README.md`](docs/demo/README.md).
+
+## Límites conocidos
+
+- **Sin panel ni watchlist.** El panel local, el matching por vendor/product y
+  las alertas están planificados en `TODO.md` (P2–P5).
+- **Sync exclusivo por proceso.** El mutex evita dos syncs en la misma
+  instancia, pero no coordina varias instancias contra la misma base.
+- **NVD cubre una ventana.** Cada sync pide `CVE_SYNC_DAYS` días; no hay
+  backfill de CVEs viejas ni normalización de `vendor`/`product`/CVSS todavía.
+- **GET públicos.** No hay rate limit ni auth para lectura; si se expone fuera
+  de loopback, conviene poner un reverse proxy.
+- **Sin Dockerfile ni deploy.** El alcance actual es local.
+- **Schedulers con primer tick diferido.** No sincronizan al arrancar; usá el
+  endpoint manual si necesitás datos de inmediato.
+
+## Problemas comunes
+
+| Síntoma | Causa / solución |
+| --- | --- |
+| `invalid go version '1.26.0'` | El `go` instalado es viejo (a veces `gccgo`). Instalá Go 1.26+. |
+| `config: ... inválido` al arrancar | Revisá la variable que nombra el error. `SERVER_PORT` debe ser 1–65535, `HN_WORKERS`/`CVE_SYNC_DAYS` mayores que 0, `HN_RPS` un número positivo y los intervalos duraciones de Go (`1h`, `30m`). Vaciar `SYNC_INTERVAL` o `CVE_SYNC_INTERVAL` desactiva ese scheduler. |
+| `PANEL_ENABLED=true exige SERVER_BIND en loopback` | Poné `SERVER_BIND=127.0.0.1` (o `::1`/`localhost`) o dejá `PANEL_ENABLED=false`. |
+| `Error conectando a Supabase` | `DATABASE_URL` incorrecta, base caída o pooler mal elegido. Probá la conexión directa. |
+| `permission denied to create extension "pgcrypto"` | El usuario no puede ejecutar `CREATE EXTENSION`. Usá un rol con permisos o instalá la extensión antes. |
+| `503 Servicio no disponible: API_KEY no configurada` | Falta `API_KEY` en `.env` o en el entorno del proceso. |
+| `/health` responde `503 {"status":"unavailable"}` | La API está viva pero el `pool.Ping` contra Postgres falló: revisá `DATABASE_URL`, que la base esté arriba y la red. |
+| `401 No autorizado` | El header debe ser exactamente `Authorization: Bearer <API_KEY>`. |
+| `409 Ya hay una sincronización ... en curso` | Esperá a que termine el sync actual; el scheduler y los `POST` comparten el lock. |
+| `413 Cuerpo de la petición demasiado grande` | El body supera 1 MiB. Mandá solo los campos del registro, no adjuntos ni descripciones enormes. |
+| El panel no aparece en `/` | Correcto: el panel todavía no está implementado. |
