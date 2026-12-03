@@ -238,8 +238,12 @@ antes, test que pasa después o comando ejecutado con su salida.
   localmente con Go 1.26.0, `GOPATH` y `GOFLAGS` equivalentes, y quedaron
   verdes; en un fixture con `func  malFormateado( ){}` el mismo bloque de
   `gofmt` imprimió el archivo y salió con código 1, mientras un `.go/` con
-  código sucio quedó excluido. El pipeline remoto se confirmará en el primer
-  push a GitLab (no se hizo push en esta sesión).
+  código sucio quedó excluido. El pipeline remoto quedó verde: MR !2 mergeado a
+  `main` (`3e84f93`), pipeline del MR `3150084552` y de `main` `3150084868` en
+  `success`; el job `checks` (`18622528403`) tardó 73,9 s con
+  `go1.26.11 linux/amd64`. Nota de proceso: el merge se hizo ~74 s antes de que
+  el job terminara; si se quiere bloquear el merge hasta el verde, activar
+  *Pipelines must succeed* en GitLab.
 
 ### [x] Health con base de datos
 
@@ -318,6 +322,29 @@ antes, test que pasa después o comando ejecutado con su salida.
   `config: PANEL_ENABLED=true exige SERVER_BIND en loopback (127.0.0.1 o ::1)...`.
   `go test ./... -race`, `go vet ./...` y `go build ./...` limpios.
 
+## Antes de P2
+
+### [x] Endurecer el chequeo de `gofmt` en CI
+
+- **Archivo:** `.gitlab-ci.yml`.
+- **Fix:** reemplazar `git ls-files '*.go' | xargs gofmt -l` por
+  `git ls-files -z '*.go' | xargs -0 gofmt -l`, para que `xargs` no parta una
+  ruta con espacios en dos argumentos.
+- **Aceptación:** el job `checks` sigue verde en `main`; un archivo `.go` sin
+  formatear cuyo nombre tenga espacios hace fallar el pipeline.
+- **Hecho 2026-12-03:** el bloque `checks` usa
+  `git ls-files -z '*.go' | xargs -0 gofmt -l` y el comentario explica el
+  `-z`/`-0`. Evidencia: en un repo git de prueba con `mal formateado.go` sin
+  formatear, el bloque nuevo imprime la ruta completa y sale con código 1; tras
+  `gofmt -w` sale 0. El comando viejo, con el mismo archivo, devuelve lista
+  vacía y solo escribe `stat mal: no such file or directory` /
+  `stat formateado.go: no such file or directory` en stderr, así que no
+  detectaba el problema. Los cuatro comandos del job, ejecutados con Go 1.26.0
+  (`GOPATH=.go`, `GOFLAGS=-mod=readonly`, `GOTOOLCHAIN=local`), quedaron verdes:
+  `go test ./... -count=1`, `go vet ./...`, `gofmt` sin archivos listados y
+  `go build ./...`. El pipeline remoto se confirmará en el primer push a GitLab
+  (no se hizo push en esta sesión).
+
 ## P2: enriquecimiento de CVEs
 
 ### [ ] Migración `000005_watchlist_panel`
@@ -364,6 +391,16 @@ antes, test que pasa después o comando ejecutado con su salida.
 - **Archivos:** `nvd/types_test.go`, `handlers/cves_test.go`.
 - **Contenido:** CPE sucio, CPE ausente, CVSS v2/v3/v4, severidad vacía.
 - **Aceptación:** `go test ./...` verde.
+
+### [ ] Validar `HN_MAX_ITEMS`
+
+- **Origen:** deuda de configuración detectada al cerrar P1; se agenda en P2.
+- **Archivos:** `config/config.go`, `config/config_test.go`.
+- **Fix:** exigir `HN_MAX_ITEMS > 0` en `Config.validate`, igual que
+  `HN_WORKERS` y `CVE_SYNC_DAYS`. Hoy `HN_MAX_ITEMS=0` hace que el sync no
+  inserte nada sin avisar.
+- **Aceptación:** `TestLoadRechazaValoresInvalidos` cubre `0` y un valor
+  negativo; el arranque falla con un mensaje que nombra la variable.
 
 ## P3: watchlist y matching
 
