@@ -473,6 +473,10 @@ func (g *schedulerGroup) start(tickCtx, runCtx context.Context, name, interval s
 				}
 				n, err := run(runCtx)
 				if err != nil {
+					if errors.Is(err, handlers.ErrSyncEnCurso) {
+						slog.Info("Sincronización omitida: ya hay una en curso", "scheduler", name)
+						continue
+					}
 					slog.Error("Error sincronizando", "scheduler", name, "error", err)
 					continue
 				}

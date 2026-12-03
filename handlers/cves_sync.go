@@ -3,10 +3,12 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fabian/api-noticias-y-cves/nvd"
@@ -19,10 +21,17 @@ type cveSyncDB interface {
 	Begin(ctx context.Context) (pgx.Tx, error)
 }
 
+// cveSource es el subconjunto del cliente NVD que usa el sync.
+type cveSource interface {
+	GetRecent(ctx context.Context, since time.Time, maxResults int) ([]nvd.CVE, error)
+}
+
 type CVESyncHandler struct {
 	Pool   cveSyncDB
-	Client *nvd.Client
+	Client cveSource
 	Days   int
+
+	mu sync.Mutex
 }
 
 func (h *CVESyncHandler) Sync(w http.ResponseWriter, r *http.Request) {
@@ -32,6 +41,10 @@ func (h *CVESyncHandler) Sync(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sincronizados, err := h.Run(r.Context())
+	if errors.Is(err, ErrSyncEnCurso) {
+		http.Error(w, "Ya hay una sincronización de CVEs en curso", http.StatusConflict)
+		return
+	}
 	if err != nil {
 		slog.Error("sincronizar cves", "error", err)
 		http.Error(w, "Error interno", http.StatusInternalServerError)
@@ -43,6 +56,11 @@ func (h *CVESyncHandler) Sync(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *CVESyncHandler) Run(ctx context.Context) (int, error) {
+	if !h.mu.TryLock() {
+		return 0, ErrSyncEnCurso
+	}
+	defer h.mu.Unlock()
+
 	if ctx == nil {
 		ctx = context.Background()
 	}

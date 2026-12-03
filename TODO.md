@@ -95,7 +95,7 @@ antes, test que pasa después o comando ejecutado con su salida.
   `TestSchedulerIntervaloInvalidoNoArranca` y `TestParseDrainTimeout`;
   `go test . -race -count=3` verde y `go test ./...` completo verde.
 
-### [ ] Evitar syncs simultáneos
+### [x] Evitar syncs simultáneos
 
 - **Archivos:** `handlers/sync.go:44-59`, `handlers/cves_sync.go:22-37`,
   `main.go:98-112`.
@@ -105,6 +105,17 @@ antes, test que pasa después o comando ejecutado con su salida.
   responder 409 con un mensaje claro o devolver el resultado en curso.
 - **Aceptación:** dos POST concurrentes no lanzan dos ingestas; test con un
   cliente falso que cuenta llamadas.
+- **Hecho 2026-12-03:** `SyncHandler.Run` y `CVESyncHandler.Run` hacen
+  `mu.TryLock()`; si ya hay una ingesta del mismo tipo devuelven
+  `ErrSyncEnCurso`. El handler HTTP responde 409 con un mensaje explícito y el
+  scheduler loguea la omisión como info, sin duplicar llamadas a HN o NVD.
+  `CVESyncHandler.Client` pasó del `*nvd.Client` concreto a la interfaz
+  `cveSource` para inyectar el doble. Evidencia:
+  `TestSyncHandlerRechazaSyncSimultaneo` y
+  `TestCVESyncHandlerRechazaSyncSimultaneo` (segundo POST 409, cliente falso
+  con una sola llamada, primer POST termina 200) con
+  `go test ./handlers/ -race -count=3` verde; `go test ./... -race`,
+  `go vet ./...` y `go build ./...` limpios.
 
 ### [ ] Alinear el contrato de auth con el código
 

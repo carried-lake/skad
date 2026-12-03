@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -15,6 +16,11 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
+// ErrSyncEnCurso indica que ya hay una sincronización del mismo tipo
+// ejecutándose. Tanto el scheduler como los handlers la usan para no duplicar
+// ingesta ni consumir rate limits.
+var ErrSyncEnCurso = errors.New("sincronización en curso")
+
 type newsSource interface {
 	GetIDs(ctx context.Context, categoria string) ([]int, error)
 	GetItem(ctx context.Context, id int) (*hackernews.Item, error)
@@ -25,6 +31,8 @@ type SyncHandler struct {
 	Client   newsSource
 	MaxItems int
 	Workers  int
+
+	mu sync.Mutex
 }
 
 type SyncResult struct {
@@ -48,6 +56,10 @@ func (h *SyncHandler) Sync(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resultado, err := h.Run(r.Context())
+	if errors.Is(err, ErrSyncEnCurso) {
+		http.Error(w, "Ya hay una sincronización de noticias en curso", http.StatusConflict)
+		return
+	}
 	if err != nil {
 		slog.Error("sincronizar noticias", "error", err)
 		http.Error(w, "Error interno", http.StatusInternalServerError)
@@ -59,6 +71,11 @@ func (h *SyncHandler) Sync(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *SyncHandler) Run(ctx context.Context) (SyncResult, error) {
+	if !h.mu.TryLock() {
+		return SyncResult{}, ErrSyncEnCurso
+	}
+	defer h.mu.Unlock()
+
 	if ctx == nil {
 		ctx = context.Background()
 	}
