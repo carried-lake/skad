@@ -246,14 +246,14 @@ LIMIT 100;
 la lectura no se escanea `NULL` a `time.Time`: la consulta usa `COALESCE` en la
 capa de presentación o el modelo usa `*time.Time`.
 
-**Ventana por defecto, conteo real y paginación.** Sin filtro explícito la
-ventana es de 30 días; `desde` la reemplaza y `hasta` la acota. Esa ventana se
-muestra en `#verdict` para que el alcance nunca sea una incógnita. `total` es el
-conteo real de matches (`count(*) OVER()` se evalúa después del `GROUP BY`), y
-se renderiza `Mostrando 100 de 347` cuando `total > 100`. No hay cursor keyset:
-el orden empieza por un `CASE` de severidad y el cursor de
-`internal/handlers/pagination.go` no puede expresarlo. `Ver más` repite la consulta con
-`hasta = fecha de la última fila`.
+**Conteo real y paginación (implementado).** `desde` y `hasta` son filtros
+opcionales; F3 no aplica una ventana por defecto de 30 días. El veredicto muestra
+el total, las críticas y las altas del alcance activo. `total` es el conteo real
+de matches sobre las filas filtradas, y se renderiza `Mostrando 100 de 347`
+cuando `total > 100`. No se usa el cursor keyset de
+`internal/handlers/pagination.go`: el panel tiene un cursor propio
+`(ranking de severidad, fecha, cve_id)` para no omitir CVEs entre páginas.
+`Ver más` reenvía `severidad`, `desde`, `hasta` y el cursor de la última fila.
 
 `GET /cves/{cve_id}` hace su propia consulta y devuelve una fila por match, con
 tres columnas: `label`, `match_mode` y el `vendor/product` con el que coincidió.
@@ -519,8 +519,8 @@ Resueltas desde la revisión:
 - Quitar una etiqueta quita sus matches de la tabla.
 - Una CVE con varios productos aparece una sola vez y lista todas las etiquetas
   que la explican.
-- `#verdict` muestra las críticas y altas de la ventana activa, y la ventana por
-  defecto de 30 días es visible en esa misma línea.
+- `#verdict` muestra las críticas y altas del alcance activo (sin ventana por
+  defecto en F3).
 - Con más de 100 matches la tabla muestra 100 filas y el contador dice
   `Mostrando 100 de N` con el total real, no el largo de la página.
 - El panel carga en menos de 1 segundo con 1.000 CVEs y 20 etiquetas.
@@ -546,10 +546,10 @@ panel.
 P0 a P2 están cerrados (correctitud, base operativa y enriquecimiento de CVEs).
 C0 a C7 también están cerrados. El orden vigente es el del `ROADMAP.md`:
 
-1. F2: store, matching y seed de watchlist ya cerrados; falta alimentarla desde
-   el escaneo.
-2. F3: panel server-rendered. Luego F4 (auth) y F5 (alertas).
-3. C8: ejecución continua y envío al SIEM, después de F2/F3.
+1. F2 y F3 están cerrados: watchlist con matching/seed y panel server-rendered.
+   Falta alimentar la watchlist desde el escaneo.
+2. F4 (auth del panel) y F5 (alertas).
+3. C8: ejecución continua y envío al SIEM, después de F4.
 
 ## Decisiones de revisión vigentes
 
@@ -558,10 +558,10 @@ Las decisiones de la revisión que siguen mandando; el detalle histórico está 
 
 | Decisión | Estado | Alcance |
 | --- | --- | --- |
-| D1: store y matching dentro de `internal/handlers/` | vigente | sin paquete `watchlist/`; `internal/handlers/panel.go`, `panel_store.go` y `panel_match.go` |
+| D1: store y matching dentro de `internal/handlers/` | reemplazada | F2 creó `internal/watchlist` y `internal/watchlist/postgres`; la lógica pura de matching vive ahí |
 | D2: fijar runner de migraciones y CI antes del panel | hecho | `sqlx migrate run` documentado y `.gitlab-ci.yml` verde (P1) |
-| D3: fixture de performance del panel | pendiente | 1.000 CVEs y 20 etiquetas; `EXPLAIN (ANALYZE)` del join |
-| D4: sync del panel en background con 303 | pendiente | el botón no bloquea la página; un solo `Run` con guardia |
+| D3: fixture de performance del panel | hecho | `TestIntegracionPanelPerformance` con 1.000 CVEs y 20 etiquetas; consulta principal 45 ms |
+| D4: sync del panel en background con 303 | desviada | F3 usa sync síncrona con guardia `TryLock` y 303; el background queda como mejora |
 | D5: test de regresión del upsert antes del rewrite | hecho | contrato de `/api/cves` y conteos fijados (P2) |
 | `TZ` del panel en `America/Santiago` | vigente | fechas absolutas y edad relativa |
 | Panel local: `PANEL_ENABLED=false` y bind loopback | vigente | sin auth; si se expone, F4 |
@@ -574,15 +574,14 @@ Sintetizadas de esta revisión. Cada tarea viene de un hallazgo concreto y lleva
 paso de `tasks.md` cuando se abra el change de OpenSpec. Las referencias
 `Pass N` remiten al historial en [`docs/reviews/`](docs/reviews/README.md).
 
-- [~] **T1 (P1, human: ~3h / CC: ~20min)** — config/main — `PANEL_ENABLED`, `TZ` y
+- [x] **T1 (P1, human: ~3h / CC: ~20min)** — config/main — `PANEL_ENABLED`, `TZ` y
   `PANEL_SINCE`, guardia de loopback y página "panel desactivado".
   - Surfaced by: Pass 2 D10/8A — el estado apagado cae en el 404 inglés del stdlib.
   - Files: `internal/config/config.go`, `cmd/server/main.go`, `.env.example`, `internal/handlers/panel.go`
   - Verify: `go test ./internal/config` + `httptest` de `/` desactivado y 404
     en `/watchlist`.
-  - Hecho: `PANEL_ENABLED` estricto y guardia de bind loopback en `config.Load`
-    (`internal/config/config.go:129`). Falta montar las rutas, `TZ` y
-    `PANEL_SINCE`.
+  - Hecho (F3): `PANEL_ENABLED`, `TZ` y `PANEL_SINCE` validados en
+    `config.Load`, rutas en `cmd/server` y página de panel desactivado.
 - [x] **T2 (P1, human: ~2h / CC: ~15min)** — migrations — `000005` con columnas de
   `cves`, `cve_products`, `watchlist_items`, `watchlist_aliases`, `sync_runs` e índices.
   - Surfaced by: Pass 2 D7 — la frescura no tiene fuente válida.
@@ -596,50 +595,62 @@ paso de `tasks.md` cuando se abra el change de OpenSpec. Las referencias
   - Verify: `go test ./internal/nvd` con payload de dos CPE y métricas de cada
     versión.
   - Hecho (P2): `Products`, `CVSSScore`/`CVSSVector` con prioridad y tests verdes.
-- [~] **T4 (P1, human: ~4h / CC: ~30min)** — internal/handlers/cves_sync — upsert transaccional,
+- [x] **T4 (P1, human: ~4h / CC: ~30min)** — internal/handlers/cves_sync — upsert transaccional,
   propagación de errores de batch y fila en `sync_runs` por corrida.
   - Surfaced by: Pass 2 D7 — hace falta un registro del proceso, no de las filas.
   - Files: `internal/handlers/cves_sync.go`, `internal/handlers/cves_sync_test.go`
   - Verify: test de lote con error deja el lote sin cambios y escribe `status='error'`.
-  - Hecho (P2): upsert transaccional con rollback y propagación de errores. Falta
-    escribir la fila en `sync_runs` por corrida.
-- [ ] **T5 (P1, human: ~5h / CC: ~35min)** — watchlist — store con match mode derivado,
+  - Hecho (P2/F3): upsert transaccional con rollback, propagación de errores y
+    fila en `sync_runs` al inicio y al cierre de cada corrida.
+- [x] **T5 (P1, human: ~5h / CC: ~35min)** — watchlist — store con match mode derivado,
   normalización de aliases y chequeo de colisión entre ítems.
   - Surfaced by: Pass 4 D15/D16 — el form pide un enum de storage y el contrato de alias no existe.
-  - Files: `internal/handlers/panel_store.go`, `internal/handlers/panel_match.go`, `internal/handlers/panel_match_test.go`
+  - Files: `internal/watchlist/watchlist.go`, `internal/watchlist/postgres/store.go`
   - Verify: tests de los tres modos y de alias duplicado entre ítems distintos.
-- [ ] **T6 (P1, human: ~4h / CC: ~30min)** — internal/handlers/panel — consulta con ventana de 30
-  días, `count(*) OVER()`, CPE matcheados y orden severidad→recencia.
+  - Hecho (F2): store normalizado, matching exact/vendor/alias y seed idempotente.
+- [~] **T6 (P1, human: ~4h / CC: ~30min)** — internal/handlers/panel — consulta con ventana de 30
+  días, total real, CPE matcheados y orden severidad→recencia.
   - Surfaced by: Pass 1 D2/D3 — severidad primero con `LIMIT 100` esconde CVEs nuevas.
-  - Files: `internal/handlers/panel.go`, `internal/handlers/panel_test.go`
+  - Files: `internal/watchlist/postgres/store.go`, `internal/handlers/panel.go`
   - Verify: test con >100 matches devuelve `total` real; `EXPLAIN (ANALYZE)` sin Sort extra.
-- [ ] **T7 (P1, human: ~1d / CC: ~45min)** — templates — layout, panel y detalle, más
+  - Hecho parcial (F3): total real, cursor `(ranking, fecha, cve_id)`, CPE por match y
+    orden severidad→fecha. La ventana por defecto de 30 días no se implementó; los
+    filtros de fecha son opcionales.
+- [x] **T7 (P1, human: ~1d / CC: ~45min)** — templates — layout, panel y detalle, más
   `static/panel.css` embebido con tokens y las dos paletas.
   - Surfaced by: Pass 4 D17 y Pass 5 D18 — "tabla utilitaria" sin tokens ni entrega de CSS.
-  - Files: `templates/layout.html`, `templates/panel.html`, `templates/cve.html`, `static/panel.css`
+  - Files: `internal/handlers/templates/`, `internal/handlers/static/panel.css`
   - Verify: `httptest` de HTML generado; captura en gris distingue los cuatro niveles de severidad.
-- [ ] **T8 (P1, human: ~6h / CC: ~40min)** — internal/handlers/panel — `#verdict`, las tres ramas
+  - Hecho (F3): assets dentro del paquete para `//go:embed`, tokens y paleta clara/oscura.
+- [x] **T8 (P1, human: ~6h / CC: ~40min)** — internal/handlers/panel — `#verdict`, las tres ramas
   vacías, banner de error y botón `POST /panel/sync`.
   - Surfaced by: Pass 1 D1 y Pass 2 D8/D11 — sin verdict, una frase vacía falsa y un CTA detrás de bearer.
   - Files: `internal/handlers/panel.go`, `templates/panel.html`
   - Verify: `httptest` de las tres ramas y de una sync disparada desde el panel.
-- [ ] **T9 (P1, human: ~6h / CC: ~40min)** — internal/handlers/panel — alta y baja con 303 a
+  - Hecho (F3): veredicto con frescura, estados vacío/error y sync con `TryLock` (síncrona).
+- [x] **T9 (P1, human: ~6h / CC: ~40min)** — internal/handlers/panel — alta y baja con 303 a
   `return_to` validado, validación por campo y página de confirmación de baja.
   - Surfaced by: Pass 2 D5/D6/D9 — sin PRG ni estado de éxito, constraints como 500, baja de un click.
-  - Files: `internal/handlers/panel.go`, `templates/panel.html`, `templates/confirm.html`
-  - Verify: POST con `vendor` vacío en modo exacto devuelve 200 con el mensaje del campo; `return_to` absoluto se rechaza.
-- [ ] **T10 (P1, human: ~4h / CC: ~30min)** — internal/handlers/panel — detalle con tabla de tres
+  - Files: `internal/handlers/panel.go`, `internal/handlers/templates/delete.html`
+  - Verify: POST inválido devuelve 422 con el mensaje del campo; `return_to` absoluto se rechaza.
+  - Hecho (F3): 303 en éxito, 422 con valores preservados y confirmación con conteo.
+- [x] **T10 (P1, human: ~4h / CC: ~30min)** — internal/handlers/panel — detalle con tabla de tres
   columnas y lookup en minúsculas.
   - Surfaced by: Pass 3 D12 — dice PHP pero nunca por qué; una URL en mayúsculas da 404.
   - Files: `internal/handlers/panel.go`, `templates/cve.html`
   - Verify: `/cves/CVE-2026-12345` resuelve; la tabla explica etiqueta, modo y CPE.
-- [ ] **T11 (P2, human: ~5h / CC: ~35min)** — templates — breakpoints y lista de
+  - Hecho (F3): detalle con CVSS, productos, NVD, matches y `return_to` para volver.
+- [~] **T11 (P2, human: ~5h / CC: ~35min)** — templates — breakpoints y lista de
   accesibilidad, verificados a mano.
   - Surfaced by: Pass 6 D19/D20 — sin comportamiento por ancho y una sola línea de a11y.
   - Files: `static/panel.css`, `templates/layout.html`, `templates/panel.html`, `templates/cve.html`
   - Verify: recorrido con teclado y lector de pantalla; 375px/900px/1440px sin scroll lateral de página.
-- [ ] **T12 (P2, human: ~2h / CC: ~15min)** — docs — README y `.env.example` con el panel,
-  sus variables, la ventana de 30 días y el botón de sync.
+  - Hecho parcial (F3): breakpoints 1100/720 px y criterios de a11y en el HTML; falta la
+    verificación manual con lector de pantalla.
+- [x] **T12 (P2, human: ~2h / CC: ~15min)** — docs — README y `.env.example` con el panel,
+  sus variables, los filtros y el botón de sync.
   - Surfaced by: Pass 1 D2 y Pass 2 D7 — ventana, frescura y config del panel sin lugar documentado.
   - Files: `README.md`, `.env.example`
   - Verify: alguien que no conoce el repo enciende el panel siguiendo solo el README.
+  - Hecho (F3): README y `.env.example` documentan activación, rutas, filtros, límite de
+    100 filas y ausencia de auth. La ventana por defecto de 30 días no existe.

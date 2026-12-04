@@ -58,7 +58,7 @@ estudiar tres proyectos de referencia:
   `demo/mapping.json`).
 - C0 cerrado: `cmd/tui` y `cmd/server` separados, lógica en `internal/` e
   historial local en SQLite (`internal/store`) con `--db`, sin CGO y sin
-  Postgres. La implementación Postgres de `store.Store` queda para F2/F3.
+  Postgres. La implementación Postgres de `store.Store` sigue pendiente: F2/F3 usan el store de watchlist.
 - C1 cerrado: cada puerto lleva `listening` con `port`, `scope` y `addresses`;
   `ports` se conserva por compatibilidad y la TUI muestra `80 (todas)` o
   `631 (loopback)`.
@@ -172,6 +172,8 @@ estudiar tres proyectos de referencia:
 
 ### F2 · Watchlist y matching
 
+- **Estado:** cerrado 2026-12-04 (store, matching y seed). Falta la
+  alimentación automática de la watchlist desde el escaneo.
 - **Objetivo:** que el sistema sepa qué tecnologías vigilás y encuentre las CVEs
   que las afectan sin duplicados.
 - **Alcance:**
@@ -196,6 +198,9 @@ estudiar tres proyectos de referencia:
 
 ### F3 · Panel local
 
+- **Estado:** hecho 2026-12-04. `internal/handlers/panel.go` sirve el panel con
+  templates embebidos, filtros, alta/baja, detalle, frescura desde `sync_runs` y
+  paginación por cursor propio. Sigue sin auth y solo en loopback.
 - **Objetivo:** ver y editar la watchlist desde el navegador, sin SQL.
 - **Alcance:**
   - `PANEL_ENABLED=false` por defecto; al activarlo, bind loopback obligatorio.
@@ -211,6 +216,14 @@ estudiar tres proyectos de referencia:
 - **Prerrequisitos:** F2.
 - **Riesgos:** exponer el panel por accidente; HTML acoplado a Go; join lento.
   Mitigación: bind loopback, límite de 100 filas y tests de performance.
+- **Implementación (2026-12-04):** `internal/handlers/panel.go` con templates y
+  CSS en `internal/handlers/templates|static` (por `//go:embed`). Rutas:
+  `GET /`, `POST /watchlist`, `GET|POST /watchlist/{id}/delete`,
+  `GET /cves/{cve_id}`, `POST /panel/sync` y `GET /static/panel.css`. La
+  paginación usa un cursor propio `(ranking, fecha, cve_id)` en vez de `hasta`.
+  El sync del panel es síncrono con `TryLock`; la ventana por defecto de 30 días
+  no se implementó y `desde`/`hasta` son filtros opcionales. `PANEL_SINCE`
+  inserta la fila divisoria sin guardar estado de lectura. Sigue sin auth.
 
 ### F4 · Endurecer y desplegar (opcional)
 
@@ -252,13 +265,13 @@ estudiar tres proyectos de referencia:
 Objetivo del track: que `cmd/tui`, copiado a una VM, responda en una pantalla
 qué está expuesto, qué tiene CVEs con explotación activa y qué está mal
 configurado, y qué cambió desde el último escaneo. **C0 a C6 forman la primera
-demo usable**; C0 a C7 ya están cerrados, y C8 viene después de F2/F3.
+demo usable**; C0 a C7, F2 y F3 ya están cerrados, y C8 viene después de F4.
 
 ### C0 · Estructura de repo y almacenamiento local
 
 - **Objetivo:** separar binarios sin romper lo que existe.
 - **Estado:** hecho 2026-12-04. La implementación Postgres de `store.Store`
-  queda para F2/F3, cuando `cmd/server` persista escaneos.
+  sigue pendiente, para cuando `cmd/server` persista escaneos.
 - **Alcance:** `cmd/tui` y `cmd/server`; paquetes compartidos en `internal/`
   (`discovery` y `store` hoy; `detect`, `enrich`, `exposure` y `news` llegan en
   C2-C7); interfaz `store.Store` con implementación SQLite (driver sin CGO,
@@ -441,7 +454,7 @@ demo usable**; C0 a C7 ya están cerrados, y C8 viene después de F2/F3.
 | Hecho | C6 | TUI priorizada. **Primera demo usable.** |
 | Hecho | C7 | Noticias por CVE con contexto de país (CSIRT Nacional). |
 | Parcial | F2 | Store, matching y seed de watchlist; falta la alimentación desde el escaneo. |
-| 4 | F3 | Panel local server-rendered (`cmd/server`). |
+| Hecho | F3 | Panel local server-rendered (`cmd/server`), con watchlist, filtros, detalle y frescura. |
 | 5 | C8 | Ejecución continua, avisos y envío a Wazuh. |
 | 6 | F4, F5 | Endurecer y desplegar si aporta; alertas por email o webhook. |
 | Transversal | B1 a B8 | Deuda técnica según necesidad real. |

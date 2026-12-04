@@ -372,7 +372,7 @@ antes, test que pasa después o comando ejecutado con su salida.
   `idx_cve_products_vendor_product`, `idx_cve_products_product`,
   `idx_watchlist_aliases_alias`, `idx_sync_runs_kind_started`,
   `idx_cves_severidad_fecha` e `idx_cves_backfill` con el `WHERE` esperado.
-  `sync_runs` se crea para la frescura del panel de F3 y todavía no se escribe.
+  `sync_runs` se crea para la frescura del panel; F3 ya escribe una fila por corrida.
 
 ### [x] Parsear todos los CPE de NVD
 
@@ -472,7 +472,7 @@ antes, test que pasa después o comando ejecutado con su salida.
 
 Prioridad actual (ver Track C en `ROADMAP.md`). C0 a C7 están cerrados; la
 primera demo usable fue C6 y C7 agrega el contexto de país. C8 viene después de
-F2/F3. Cada ítem sigue la regla del archivo: no se marca hecho sin evidencia.
+F4. Cada ítem sigue la regla del archivo: no se marca hecho sin evidencia.
 
 ### [x] C0.1 Separar binarios en `cmd/` y lógica en `internal/`
 
@@ -508,7 +508,7 @@ F2/F3. Cada ítem sigue la regla del archivo: no se marca hecho sin evidencia.
 
 - **Archivos:** `internal/store/store.go` (interfaz) e
   `internal/store/sqlite/`. La implementación Postgres de la misma interfaz
-  queda para F2/F3, cuando `cmd/server` persista escaneos.
+  sigue pendiente: F2/F3 no la necesitaron porque usan el store de watchlist.
 - **Contenido:** guardar y leer escaneos, hallazgos y caché de fuentes. Driver
   de SQLite sin CGO, para que `cmd/tui` siga siendo un binario estático.
 - **Aceptación:** tests del store SQLite contra un archivo temporal; `cmd/tui`
@@ -534,7 +534,7 @@ F2/F3. Cada ítem sigue la regla del archivo: no se marca hecho sin evidencia.
   `go list -deps ./cmd/tui | grep -c 'jackc/pgx'` = 0. `go test ./... -race
   -count=1`, `go vet ./...` y `gofmt -l cmd internal` limpios. El CI agrega el
   build estático con `CGO_ENABLED=0`. La implementación Postgres del mismo
-  contrato queda para cuando `cmd/server` persista escaneos (F2/F3): hoy no
+  contrato queda para cuando `cmd/server` persista escaneos: hoy no
   tiene consumidor y C0.2 solo exige el archivo local de la TUI.
 
 ### [x] C1 Ámbito de escucha en `internal/discovery/ports.go`
@@ -862,7 +862,7 @@ Va después de C7 (ver Secuenciación en `ROADMAP.md`).
   Evidencia: `TestSeedIdempotente` (aplicado dos veces deja 3 ítems y 7 aliases)
   contra Postgres 16; prueba real con `psql -f -` dos veces (`INSERT 0 0`) y la
   consulta del README con una CVE de demo devolvió `CVE-2099-9100 | php`. El
-  render del panel llega en F3; F2 verifica el match a nivel de store.
+  render del panel llegó en F3; F2 verifica el match a nivel de store.
 
 ### [x] Tests de matching con datos reales
 

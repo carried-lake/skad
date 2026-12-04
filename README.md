@@ -15,9 +15,10 @@ usa Trivy (host y contenedores) y cae al catálogo JSON de `demo/` cuando se pid
 `--fixtures` o Trivy no está disponible. El inventario local distingue el ámbito
 de escucha de cada puerto (`loopback`, `red` o `todas`).
 
-El proyecto está en construcción: la API, los syncs, el enriquecimiento de CVEs
-y el matching de la watchlist funcionan; el panel web y la edición de la
-watchlist desde el navegador llegan en F3 (el esquema ya está creado; ver
+El proyecto está en construcción: la API, los syncs, el enriquecimiento de CVEs,
+el matching de la watchlist y el panel local (F3) funcionan. El panel permite
+ver y editar la watchlist desde el navegador, filtrar, abrir el detalle de un
+CVE y ver la frescura del último sync; sigue sin auth y solo en loopback (ver
 [Límites conocidos](#límites-conocidos)).
 
 ## Arranque rápido
@@ -160,7 +161,7 @@ es idempotente.
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/seed_watchlist.sql
 ```
 
-Verificación rápida de que hay matches (el panel recién los muestra en F3):
+Verificación rápida de que hay matches (el panel ya los muestra en `/`):
 
 ```sql
 SELECT c.cve_id, w.label
@@ -674,12 +675,18 @@ La línea de ocultos de la TUI y esos conteos salen de la misma función
 
 ## Límites conocidos
 
-- **Panel sin auth.** F3 agrega el panel server-rendered en loopback, con alta y
+- **Panel sin auth.** F3 dejó el panel server-rendered en loopback, con alta y
   baja de watchlist, filtros, detalle y frescura. Login, CSRF y exposición fuera
   de localhost quedan para F4; las alertas para F5.
 - **Paginación del panel por cursor propio.** No reutiliza el keyset de la API
   porque el orden empieza por severidad; el cursor combina ranking, fecha y
   `cve_id`.
+- **Panel sin ventana por defecto.** `desde` y `hasta` son filtros opcionales; F3
+  no aplica los 30 días que mencionaba el diseño. El sync del panel es síncrono
+  con `TryLock`.
+- **Watchlist sin alimentación desde el escaneo.** El escaneo complementa la
+  watchlist, pero la creación automática de entradas `exact` desde los servicios
+  detectados sigue pendiente.
 - **Sync exclusivo por proceso.** El mutex evita dos syncs en la misma
   instancia, pero no coordina varias instancias contra la misma base.
 - **NVD cubre una ventana.** Cada sync pide `CVE_SYNC_DAYS` días; las CVEs
