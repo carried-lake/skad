@@ -14,6 +14,7 @@ import (
 
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
 	"github.com/fabian/api-noticias-y-cves/internal/exposure"
+	"github.com/fabian/api-noticias-y-cves/internal/history"
 	"github.com/fabian/api-noticias-y-cves/internal/inventory"
 )
 
@@ -116,18 +117,36 @@ func printInventory(w io.Writer, bundle *inventory.Bundle) {
 		inv.Totals.Affecting,
 	)
 
-	if len(bundle.Findings) == 0 {
+	if len(bundle.Findings) > 0 {
+		fmt.Fprintf(w, "\nEXPOSICIÓN (%d)\n", len(bundle.Findings))
+		for _, finding := range bundle.Findings {
+			source := finding.Source
+			if source == "" {
+				source = "—"
+			}
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n",
+				strings.ToUpper(finding.Severity), finding.Kind,
+				finding.Service, source, finding.Evidence)
+		}
+	}
+
+	printChanges(w, bundle.Diff)
+}
+
+func printChanges(w io.Writer, diff *history.Diff) {
+	if diff == nil {
 		return
 	}
-	fmt.Fprintf(w, "\nEXPOSICIÓN (%d)\n", len(bundle.Findings))
-	for _, finding := range bundle.Findings {
-		source := finding.Source
-		if source == "" {
-			source = "—"
-		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n",
-			strings.ToUpper(finding.Severity), finding.Kind,
-			finding.Service, source, finding.Evidence)
+	fmt.Fprintln(w, "\nNOVEDADES")
+	if !diff.HasPrevious {
+		fmt.Fprintln(w, diff.Message)
+		return
+	}
+	fmt.Fprintf(w, "nuevos=%d resueltos=%d cambiados=%d\n",
+		len(diff.New), len(diff.Resolved), len(diff.Changed))
+	for _, change := range diff.Changed {
+		fmt.Fprintf(w, "cambiado\t%s\t%s\t%s\n",
+			strings.Join(change.Fields, ","), change.Key, change.State.Severity)
 	}
 }
 

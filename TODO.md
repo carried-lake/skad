@@ -470,8 +470,8 @@ antes, test que pasa después o comando ejecutado con su salida.
 
 ## C: escáner local y primera demo usable
 
-Prioridad actual (ver Track C en `ROADMAP.md`). C0 a C4 están cerrados; C5 y
-C6 completan la primera demo usable y C7/C8 vienen después. Cada ítem sigue la
+Prioridad actual (ver Track C en `ROADMAP.md`). C0 a C5 están cerrados; C6
+completa la primera demo usable y C7/C8 vienen después. Cada ítem sigue la
 regla del archivo: no se marca hecho sin evidencia.
 
 ### [x] C0.1 Separar binarios en `cmd/` y lógica en `internal/`
@@ -675,12 +675,30 @@ regla del archivo: no se marca hecho sin evidencia.
   `scans=1`, `scan_findings=18`; `go test ./... -race -count=1`, `go vet ./...`,
   `go build ./cmd/...` y `gofmt -l cmd internal` limpios.
 
-### [ ] C5 Historial y diff de escaneos
+### [x] C5 Historial y diff de escaneos
 
 - **Contenido:** cada escaneo se guarda en SQLite con fecha; el diff marca
   nuevo, resuelto y cambiado (por ejemplo, un CVE que entra al KEV).
 - **Aceptación:** dos escaneos de fixture producen el diff esperado; el primer
   escaneo dice "sin escaneo anterior" en vez de marcar todo como nuevo.
+- **Hecho 2026-12-04:** `internal/history` compara por clave los hallazgos de
+  `store.Scan` y expone `new`, `resolved` y `changed`; un hallazgo cambia si
+  cambian severidad, prioridad o explotación. `inventory.Load` lee el
+  `LatestScan` antes de guardar, calcula el diff y lo publica en
+  `inventory --json` como `changes`; el primer escaneo responde
+  `has_previous:false` y `"sin escaneo anterior"`. El historial guarda las
+  revisiones de exposición y los CVEs con estado `afecta` (las revisadas no
+  generan ruido). Evidencia: `go test ./internal/history` verde con 7 casos
+  (primer escaneo, nuevo/resuelto, CVE que entra al KEV, severidad/prioridad,
+  mayúsculas/espacios, resuelto y orden) y
+  `TestLoadDiffEntreEscaneos`/`TestOutputIncluyeDiffDelHistorial` en verde.
+  Prueba real con `inventory --fixtures --db /tmp/opencode/c5-scans.db`: la
+  primera corrida devolvió `has_previous:false` y `"sin escaneo anterior"`; la
+  segunda `previous_scan_id:1`, listas vacías y `sqlite3` mostró 2 escaneos y
+  36 hallazgos. Con dos catálogos de fixture (CVE-2026-0001 → CVE-2026-0002) el
+  segundo diff listó uno nuevo y uno resuelto. `go test ./... -race -count=1`,
+  `go vet ./...`, `go build ./cmd/...` y `gofmt` limpios. La vista de novedades
+  dentro de la TUI queda para C6.
 
 ### [ ] C6 TUI priorizada
 
@@ -842,8 +860,8 @@ Va después de C7 (ver Secuenciación en `ROADMAP.md`).
 ## Hecho
 
 - [x] Track C: C0 (estructura, SQLite), C1 (ámbito de escucha), C2
-  (detección con Trivy), C3 (KEV/EPSS) y C4 (exposición del host) cerrados con
-  evidencia en sus entradas.
+  (detección con Trivy), C3 (KEV/EPSS), C4 (exposición del host) y C5
+  (historial y diff) cerrados con evidencia en sus entradas.
 - [x] Demo de inventario local cerrada (pre-C0): `go run . tui` e
   `inventory --json` con systemd, dpkg, podman y `ss`, catálogo offline del
   Debian Security Tracker y 12 productos curados. Cambio OpenSpec archivado como

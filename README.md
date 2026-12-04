@@ -530,6 +530,13 @@ definido). El flag `--db` cambia el archivo. El binario usa un driver SQLite sin
 CGO y no necesita Postgres; si el historial no se puede escribir, la demo sigue
 funcionando y muestra un aviso.
 
+`inventory --json` agrega `changes`, el diff contra el escaneo anterior, con
+`has_previous`, `previous_scan_id`, `previous_scanned_at`, `new`, `resolved` y
+`changed`. El primer escaneo devuelve `{"has_previous":false,"message":"sin
+escaneo anterior"}` en vez de marcar todo como nuevo. Un hallazgo se marca
+`cambiado` cuando cambia su severidad, su prioridad o su marca de explotación.
+La vista de novedades dentro de la TUI llega con C6.
+
 ## Límites conocidos
 
 - **Panel y watchlist sin UI.** El esquema (`watchlist_items`, `watchlist_aliases`,
@@ -547,8 +554,9 @@ funcionando y muestra un aviso.
 - **Trivy solo cuenta hallazgos.** Con detección, `afectan/revisadas` cuenta las
   vulnerabilidades que Trivy reportó para el producto, no todos los paquetes
   auditados. El host se escanea con `--pkg-types os` (paquetes del sistema); en
-  contenedores se incluyen también paquetes de lenguaje. El diff de escaneos
-  llega en C5 y la TUI priorizada en C6.
+  contenedores se incluyen también paquetes de lenguaje. El diff de escaneos ya
+  viaja en `inventory --json` como `changes`; la TUI priorizada y su vista de
+  novedades llegan en C6.
 - **Exposición local, no alcance desde internet.** `todas` significa que el
   socket escucha en `0.0.0.0`, `::` o `*`; no prueba que sea alcanzable desde
   fuera (firewall, NAT o IP pública). La revisión de SSH sin uso depende de

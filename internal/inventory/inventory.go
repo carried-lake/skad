@@ -5,7 +5,9 @@ package inventory
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/fabian/api-noticias-y-cves/internal/catalog"
@@ -13,6 +15,7 @@ import (
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
 	"github.com/fabian/api-noticias-y-cves/internal/enrich"
 	"github.com/fabian/api-noticias-y-cves/internal/exposure"
+	"github.com/fabian/api-noticias-y-cves/internal/history"
 	"github.com/fabian/api-noticias-y-cves/internal/store"
 )
 
@@ -47,9 +50,10 @@ type Options struct {
 	Exposure *exposure.Options
 }
 
-// Saver es la parte de store.Store que usa el orquestador.
+// Saver es la parte de store.Store que usa el orquestador para el historial.
 type Saver interface {
 	SaveScan(ctx context.Context, scan store.Scan) (int64, error)
+	LatestScan(ctx context.Context) (*store.Scan, error)
 }
 
 // Bundle es el resultado de Load: inventario + catálogo listo para consultar.
@@ -60,14 +64,16 @@ type Bundle struct {
 	Source    string
 	Sources   []store.Source
 	Findings  []exposure.Finding
+	Diff      *history.Diff
 	Warnings  []string
 }
 
 // Output es el contrato de `inventory --json`: el inventario más los
-// hallazgos de exposición.
+// hallazgos de exposición y el diff con el escaneo anterior.
 type Output struct {
 	*discovery.Inventory
 	Findings []exposure.Finding `json:"findings"`
+	Changes  *history.Diff      `json:"changes,omitempty"`
 }
 
 // Output arma la vista JSON sin mutar el inventario.
@@ -76,7 +82,7 @@ func (b *Bundle) Output() Output {
 	if findings == nil {
 		findings = []exposure.Finding{}
 	}
-	return Output{Inventory: b.Inventory, Findings: findings}
+	return Output{Inventory: b.Inventory, Findings: findings, Changes: b.Diff}
 }
 
 // Close se mantiene para la TUI; el catálogo JSON no retiene recursos.
@@ -230,33 +236,114 @@ func containsString(values []string, want string) bool {
 }
 
 func saveScan(ctx context.Context, saver Saver, bundle *Bundle) error {
-	payload, err := json.Marshal(bundle.Inventory)
+	current, err := buildScan(ctx, bundle)
 	if err != nil {
-		return fmt.Errorf("inventory: serializar inventario: %w", err)
+		return err
 	}
-	if _, err := saver.SaveScan(ctx, store.Scan{
-		ScannedAt: time.Now().UTC(),
-		Inventory: payload,
-		Findings:  storeFindings(bundle.Findings),
-		Sources:   append([]store.Source{}, bundle.Sources...),
-	}); err != nil {
+
+	previous, err := saver.LatestScan(ctx)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		previous = nil
+		bundle.Diff = history.Compare(nil, current)
+	case err != nil:
+		bundle.Warnings = append(bundle.Warnings,
+			"no se pudo leer el escaneo anterior: "+err.Error())
+	default:
+		bundle.Diff = history.Compare(previous, current)
+	}
+
+	if _, err := saver.SaveScan(ctx, *current); err != nil {
 		return fmt.Errorf("inventory: guardar escaneo: %w", err)
 	}
 	return nil
 }
 
-func storeFindings(findings []exposure.Finding) []store.Finding {
+func buildScan(ctx context.Context, bundle *Bundle) (*store.Scan, error) {
+	payload, err := json.Marshal(bundle.Inventory)
+	if err != nil {
+		return nil, fmt.Errorf("inventory: serializar inventario: %w", err)
+	}
+	findings, err := scanFindings(ctx, bundle)
+	if err != nil {
+		return nil, err
+	}
+	return &store.Scan{
+		ScannedAt: time.Now().UTC(),
+		Inventory: payload,
+		Findings:  findings,
+		Sources:   append([]store.Source{}, bundle.Sources...),
+	}, nil
+}
+
+func scanFindings(ctx context.Context, bundle *Bundle) ([]store.Finding, error) {
+	findings := exposureStoreFindings(bundle.Findings)
+	cves, err := cveStoreFindings(ctx, bundle)
+	if err != nil {
+		return nil, err
+	}
+	return append(findings, cves...), nil
+}
+
+func exposureStoreFindings(findings []exposure.Finding) []store.Finding {
 	out := make([]store.Finding, 0, len(findings))
 	for _, finding := range findings {
+		kind := finding.Kind
+		if kind == "" {
+			kind = store.FindingExposure
+		}
 		out = append(out, store.Finding{
 			Key:      finding.ID,
-			Kind:     finding.Kind,
+			Kind:     kind,
 			Severity: finding.Severity,
 			Service:  finding.Service,
 			Evidence: finding.Evidence,
 		})
 	}
 	return out
+}
+
+// cveStoreFindings guarda solo los CVEs que afectan, para que el diff no
+// confunda una CVE revisada con un hallazgo.
+func cveStoreFindings(ctx context.Context, bundle *Bundle) ([]store.Finding, error) {
+	if bundle.Catalog == nil {
+		return nil, nil
+	}
+	products := catalogProductKeys(bundle.Inventory)
+	if len(products) == 0 {
+		return nil, nil
+	}
+	cves, err := bundle.Catalog.ByProducts(ctx, products)
+	if err != nil {
+		return nil, fmt.Errorf("inventory: leer CVEs para el historial: %w", err)
+	}
+
+	out := make([]store.Finding, 0, len(cves))
+	for _, cve := range cves {
+		if cve.CVEID == "" || cve.Product == "" || !strings.EqualFold(cve.Status, "afecta") {
+			continue
+		}
+		out = append(out, store.Finding{
+			Key:       cveFindingKey(cve),
+			Kind:      store.FindingCVE,
+			Severity:  cve.Severity,
+			Exploited: cve.KEV,
+			Service:   cve.Product,
+			Evidence:  cveEvidence(cve),
+		})
+	}
+	return out, nil
+}
+
+func cveFindingKey(cve catalog.CVE) string {
+	return "cve:" + cve.CVEID + ":" + cve.Product
+}
+
+func cveEvidence(cve catalog.CVE) string {
+	if cve.FixedVersion == "" {
+		return cve.CVEID
+	}
+	return cve.CVEID + " · corrige " + cve.FixedVersion
 }
 
 // reviewExposure ejecuta las revisiones del host y degrada sus avisos.

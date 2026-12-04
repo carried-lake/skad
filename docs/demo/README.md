@@ -81,6 +81,27 @@ encuentra ninguna fuente de últimos accesos, deja un aviso de **revisión
 incompleta** y no marca usuarios como inactivos. Esto es habitual al correr sin
 root o en un host sin `lastlog`/`lastlog2`.
 
+## Historial y diff
+
+Cada corrida guarda un escaneo nuevo con fecha, inventario, hallazgos y fuentes.
+`inventory --json` compara el escaneo actual con el anterior y expone el
+resultado en `changes`:
+
+```bash
+go run ./cmd/tui inventory --fixtures --json | jq '.changes'
+```
+
+- `new`: hallazgo que aparece en el escaneo actual.
+- `resolved`: hallazgo que estaba en el anterior y ya no está.
+- `changed`: mismo hallazgo con otra severidad, prioridad o marca de
+  explotación (por ejemplo, una CVE que entra al KEV).
+- El primer escaneo devuelve `has_previous: false` y el mensaje "sin escaneo
+  anterior"; no marca todo como nuevo.
+
+Solo se guardan en el historial como hallazgos los CVEs con estado `afecta`;
+las CVEs revisadas del catálogo no generan ruido en el diff. La vista de
+novedades dentro de la TUI llega con C6.
+
 ## Guion y grabación
 
 - [`GUION.md`](GUION.md) — guion de 90 s con tiempos, teclas y contingencias.

@@ -544,9 +544,9 @@ panel.
 ## Next Steps
 
 P0 a P2 están cerrados (correctitud, base operativa y enriquecimiento de CVEs).
-C0 a C4 también están cerrados. El orden vigente es el del `ROADMAP.md`:
+C0 a C5 también están cerrados. El orden vigente es el del `ROADMAP.md`:
 
-1. C5 y C6: historial/diff y TUI priorizada. **Cierran la primera demo usable.**
+1. C6: TUI priorizada. **Cierra la primera demo usable.**
 2. C7: noticias por CVE con contexto de país.
 3. F2: watchlist alimentada por el escaneo.
 4. F3: panel server-rendered. Luego F4 (auth) y F5 (alertas).

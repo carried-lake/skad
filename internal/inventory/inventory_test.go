@@ -15,6 +15,7 @@ import (
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
 	"github.com/fabian/api-noticias-y-cves/internal/enrich"
 	"github.com/fabian/api-noticias-y-cves/internal/exposure"
+	"github.com/fabian/api-noticias-y-cves/internal/history"
 	"github.com/fabian/api-noticias-y-cves/internal/store"
 )
 
@@ -231,8 +232,17 @@ type recordingSaver struct {
 }
 
 func (r *recordingSaver) SaveScan(_ context.Context, scan store.Scan) (int64, error) {
+	scan.ID = int64(len(r.scans) + 1)
 	r.scans = append(r.scans, scan)
-	return int64(len(r.scans)), nil
+	return scan.ID, nil
+}
+
+func (r *recordingSaver) LatestScan(context.Context) (*store.Scan, error) {
+	if len(r.scans) == 0 {
+		return nil, store.ErrNotFound
+	}
+	latest := r.scans[len(r.scans)-1]
+	return &latest, nil
 }
 
 type failingSaver struct {
@@ -241,6 +251,10 @@ type failingSaver struct {
 
 func (f failingSaver) SaveScan(context.Context, store.Scan) (int64, error) {
 	return 0, f.err
+}
+
+func (f failingSaver) LatestScan(context.Context) (*store.Scan, error) {
+	return nil, store.ErrNotFound
 }
 
 func TestLoadGuardaElEscaneo(t *testing.T) {
@@ -279,9 +293,21 @@ func TestLoadGuardaElEscaneo(t *testing.T) {
 	if _, ok := inventory["services"]; !ok {
 		t.Fatalf("inventario guardado sin services: %s", scan.Inventory)
 	}
+	if bundle.Diff == nil || bundle.Diff.HasPrevious || bundle.Diff.Message != "sin escaneo anterior" {
+		t.Fatalf("diff del primer escaneo = %+v", bundle.Diff)
+	}
 	if len(bundle.Warnings) != 0 {
 		t.Fatalf("warnings inesperados: %v", bundle.Warnings)
 	}
+}
+
+func hasFindingKind(findings []store.Finding, kind string) bool {
+	for _, finding := range findings {
+		if finding.Kind == kind {
+			return true
+		}
+	}
+	return false
 }
 
 func TestLoadConSaverRotoAgregaWarning(t *testing.T) {
@@ -317,6 +343,82 @@ func TestLoadConSaverRotoAgregaWarning(t *testing.T) {
 	if bundle.Inventory == nil {
 		t.Fatal("el inventario debe seguir disponible")
 	}
+}
+
+const catalogPrimerEscaneo = `{
+  "snapshot": "2026-12-03",
+  "products": [{"name": "apache2", "source": "apache2", "installed_version": "2.4.66-1", "reviewed": 1, "affecting": 1}],
+  "cves": [
+    {"cve_id": "CVE-2026-0002", "product": "apache2", "severity": "ALTA", "summary": "uno", "fixed_version": "2.4.67-1", "status": "afecta", "source": "apache2"}
+  ]
+}`
+
+const catalogSegundoEscaneo = `{
+  "snapshot": "2026-12-04",
+  "products": [{"name": "apache2", "source": "apache2", "installed_version": "2.4.66-1", "reviewed": 1, "affecting": 1}],
+  "cves": [
+    {"cve_id": "CVE-2026-0003", "product": "apache2", "severity": "CRÍTICA", "summary": "dos", "fixed_version": "2.4.68-1", "status": "afecta", "source": "apache2"}
+  ]
+}`
+
+func TestLoadDiffEntreEscaneos(t *testing.T) {
+	runner := &fakeRunner{outputs: map[string][]byte{
+		"systemctl list-units": []byte(`[{"unit":"apache2.service","description":"Apache"}]`),
+		"systemctl show": []byte(`Id=apache2.service
+ExecStart={ path=/usr/sbin/apache2 ; argv[]=/usr/sbin/apache2 -k start ; }
+
+`),
+		"dpkg-query -W": []byte("apache2\tapache2\t2.4.66-1\n"),
+		"dpkg-query -S": []byte("apache2: /usr/sbin/apache2\n"),
+		"ss -ltnH":      []byte("LISTEN 0 511 0.0.0.0:80 0.0.0.0:*\n"),
+		"podman ps":     []byte(`[]`),
+	}}
+	mappingPath := writeFile(t, "mapping.json", testMapping)
+	saver := &recordingSaver{}
+
+	load := func(catalog string) *Bundle {
+		t.Helper()
+		bundle, err := Load(context.Background(), Options{
+			MappingPath: mappingPath,
+			CatalogPath: writeFile(t, "catalog.json", catalog),
+			Fixtures:    true,
+			Runner:      runner,
+			Saver:       saver,
+		})
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		return bundle
+	}
+
+	first := load(catalogPrimerEscaneo)
+	defer first.Close()
+	if first.Diff == nil || first.Diff.HasPrevious || first.Diff.Message != "sin escaneo anterior" {
+		t.Fatalf("diff del primer escaneo = %+v", first.Diff)
+	}
+
+	second := load(catalogSegundoEscaneo)
+	defer second.Close()
+	if second.Diff == nil || !second.Diff.HasPrevious || second.Diff.PreviousScanID == 0 {
+		t.Fatalf("diff del segundo escaneo = %+v", second.Diff)
+	}
+	if got, want := changeKeys(second.Diff.New), "cve:CVE-2026-0003:apache2"; got != want {
+		t.Fatalf("nuevos = %q, quiero %q", got, want)
+	}
+	if got, want := changeKeys(second.Diff.Resolved), "cve:CVE-2026-0002:apache2"; got != want {
+		t.Fatalf("resueltos = %q, quiero %q", got, want)
+	}
+	if len(second.Diff.Changed) != 0 {
+		t.Fatalf("cambiados = %+v", second.Diff.Changed)
+	}
+}
+
+func changeKeys(changes []history.Change) string {
+	keys := make([]string, 0, len(changes))
+	for _, change := range changes {
+		keys = append(keys, change.Key)
+	}
+	return strings.Join(keys, ",")
 }
 
 func detectionRunner(t *testing.T, trivy []byte) *fakeRunner {
@@ -591,6 +693,34 @@ func TestOutputSinHallazgosEsListaVacia(t *testing.T) {
 	}
 }
 
+func TestOutputIncluyeDiffDelHistorial(t *testing.T) {
+	bundle := &Bundle{
+		Inventory: &discovery.Inventory{Services: []discovery.Service{}},
+		Diff: &history.Diff{
+			Message:  "sin escaneo anterior",
+			New:      []history.Change{},
+			Resolved: []history.Change{},
+			Changed:  []history.Change{},
+		},
+	}
+
+	raw, err := json.Marshal(bundle.Output())
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	changes, ok := top["changes"]
+	if !ok {
+		t.Fatalf("falta changes: %s", raw)
+	}
+	if !strings.Contains(string(changes), "sin escaneo anterior") {
+		t.Fatalf("changes = %s", changes)
+	}
+}
+
 func TestLoadEjecutaRevisionesDeExposicion(t *testing.T) {
 	root := t.TempDir()
 	home := filepath.Join(root, "bob")
@@ -643,7 +773,10 @@ ExecStart={ path=/usr/sbin/apache2 ; argv[]=/usr/sbin/apache2 -k start ; }
 	if len(bundle.Warnings) != 0 {
 		t.Fatalf("warnings = %v", bundle.Warnings)
 	}
-	if len(saver.scans) != 1 || len(saver.scans[0].Findings) != 3 {
+	if len(saver.scans) != 1 || len(saver.scans[0].Findings) != 4 {
 		t.Fatalf("hallazgos guardados = %+v", saver.scans)
+	}
+	if !hasFindingKind(saver.scans[0].Findings, store.FindingCVE) {
+		t.Fatalf("falta el CVE afectado en el historial: %+v", saver.scans[0].Findings)
 	}
 }

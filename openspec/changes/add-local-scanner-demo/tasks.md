@@ -133,8 +133,25 @@ o test). Tests primero donde se indique.
 
 ## 6. Historial y diff (C5)
 
-- [ ] 6.1 Guardar cada escaneo en SQLite; escribir primero los tests de diff
+- [x] 6.1 Guardar cada escaneo en SQLite; escribir primero los tests de diff
   (nuevo, resuelto, cambiado, primer escaneo) e implementarlo.
+  Evidencia 2026-12-04: `internal/history` compara por clave y expone `new`,
+  `resolved` y `changed`; un hallazgo cambia por severidad, prioridad o
+  explotación, y el primer escaneo devuelve `has_previous:false` con "sin
+  escaneo anterior" sin marcar nada como nuevo. `inventory.Load` lee el
+  `LatestScan` antes de guardar, añade el diff a `inventory --json` como
+  `changes` y guarda como hallazgos los CVEs con estado `afecta` además de las
+  revisiones de exposición. Tests: `go test ./internal/history` verde con 7
+  casos (primer escaneo, nuevo/resuelto, CVE que entra al KEV,
+  severidad/prioridad, mayúsculas/espacios, resuelto y orden) y
+  `TestLoadDiffEntreEscaneos`, `TestOutputIncluyeDiffDelHistorial` y
+  `TestLoadGuardaElEscaneo` en `go test ./internal/inventory`. Prueba real con
+  `inventory --fixtures --db /tmp/opencode/c5-scans.db`: la primera corrida
+  devolvió `has_previous:false` y "sin escaneo anterior"; la segunda
+  `previous_scan_id:1` y listas vacías, con `sqlite3` mostrando 2 escaneos y 36
+  hallazgos. Con dos catálogos de fixture (CVE-2026-0001 → CVE-2026-0002) el
+  segundo diff listó uno nuevo y uno resuelto. `go test ./... -race -count=1`,
+  `go vet ./...`, `go build ./cmd/...` y `gofmt` limpios.
 
 ## 7. TUI priorizada (C6)
 
