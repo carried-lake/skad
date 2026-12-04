@@ -18,3 +18,8 @@ DESIGN.md.review.*/
 
 # Logs de runtime
 /logs
+
+# Historial local del escáner (SQLite)
+*.db
+*.db-wal
+*.db-shm

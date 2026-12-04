@@ -17,18 +17,19 @@ import (
 )
 
 // demoOptions comparte los flags de inventario y TUI.
-func demoOptions(fs *flag.FlagSet) (*bool, *string, *string) {
+func demoOptions(fs *flag.FlagSet) (*bool, *string, *string, *string) {
 	fixtures := fs.Bool("fixtures", false, "usar el catálogo JSON de demo/catalog.json")
 	mappingPath := fs.String("mapping", inventory.DefaultMappingPath, "ruta del mapping curado")
 	catalogPath := fs.String("catalog", inventory.DefaultCatalogPath, "ruta del catálogo JSON")
-	return fixtures, mappingPath, catalogPath
+	dbPath := fs.String("db", "", "archivo SQLite para el historial (por defecto en el directorio de datos)")
+	return fixtures, mappingPath, catalogPath, dbPath
 }
 
 func runInventory(args []string) int {
 	fs := flag.NewFlagSet("inventory", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	jsonOut := fs.Bool("json", false, "emitir el inventario como JSON")
-	fixtures, mappingPath, catalogPath := demoOptions(fs)
+	fixtures, mappingPath, catalogPath, dbPath := demoOptions(fs)
 
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -37,10 +38,18 @@ func runInventory(args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	local, err := openStore(*dbPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+	defer local.Close()
+
 	bundle, err := inventory.Load(ctx, inventory.Options{
 		MappingPath: *mappingPath,
 		CatalogPath: *catalogPath,
 		Fixtures:    *fixtures,
+		Saver:       local,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)

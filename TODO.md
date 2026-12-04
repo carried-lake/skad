@@ -498,7 +498,7 @@ marca hecho sin evidencia.
   `inventory --fixtures --json` sigue idéntico al baseline. CI agrega el check
   de `pgx` para `cmd/tui`.
 
-### [ ] C0.2 Interfaz `store.Store` con SQLite
+### [x] C0.2 Interfaz `store.Store` con SQLite
 
 - **Archivos:** `internal/store/store.go` (interfaz), `internal/store/sqlite/`
   y `internal/store/postgres/` (envuelve el acceso actual).
@@ -506,6 +506,29 @@ marca hecho sin evidencia.
   de SQLite sin CGO, para que `cmd/tui` siga siendo un binario estático.
 - **Aceptación:** tests del store SQLite contra un archivo temporal; `cmd/tui`
   arranca sin `DATABASE_URL` y sin Postgres instalado.
+- **Hecho 2026-12-04:** `internal/store` define `Store` con `SaveScan`,
+  `LatestScan`, `Scan`, `SaveCache` y `Cache`, y los tipos `Scan`, `Finding`,
+  `Source` y `Cache`; `internal/store/sqlite` implementa el contrato con
+  `modernc.org/sqlite` (sin CGO), transacción por escaneo, `ON DELETE CASCADE`,
+  WAL y `busy_timeout`. `inventory.Load` guarda el escaneo al terminar si recibe
+  un `Saver` y degrada a warning si el historial falla. `cmd/tui` abre el
+  archivo con `--db` (default `~/.local/share/api-noticias-y-cves/scans.db` o
+  `$XDG_DATA_HOME/...`) y lo usa en `inventory` y en la TUI. Evidencia:
+  `go test ./internal/store/... -v` con 9 tests verdes (persistencia tras
+  reabrir, rollback con hallazgos duplicados, caché upsert, ruta por defecto) y
+  `go test ./internal/inventory` con `TestLoadGuardaElEscaneo` y
+  `TestLoadConSaverRotoAgregaWarning` verdes (antes del código,
+  `go test ./internal/store/...` fallaba con "no required module provides
+  package ...internal/store"). Prueba real:
+  `env -u DATABASE_URL go run ./cmd/tui inventory --fixtures --db
+  /tmp/opencode/tui-scans.db --json` salió 0 y `sqlite3` mostró
+  `scans=1`, inventario de 2.086 bytes y `journal_mode=wal`;
+  `CGO_ENABLED=0 go build -o /tmp/opencode/tui-static ./cmd/tui` pasó y
+  `go list -deps ./cmd/tui | grep -c 'jackc/pgx'` = 0. `go test ./... -race
+  -count=1`, `go vet ./...` y `gofmt -l cmd internal` limpios. El CI agrega el
+  build estático con `CGO_ENABLED=0`. La implementación Postgres del mismo
+  contrato queda para cuando `cmd/server` persista escaneos (F2/F3): hoy no
+  tiene consumidor y C0.2 solo exige el archivo local de la TUI.
 
 ### [ ] C1 Ámbito de escucha en `discovery/ports.go`
 

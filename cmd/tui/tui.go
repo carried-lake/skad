@@ -19,7 +19,7 @@ import (
 func runTUI(args []string) int {
 	fs := flag.NewFlagSet("tui", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	fixtures, mappingPath, catalogPath := demoOptions(fs)
+	fixtures, mappingPath, catalogPath, dbPath := demoOptions(fs)
 	noColor := fs.Bool("no-color", false, "desactivar colores (también NO_COLOR=1)")
 
 	if err := fs.Parse(args); err != nil {
@@ -42,12 +42,20 @@ func runTUI(args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	local, err := openStore(*dbPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+	defer local.Close()
+
 	hostname, _ := os.Hostname()
 	model := tui.NewModel(ctx, tui.Options{
 		Inventory: inventory.Options{
 			MappingPath: *mappingPath,
 			CatalogPath: *catalogPath,
 			Fixtures:    *fixtures,
+			Saver:       local,
 		},
 		Hostname: hostname,
 		NoColor:  *noColor,

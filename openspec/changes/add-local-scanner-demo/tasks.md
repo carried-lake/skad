@@ -20,8 +20,20 @@ o test). Tests primero donde se indique.
   `go list -deps ./cmd/tui | grep pgx` sin salida (antes 11 líneas),
   `go list -deps ./cmd/server | grep -c pgx` = 11; `TestLoadSinCatalogoDegradaSinError`
   reemplaza el test de base caída y `go test ./... -race -count=1` queda verde.
-- [ ] 1.3 Escribir primero los tests de `store.Store` sobre SQLite (archivo
+- [x] 1.3 Escribir primero los tests de `store.Store` sobre SQLite (archivo
   temporal) e implementar `internal/store/sqlite` con un driver sin CGO.
+  Evidencia 2026-12-04: `internal/store` define el contrato y
+  `internal/store/sqlite` lo implementa con `modernc.org/sqlite`; el escaneo
+  guarda inventario, hallazgos y fuentes en una transacción, y la caché de
+  fuentes se lee y reemplaza. Antes del código `go test ./internal/store/...`
+  fallaba por el paquete inexistente; después pasa con 9 tests
+  (`TestSaveScanYLatestScan`, persistencia tras reabrir, rollback, caché,
+  ruta por defecto). `cmd/tui` guarda en `--db`
+  (`~/.local/share/api-noticias-y-cves/scans.db` por defecto), arranca sin
+  `DATABASE_URL` y `CGO_ENABLED=0 go build ./cmd/tui` pasa; `go list -deps
+  ./cmd/tui | grep pgx` sigue vacío. `go test ./... -race`, `go vet ./...` y
+  `gofmt` limpios. La implementación Postgres del contrato queda para F2/F3,
+  cuando `cmd/server` persista escaneos.
 
 ## 2. Ámbito de escucha (C1)
 

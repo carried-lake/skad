@@ -56,6 +56,9 @@ estudiar tres proyectos de referencia:
   systemd, dpkg, podman y `ss`, cruzados contra un catálogo offline del Debian
   Security Tracker (snapshot 2026-12-03, 12 productos curados en
   `demo/mapping.json`).
+- Historial local en SQLite (`internal/store`): `cmd/tui` guarda cada escaneo
+  con `--db`, sin CGO y sin Postgres; la caché de fuentes y el diff llegan en
+  C3/C5.
 - Sin panel ni watchlist.
 - Límites del inventario que motivan el Track C: `discovery/ports.go` guarda
   solo el puerto (no sabe si escucha en loopback o en todas las interfaces); el

@@ -156,6 +156,9 @@ go run ./cmd/tui inventory --fixtures
 go run ./cmd/tui --fixtures
 go run ./cmd/tui help
 
+# Historial local del escáner en un archivo explícito (opcional)
+go run ./cmd/tui inventory --fixtures --db /tmp/scan.db
+
 # Enriquecer CVEs viejas (requiere DATABASE_URL y usa NVD_API_KEY si existe)
 go run ./cmd/server backfill-cves --limit 100
 ```
@@ -420,6 +423,8 @@ internal/models/        modelos JSON/DB
 internal/supabase/      pool de pgx
 internal/log/           slog JSON con rotación diaria
 internal/inventory/     orquestación del inventario local (demo)
+internal/store/         contrato de persistencia (escaneos y cachés)
+internal/store/sqlite/  implementación SQLite sin CGO del historial local
 internal/discovery/     descubrimiento de servicios (demo)
 internal/catalog/       catálogo de CVEs (demo)
 internal/tui/           interfaz de terminal (demo)
@@ -439,6 +444,12 @@ go run ./cmd/tui inventory --fixtures
 La demo descubre servicios `systemd` y contenedores, los cruza contra
 `demo/catalog.json` y muestra cuántas CVEs revisadas los afectan. Detalle, teclas
 y guion en [`docs/demo/README.md`](docs/demo/README.md).
+
+Cada corrida de `inventory` o de la TUI guarda el escaneo en SQLite
+(`~/.local/share/api-noticias-y-cves/scans.db`, o `$XDG_DATA_HOME/...` si está
+definido). El flag `--db` cambia el archivo. El binario usa un driver SQLite sin
+CGO y no necesita Postgres; si el historial no se puede escribir, la demo sigue
+funcionando y muestra un aviso.
 
 ## Límites conocidos
 

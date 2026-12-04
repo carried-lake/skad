@@ -3,11 +3,14 @@ package inventory
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
+	"github.com/fabian/api-noticias-y-cves/internal/store"
 )
 
 type fakeRunner struct {
@@ -201,5 +204,98 @@ func TestLoadSinCatalogoDegradaSinError(t *testing.T) {
 	}
 	if len(bundle.Warnings) == 0 {
 		t.Fatal("esperaba un warning por el catálogo faltante")
+	}
+}
+
+type recordingSaver struct {
+	scans []store.Scan
+}
+
+func (r *recordingSaver) SaveScan(_ context.Context, scan store.Scan) (int64, error) {
+	r.scans = append(r.scans, scan)
+	return int64(len(r.scans)), nil
+}
+
+type failingSaver struct {
+	err error
+}
+
+func (f failingSaver) SaveScan(context.Context, store.Scan) (int64, error) {
+	return 0, f.err
+}
+
+func TestLoadGuardaElEscaneo(t *testing.T) {
+	runner := &fakeRunner{outputs: map[string][]byte{
+		"systemctl list-units": []byte(`[]`),
+		"systemctl show":       []byte(""),
+		"dpkg-query -W":        []byte(""),
+		"ss -ltnH":             []byte(""),
+		"podman ps":            []byte(`[]`),
+	}}
+	saver := &recordingSaver{}
+
+	bundle, err := Load(context.Background(), Options{
+		MappingPath: writeFile(t, "mapping.json", testMapping),
+		CatalogPath: writeFile(t, "catalog.json", testCatalog),
+		Fixtures:    true,
+		Runner:      runner,
+		Saver:       saver,
+	})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	defer bundle.Close()
+
+	if len(saver.scans) != 1 {
+		t.Fatalf("escaneos guardados = %d, quiero 1", len(saver.scans))
+	}
+	scan := saver.scans[0]
+	if scan.ScannedAt.IsZero() {
+		t.Fatal("el escaneo no llevó fecha")
+	}
+	var inventory map[string]json.RawMessage
+	if err := json.Unmarshal(scan.Inventory, &inventory); err != nil {
+		t.Fatalf("inventario guardado: %v", err)
+	}
+	if _, ok := inventory["services"]; !ok {
+		t.Fatalf("inventario guardado sin services: %s", scan.Inventory)
+	}
+	if len(bundle.Warnings) != 0 {
+		t.Fatalf("warnings inesperados: %v", bundle.Warnings)
+	}
+}
+
+func TestLoadConSaverRotoAgregaWarning(t *testing.T) {
+	runner := &fakeRunner{outputs: map[string][]byte{
+		"systemctl list-units": []byte(`[]`),
+		"systemctl show":       []byte(""),
+		"dpkg-query -W":        []byte(""),
+		"ss -ltnH":             []byte(""),
+		"podman ps":            []byte(`[]`),
+	}}
+
+	bundle, err := Load(context.Background(), Options{
+		MappingPath: writeFile(t, "mapping.json", testMapping),
+		CatalogPath: writeFile(t, "catalog.json", testCatalog),
+		Fixtures:    true,
+		Runner:      runner,
+		Saver:       failingSaver{err: errors.New("disco lleno")},
+	})
+	if err != nil {
+		t.Fatalf("Load no debe fallar por el historial: %v", err)
+	}
+	defer bundle.Close()
+
+	found := false
+	for _, warning := range bundle.Warnings {
+		if strings.Contains(warning, "no se pudo guardar el escaneo") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("falta el warning del historial: %v", bundle.Warnings)
+	}
+	if bundle.Inventory == nil {
+		t.Fatal("el inventario debe seguir disponible")
 	}
 }

@@ -4,10 +4,13 @@ package inventory
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/fabian/api-noticias-y-cves/internal/catalog"
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
+	"github.com/fabian/api-noticias-y-cves/internal/store"
 )
 
 // Rutas por defecto de los artefactos de la demo.
@@ -30,6 +33,13 @@ type Options struct {
 	Fixtures bool
 	// Runner permite inyectar un descubrimiento falso en los tests.
 	Runner discovery.Runner
+	// Saver persiste el escaneo al terminar; nil desactiva el historial.
+	Saver Saver
+}
+
+// Saver es la parte de store.Store que usa el orquestador.
+type Saver interface {
+	SaveScan(ctx context.Context, scan store.Scan) (int64, error)
 }
 
 // Bundle es el resultado de Load: inventario + catálogo listo para consultar.
@@ -79,7 +89,26 @@ func Load(ctx context.Context, opts Options) (*Bundle, error) {
 	if err := bundle.loadCatalog(ctx, opts); err != nil {
 		return nil, err
 	}
+	if opts.Saver != nil {
+		if err := saveScan(ctx, opts.Saver, bundle); err != nil {
+			bundle.Warnings = append(bundle.Warnings, "no se pudo guardar el escaneo: "+err.Error())
+		}
+	}
 	return bundle, nil
+}
+
+func saveScan(ctx context.Context, saver Saver, bundle *Bundle) error {
+	payload, err := json.Marshal(bundle.Inventory)
+	if err != nil {
+		return fmt.Errorf("inventory: serializar inventario: %w", err)
+	}
+	if _, err := saver.SaveScan(ctx, store.Scan{
+		ScannedAt: time.Now().UTC(),
+		Inventory: payload,
+	}); err != nil {
+		return fmt.Errorf("inventory: guardar escaneo: %w", err)
+	}
+	return nil
 }
 
 func (b *Bundle) loadCatalog(ctx context.Context, opts Options) error {

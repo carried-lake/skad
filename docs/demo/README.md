@@ -23,8 +23,9 @@ go run ./cmd/tui inventory --fixtures --json
 ```
 
 `tui` e `inventory` usan `demo/catalog.json`; `--fixtures` lo fuerza. La base
-Postgres queda para `cmd/server` y el almacenamiento local de la TUI llega en
-C0.2.
+Postgres queda para `cmd/server`. Cada corrida guarda el escaneo en SQLite
+(`~/.local/share/api-noticias-y-cves/scans.db`, o `$XDG_DATA_HOME/...`): no hace
+falta Postgres y el binario usa un driver sin CGO.
 
 ## Guion y grabación
 
@@ -40,6 +41,7 @@ C0.2.
 | `--no-color` | Fuerza el perfil ASCII: elimina color, conserva texto y negritas. |
 | `--mapping` | Ruta alternativa para `demo/mapping.json`. |
 | `--catalog` | Ruta alternativa para `demo/catalog.json`. |
+| `--db` | Archivo SQLite del historial; vacío usa el directorio de datos del usuario. |
 
 `NO_COLOR=1` también desactiva los colores, de acuerdo con la convención de
 [no-color.org](https://no-color.org/).

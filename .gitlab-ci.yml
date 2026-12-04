@@ -34,6 +34,7 @@ checks:
         exit 1
       fi
     - go build ./cmd/tui ./cmd/server
+    - CGO_ENABLED=0 go build -o /tmp/tui-static ./cmd/tui
     - |
       if go list -deps ./cmd/tui | grep -q 'jackc/pgx'; then
         echo "cmd/tui no debe depender de pgx:"
