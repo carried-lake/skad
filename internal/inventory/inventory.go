@@ -11,6 +11,7 @@ import (
 	"github.com/fabian/api-noticias-y-cves/internal/catalog"
 	"github.com/fabian/api-noticias-y-cves/internal/detect"
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
+	"github.com/fabian/api-noticias-y-cves/internal/enrich"
 	"github.com/fabian/api-noticias-y-cves/internal/store"
 )
 
@@ -39,6 +40,8 @@ type Options struct {
 	Scanner *detect.Scanner
 	// Saver persiste el escaneo al terminar; nil desactiva el historial.
 	Saver Saver
+	// Enricher agrega KEV y EPSS; nil desactiva el enriquecimiento.
+	Enricher *enrich.Enricher
 }
 
 // Saver es la parte de store.Store que usa el orquestador.
@@ -52,6 +55,7 @@ type Bundle struct {
 	Catalog   catalog.Store
 	Snapshot  string
 	Source    string
+	Sources   []store.Source
 	Warnings  []string
 }
 
@@ -101,6 +105,8 @@ func Load(ctx context.Context, opts Options) (*Bundle, error) {
 			return nil, err
 		}
 	}
+
+	bundle.enrich(ctx, opts.Enricher)
 
 	if opts.Saver != nil {
 		if err := saveScan(ctx, opts.Saver, bundle); err != nil {
@@ -255,4 +261,51 @@ func (b *Bundle) use(store catalog.Store, counts map[string]catalog.Count, sourc
 	b.Catalog = store
 	b.Snapshot = b.Inventory.Snapshot
 	b.Source = source
+}
+
+// enrich aplica KEV y EPSS al catálogo; un fallo se degrada a warning.
+func (b *Bundle) enrich(ctx context.Context, enricher *enrich.Enricher) {
+	if enricher == nil || b.Catalog == nil {
+		return
+	}
+	products := catalogProductKeys(b.Inventory)
+	if len(products) == 0 {
+		return
+	}
+
+	cves, err := b.Catalog.ByProducts(ctx, products)
+	if err != nil {
+		b.Warnings = append(b.Warnings, "no se pudo leer el catálogo para enriquecer: "+err.Error())
+		return
+	}
+	ids := make([]string, 0, len(cves))
+	for _, cve := range cves {
+		ids = append(ids, cve.CVEID)
+	}
+
+	result, err := enricher.Load(ctx, ids)
+	if err != nil {
+		b.Warnings = append(b.Warnings, "enriquecimiento KEV/EPSS: "+err.Error())
+	}
+	if result != nil {
+		b.Catalog = enrich.Wrap(b.Catalog, result.Marks)
+		b.Sources = append([]store.Source{}, result.Sources...)
+		b.Warnings = append(b.Warnings, result.Warnings...)
+	}
+}
+
+func catalogProductKeys(inv *discovery.Inventory) []string {
+	if inv == nil {
+		return nil
+	}
+	seen := make(map[string]bool)
+	products := make([]string, 0)
+	for _, service := range inv.All {
+		if !service.Catalog || service.Product == "" || seen[service.Product] {
+			continue
+		}
+		seen[service.Product] = true
+		products = append(products, service.Product)
+	}
+	return products
 }

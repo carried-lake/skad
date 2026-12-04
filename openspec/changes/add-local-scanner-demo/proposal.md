@@ -1,7 +1,8 @@
 # Proposal
 
-> Estado 2026-12-04: C0 (estructura + SQLite), C1 (ámbito de escucha) y C2
-> (detección con Trivy) están implementados. C3 a C6 siguen pendientes.
+> Estado 2026-12-04: C0 (estructura + SQLite), C1 (ámbito de escucha), C2
+> (detección con Trivy) y C3 (KEV/EPSS) están implementados. C4 a C6 siguen
+> pendientes.
 
 ## Why
 

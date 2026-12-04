@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
 	"github.com/fabian/api-noticias-y-cves/internal/inventory"
+	"github.com/fabian/api-noticias-y-cves/internal/store"
 )
 
 func renderASCII(value string) string {
@@ -181,6 +183,58 @@ func TestHeaderReflejaTotales(t *testing.T) {
 		if !contains(view, needle) {
 			t.Fatalf("cabecera sin %q:\n%s", needle, view)
 		}
+	}
+}
+
+func TestCabeceraYDetalleMuestranFechasDeFuentes(t *testing.T) {
+	model := testModel()
+	model.sources = []store.Source{
+		{Name: "kev", UpdatedAt: time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)},
+		{Name: "epss", UpdatedAt: time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)},
+	}
+	view := renderASCII(model.render())
+	for _, needle := range []string{"KEV 2026-12-03", "EPSS 2026-12-04", "Fuentes: KEV 2026-12-03 · EPSS 2026-12-04"} {
+		if !contains(view, needle) {
+			t.Fatalf("faltan las fechas de fuentes %q:\n%s", needle, view)
+		}
+	}
+}
+
+func TestFilaYPopupMarcanKEVYEPSS(t *testing.T) {
+	model := testModel()
+	epss := 0.99957
+	percentile := 0.99974
+	model.cves[0].KEV = true
+	model.cves[0].KEVDateAdded = "2025-05-01"
+	model.cves[0].EPSS = &epss
+	model.cves[0].EPSSPercentile = &percentile
+	model.sources = []store.Source{
+		{Name: "kev", UpdatedAt: time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)},
+		{Name: "epss", UpdatedAt: time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)},
+	}
+
+	view := renderASCII(model.render())
+	if !contains(view, "KEV 2.4.67-1") {
+		t.Fatalf("la fila no marca KEV:\n%s", view)
+	}
+
+	cve := model.cves[0]
+	model.popup = &cve
+	view = renderASCII(model.render())
+	for _, needle := range []string{"KEV: sí · alta 2025-05-01", "EPSS: 0.99957", "percentil 0.99974"} {
+		if !contains(view, needle) {
+			t.Fatalf("popup sin %q:\n%s", needle, view)
+		}
+	}
+}
+
+func TestPopupSinFuenteNoAfirmaSinExplotacion(t *testing.T) {
+	model := testModel()
+	cve := model.cves[0]
+	model.popup = &cve
+	view := renderASCII(model.render())
+	if contains(view, "KEV: no") || contains(view, "sin explotación") {
+		t.Fatalf("no debe afirmar que no hay explotación sin fuente:\n%s", view)
 	}
 }
 

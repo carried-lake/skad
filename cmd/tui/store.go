@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 
+	"github.com/fabian/api-noticias-y-cves/internal/enrich"
 	"github.com/fabian/api-noticias-y-cves/internal/store"
 	sqlitestore "github.com/fabian/api-noticias-y-cves/internal/store/sqlite"
 )
@@ -21,4 +22,9 @@ func openStore(path string) (store.Store, error) {
 		return nil, fmt.Errorf("abrir historial local %s: %w", path, err)
 	}
 	return local, nil
+}
+
+// newEnricher usa el historial local como caché diaria de KEV y EPSS.
+func newEnricher(local store.Store, fixtures bool) *enrich.Enricher {
+	return enrich.New(enrich.Options{Cache: local, Fixtures: fixtures})
 }

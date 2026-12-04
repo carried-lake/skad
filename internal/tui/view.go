@@ -11,6 +11,7 @@ import (
 	"github.com/fabian/api-noticias-y-cves/internal/catalog"
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
 	"github.com/fabian/api-noticias-y-cves/internal/inventory"
+	"github.com/fabian/api-noticias-y-cves/internal/store"
 )
 
 // View declara la pantalla completa. Bubble Tea aplica el perfil de color y el
@@ -67,6 +68,9 @@ func (m Model) renderHeader() string {
 
 	counts := fmt.Sprintf("%d/%d relevantes · %d afectan · %d revisadas · snapshot %s (%s)",
 		m.totals.Services, m.totals.All, m.totals.Affecting, m.totals.Reviewed, snapshot, source)
+	if dates := m.sourceDates(); dates != "" {
+		counts += " · " + dates
+	}
 	if m.loading {
 		counts += "  ·  actualizando…"
 	}
@@ -289,6 +293,9 @@ func (m Model) renderDetail(width, height int) string {
 		}
 		lines = append(lines, truncate(styleMuted.Render(fmt.Sprintf("Catálogo: snapshot %s (%s)", snapshot, source)), contentW))
 	}
+	if dates := m.sourceDates(); dates != "" {
+		lines = append(lines, truncate(styleMuted.Render("Fuentes: "+dates), contentW))
+	}
 
 	lines = append(lines, "")
 
@@ -316,10 +323,14 @@ func (m Model) renderCVERow(cve catalog.CVE, selected bool, width int) string {
 	severity := severityLabel(cve.Severity)
 	cveID := truncate(cve.CVEID, 15)
 	fixed := truncate(orDash(cve.FixedVersion), 11)
-	summaryW := max(width-(5+1+15+1+11+1), 4)
+	mark := ""
+	if cve.KEV {
+		mark = "KEV "
+	}
+	summaryW := max(width-(5+1+15+1+len(mark)+11+1), 4)
 	summary := truncate(oneLine(cve.Summary), summaryW)
 
-	line := fmt.Sprintf("%s %s %s %s", padRight(severity, 5), padRight(cveID, 15), padRight(fixed, 11), summary)
+	line := fmt.Sprintf("%s %s %s%s %s", padRight(severity, 5), padRight(cveID, 15), mark, padRight(fixed, 11), summary)
 	line = truncate(line, width)
 
 	if selected {
@@ -509,6 +520,8 @@ func (m Model) renderPopup(cve catalog.CVE) string {
 		m.field("Estado", statusLabel(cve.Status), contentW),
 		m.field("Versión corregida", orDash(cve.FixedVersion), contentW),
 		m.field("Fuente", orDash(cve.Source), contentW),
+		m.field("KEV", m.kevLabel(cve), contentW),
+		m.field("EPSS", m.epssLabel(cve), contentW),
 		"",
 	}
 	lines = append(lines, descriptionLines[scroll:end]...)
@@ -605,6 +618,53 @@ func severityStyle(severity string) lipgloss.Style {
 	default:
 		return styleMuted
 	}
+}
+
+func (m Model) sourceDates() string {
+	parts := make([]string, 0, len(m.sources))
+	for _, source := range m.sources {
+		if source.UpdatedAt.IsZero() {
+			continue
+		}
+		parts = append(parts, strings.ToUpper(source.Name)+" "+source.UpdatedAt.Format("2006-01-02"))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (m Model) hasSource(name string) bool {
+	for _, source := range m.sources {
+		if source.Name == name && !source.UpdatedAt.IsZero() {
+			return true
+		}
+	}
+	return false
+}
+
+func (m Model) kevLabel(cve catalog.CVE) string {
+	if !m.hasSource(store.CacheKEV) {
+		return "sin datos"
+	}
+	if !cve.KEV {
+		return "no"
+	}
+	if cve.KEVDateAdded == "" {
+		return "sí"
+	}
+	return "sí · alta " + cve.KEVDateAdded
+}
+
+func (m Model) epssLabel(cve catalog.CVE) string {
+	if cve.EPSS != nil {
+		label := fmt.Sprintf("%.5f", *cve.EPSS)
+		if cve.EPSSPercentile != nil {
+			label += fmt.Sprintf(" (percentil %.5f)", *cve.EPSSPercentile)
+		}
+		return label
+	}
+	if m.hasSource(store.CacheEPSS) {
+		return "sin score"
+	}
+	return "sin datos"
 }
 
 func shortVersion(version string) string {

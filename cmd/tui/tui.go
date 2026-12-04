@@ -56,6 +56,7 @@ func runTUI(args []string) int {
 			CatalogPath: *catalogPath,
 			Fixtures:    *fixtures,
 			Saver:       local,
+			Enricher:    newEnricher(local, *fixtures),
 		},
 		Hostname: hostname,
 		NoColor:  *noColor,

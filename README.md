@@ -211,6 +211,20 @@ offline generado por `scripts/gen-demo-catalog.sh`. Para no versionar cientos de
 megabytes, el fixture del host se generó sobre un rootfs con los paquetes
 curados del mapping; el escaneo real usa `/` completo.
 
+### KEV y EPSS
+
+Cada CVE del inventario se marca con el catálogo KEV de CISA (y su fecha de
+alta) y con el score EPSS de FIRST. El enriquecimiento vive en
+`internal/enrich` y usa la tabla `source_cache` del SQLite local (`--db`) como
+caché: se actualiza como máximo una vez al día y, sin red, se reutiliza
+mostrando la fecha de la fuente. Si una fuente responde un formato inesperado,
+el error aparece como aviso y no se afirma que la CVE no se explota.
+
+Con `--fixtures` se usan `demo/kev.json` y `demo/epss.csv`, recortes reales del
+catálogo del 2026-12-03 y de los scores del 2026-12-04. La cabecera y el detalle
+de la TUI muestran `KEV` y `EPSS` con su fecha; una CVE marcada lleva `KEV` en
+la lista y el popup muestra la fecha de alta, el score y el percentil.
+
 ### Enriquecimiento de CVEs
 
 Cada lote del sync guarda en `cves` las columnas históricas y las nuevas
@@ -521,8 +535,8 @@ funcionando y muestra un aviso.
 - **Trivy solo cuenta hallazgos.** Con detección, `afectan/revisadas` cuenta las
   vulnerabilidades que Trivy reportó para el producto, no todos los paquetes
   auditados. El host se escanea con `--pkg-types os` (paquetes del sistema); en
-  contenedores se incluyen también paquetes de lenguaje. KEV, EPSS, exposición
-  del host y diff de escaneos llegan en C3 a C6.
+  contenedores se incluyen también paquetes de lenguaje. Las revisiones de
+  exposición del host y el diff de escaneos llegan en C4 a C6.
 - **Sin Dockerfile ni deploy.** El alcance actual es local.
 - **Schedulers con primer tick diferido.** No sincronizan al arrancar; usá el
   endpoint manual si necesitás datos de inmediato.

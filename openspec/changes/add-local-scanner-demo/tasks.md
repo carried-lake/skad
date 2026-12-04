@@ -80,10 +80,29 @@ o test). Tests primero donde se indique.
 
 ## 4. KEV y EPSS (C3)
 
-- [ ] 4.1 Escribir primero los tests con fixtures de KEV y EPSS; implementar
+- [x] 4.1 Escribir primero los tests con fixtures de KEV y EPSS; implementar
   `internal/enrich` con caché diario en SQLite.
-- [ ] 4.2 Sin red, usar el caché y exponer su fecha; un formato inesperado
+  Evidencia 2026-12-04: antes del código `go test ./internal/enrich` fallaba con
+  "no non-test Go files"; después `ParseKEV`, `ParseEPSS` y `Enricher`
+  (`Load`, `ApplyMarks`, `Wrap`) cubren los fixtures reales
+  `demo/kev.json`/`demo/epss.csv`. `TestLoadMarcaKEVYEPSSConFixtures` marca
+  CVE-2024-38475 (KEV 2025-05-01 + EPSS 0.99957) y deja sin KEV a
+  CVE-2021-42013. `TestLoadUsaCacheYNoDescargaDosVecesAlDia`,
+  `TestLoadCacheVencidaSeRefresca` y `TestLoadCacheSQLitePersiste` verifican el
+  refresco diario y la caché `source_cache`; `ParseEPSS` también acepta el CSV
+  comprimido real (1811 entradas KEV y EPSS del 2026-12-04 en una corrida
+  manual).
+- [x] 4.2 Sin red, usar el caché y exponer su fecha; un formato inesperado
   devuelve error, nunca "sin explotación".
+  Evidencia 2026-12-04: `TestLoadSinRedUsaCacheYExponeFecha` devuelve la marca
+  KEV, la fecha 2026-12-03 y un warning de caché; `TestLoadSinCacheSinRedDevuelveError`
+  falla nombrando `kev` y `epss`; `TestLoadFormatoInesperadoDevuelveError` exige
+  "formato inesperado" y conserva solo la fuente que sí se pudo leer.
+  `TestLoadEnriquecimientoRotoAgregaWarning` y
+  `TestLoadEnriquecimientoMarcaCVEs` integran el enriquecimiento en
+  `inventory.Load`; `TestCabeceraYDetalleMuestranFechasDeFuentes`,
+  `TestFilaYPopupMarcanKEVYEPSS` y `TestPopupSinFuenteNoAfirmaSinExplotacion`
+  cubren la TUI (fechas, marca `KEV` y popup con alta/EPSS/percentil).
 
 ## 5. Exposición del host (C4)
 

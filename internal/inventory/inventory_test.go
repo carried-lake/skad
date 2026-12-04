@@ -9,8 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fabian/api-noticias-y-cves/internal/catalog"
 	"github.com/fabian/api-noticias-y-cves/internal/detect"
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
+	"github.com/fabian/api-noticias-y-cves/internal/enrich"
 	"github.com/fabian/api-noticias-y-cves/internal/store"
 )
 
@@ -398,6 +400,108 @@ func TestLoadConDeteccionTrivyMarcaElContenedor(t *testing.T) {
 	}
 	if cves[0].FixedVersion == "" {
 		t.Fatalf("primera CVE sin versión que corrige: %+v", cves[0])
+	}
+}
+
+func TestLoadEnriquecimientoMarcaCVEs(t *testing.T) {
+	runner := &fakeRunner{outputs: map[string][]byte{
+		"systemctl list-units": []byte(`[{"unit":"apache2.service","description":"Apache"}]`),
+		"systemctl show": []byte(`Id=apache2.service
+ExecStart={ path=/usr/sbin/apache2 ; argv[]=/usr/sbin/apache2 -k start ; }
+
+`),
+		"dpkg-query -W": []byte("apache2\tapache2\t2.4.66-1\n"),
+		"dpkg-query -S": []byte("apache2: /usr/sbin/apache2\n"),
+		"ss -ltnH":      []byte("LISTEN 0 511 0.0.0.0:80 0.0.0.0:*\n"),
+		"podman ps":     []byte(`[]`),
+	}}
+
+	catalogPayload := `{
+	  "snapshot": "2026-12-03",
+	  "products": [{"name": "apache2", "source": "apache2", "installed_version": "2.4.66-1", "reviewed": 2, "affecting": 0}],
+	  "cves": [
+	    {"cve_id": "CVE-2024-38475", "product": "apache2", "severity": "ALTA", "summary": "uno", "fixed_version": "2.4.67-1", "status": "no_afecta", "source": "apache2"},
+	    {"cve_id": "CVE-2021-42013", "product": "apache2", "severity": "ALTA", "summary": "dos", "fixed_version": "2.4.66-1", "status": "no_afecta", "source": "apache2"}
+	  ]
+	}`
+
+	bundle, err := Load(context.Background(), Options{
+		MappingPath: writeFile(t, "mapping.json", testMapping),
+		CatalogPath: writeFile(t, "catalog.json", catalogPayload),
+		Fixtures:    true,
+		Runner:      runner,
+		Enricher: enrich.New(enrich.Options{
+			Fixtures: true,
+			KEVPath:  filepath.Join("..", "..", "demo", "kev.json"),
+			EPSSPath: filepath.Join("..", "..", "demo", "epss.csv"),
+		}),
+	})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	defer bundle.Close()
+
+	cves, err := bundle.Catalog.ByProducts(context.Background(), []string{"apache2"})
+	if err != nil {
+		t.Fatalf("ByProducts: %v", err)
+	}
+	byID := make(map[string]catalog.CVE)
+	for _, cve := range cves {
+		byID[cve.CVEID] = cve
+	}
+	kev := byID["CVE-2024-38475"]
+	if !kev.KEV || kev.KEVDateAdded != "2025-05-01" {
+		t.Fatalf("CVE-2024-38475 sin KEV: %+v", kev)
+	}
+	if kev.EPSS == nil || *kev.EPSS != 0.99957 {
+		t.Fatalf("CVE-2024-38475 sin EPSS: %+v", kev)
+	}
+	outside := byID["CVE-2021-42013"]
+	if outside.KEV || outside.EPSS == nil {
+		t.Fatalf("CVE-2021-42013 = %+v", outside)
+	}
+	if len(bundle.Sources) != 2 {
+		t.Fatalf("fuentes = %+v", bundle.Sources)
+	}
+}
+
+func TestLoadEnriquecimientoRotoAgregaWarning(t *testing.T) {
+	runner := &fakeRunner{outputs: map[string][]byte{
+		"systemctl list-units": []byte(`[{"unit":"apache2.service","description":"Apache"}]`),
+		"systemctl show": []byte(`Id=apache2.service
+ExecStart={ path=/usr/sbin/apache2 ; argv[]=/usr/sbin/apache2 -k start ; }
+
+`),
+		"dpkg-query -W": []byte("apache2\tapache2\t2.4.66-1\n"),
+		"dpkg-query -S": []byte("apache2: /usr/sbin/apache2\n"),
+		"ss -ltnH":      []byte("LISTEN 0 511 0.0.0.0:80 0.0.0.0:*\n"),
+		"podman ps":     []byte(`[]`),
+	}}
+
+	bundle, err := Load(context.Background(), Options{
+		MappingPath: writeFile(t, "mapping.json", testMapping),
+		CatalogPath: writeFile(t, "catalog.json", testCatalog),
+		Fixtures:    true,
+		Runner:      runner,
+		Enricher: enrich.New(enrich.Options{
+			Fixtures: true,
+			KEVPath:  writeFile(t, "kev-roto.json", `{"vulnerabilities":`),
+			EPSSPath: filepath.Join("..", "..", "demo", "epss.csv"),
+		}),
+	})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	defer bundle.Close()
+
+	found := false
+	for _, warning := range bundle.Warnings {
+		if strings.Contains(warning, "KEV") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("falta el warning de KEV: %v", bundle.Warnings)
 	}
 }
 

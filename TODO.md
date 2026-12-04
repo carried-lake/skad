@@ -609,13 +609,33 @@ regla del archivo: no se marca hecho sin evidencia.
   versión, el checksum, el caché y el modo offline. `go test ./... -race`,
   `go vet ./...`, `go build ./cmd/...` y `gofmt` limpios.
 
-### [ ] C3 KEV y EPSS en `internal/enrich`
+### [x] C3 KEV y EPSS en `internal/enrich`
 
 - **Contenido:** descarga diaria del catálogo KEV de CISA y del CSV de EPSS de
   FIRST a un caché local; cada CVE lleva `kev` (y fecha de alta) y `epss`.
 - **Aceptación:** con fixtures, un CVE del KEV queda marcado y otro no; sin red
   se usa el caché y la TUI muestra su fecha; un formato inesperado da error
   explícito, nunca "sin explotación".
+- **Hecho 2026-12-04:** `internal/enrich` parsea KEV (JSON) y EPSS (CSV o gzip),
+  guarda cada fuente en `source_cache` vía `store.Store`, refresca como máximo
+  cada 24 h y expone la fecha de contenido (`dateReleased`/`score_date`). Si la
+  descarga falla y hay caché, la usa con warning; sin caché o con formato
+  inválido devuelve error y no declara la fuente como cargada.
+  `catalog.CVE` agrega `KEV`, `KEVDateAdded`, `EPSS` y `EPSSPercentile`;
+  `inventory.Load` envuelve el catálogo con las marcas y `cmd/tui` usa el
+  historial SQLite como caché. Fixtures: `demo/kev.json` (3 entradas reales del
+  2026-12-03) y `demo/epss.csv` (5 scores reales del 2026-12-04). Evidencia:
+  `go test ./internal/enrich -v` verde con 16 tests (parseo, filtrado,
+  rechazo de formato, caché fresca/vencida, SQLite y offline);
+  `TestLoadMarcaKEVYEPSSConFixtures` marca CVE-2024-38475 y deja sin KEV a
+  CVE-2021-42013; `TestLoadSinRedUsaCacheYExponeFecha` y
+  `TestLoadCacheSQLitePersiste` cubren el modo sin red; la corrida real con las
+  URLs de CISA/FIRST descargó 1811 KEV y 2 EPSS pedidos, guardó el caché y
+  releyó offline con las fechas 2026-12-03/2026-12-04. TUI:
+  `TestCabeceraYDetalleMuestranFechasDeFuentes`, `TestFilaYPopupMarcanKEVYEPSS`
+  y `TestPopupSinFuenteNoAfirmaSinExplotacion`. `go test ./... -race -count=1`,
+  `go vet ./...`, `go build ./cmd/...` y `gofmt -l cmd internal` limpios;
+  `go run ./cmd/tui inventory --fixtures` funciona sin avisos.
 
 ### [ ] C4 Revisiones de exposición en `internal/exposure`
 
@@ -797,8 +817,8 @@ Va después de C7 (ver Secuenciación en `ROADMAP.md`).
 
 ## Hecho
 
-- [x] Track C: C0 (estructura, SQLite), C1 (ámbito de escucha) y C2
-  (detección con Trivy) cerrados con evidencia en sus entradas.
+- [x] Track C: C0 (estructura, SQLite), C1 (ámbito de escucha), C2
+  (detección con Trivy) y C3 (KEV/EPSS) cerrados con evidencia en sus entradas.
 - [x] Demo de inventario local cerrada (pre-C0): `go run . tui` e
   `inventory --json` con systemd, dpkg, podman y `ss`, catálogo offline del
   Debian Security Tracker y 12 productos curados. Cambio OpenSpec archivado como

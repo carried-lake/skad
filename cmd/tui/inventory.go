@@ -50,6 +50,7 @@ func runInventory(args []string) int {
 		CatalogPath: *catalogPath,
 		Fixtures:    *fixtures,
 		Saver:       local,
+		Enricher:    newEnricher(local, *fixtures),
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)

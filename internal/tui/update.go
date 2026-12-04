@@ -6,6 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/fabian/api-noticias-y-cves/internal/inventory"
+	"github.com/fabian/api-noticias-y-cves/internal/store"
 )
 
 // Update aplica una transición pura: nunca muta el modelo recibido, siempre
@@ -52,6 +53,7 @@ func (m Model) withInventory(bundle *inventory.Bundle) Model {
 	m.totals = bundle.Inventory.Totals
 	m.snapshot = bundle.Snapshot
 	m.source = bundle.Source
+	m.sources = append([]store.Source{}, bundle.Sources...)
 	m.warnings = append([]string{}, bundle.Warnings...)
 	m.loading = false
 	m.err = nil

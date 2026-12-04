@@ -234,8 +234,8 @@ estudiar tres proyectos de referencia:
 Objetivo del track: que `cmd/tui`, copiado a una VM, responda en una pantalla
 qué está expuesto, qué tiene CVEs con explotación activa y qué está mal
 configurado, y qué cambió desde el último escaneo. **C0 a C6 forman la primera
-demo usable**; C0, C1 y C2 ya están cerrados, C3 a C6 son el trabajo pendiente, y
-C7 y C8 vienen después.
+demo usable**; C0, C1, C2 y C3 ya están cerrados, C4 a C6 son el trabajo
+pendiente, y C7 y C8 vienen después.
 
 ### C0 · Estructura de repo y almacenamiento local
 
@@ -292,6 +292,9 @@ C7 y C8 vienen después.
 ### C3 · Enriquecimiento: KEV y EPSS
 
 - **Objetivo:** marcar qué CVEs se explotan de verdad.
+- **Estado:** hecho 2026-12-04. `internal/enrich` parsea KEV y EPSS, cachea en
+  `source_cache` (SQLite) con refresco diario y conserva la fecha de cada fuente;
+  un formato inesperado o la falta de red sin caché devuelven error explícito.
 - **Alcance:** `internal/enrich` descarga el catálogo KEV de CISA y el CSV de
   EPSS de FIRST una vez al día a un caché local; cada CVE lleva `kev` y
   `epss`.

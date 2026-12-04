@@ -12,6 +12,7 @@ import (
 	"github.com/fabian/api-noticias-y-cves/internal/catalog"
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
 	"github.com/fabian/api-noticias-y-cves/internal/inventory"
+	"github.com/fabian/api-noticias-y-cves/internal/store"
 )
 
 type focus int
@@ -62,6 +63,7 @@ type Model struct {
 
 	snapshot string
 	source   string
+	sources  []store.Source
 	warnings []string
 
 	popup       *catalog.CVE
