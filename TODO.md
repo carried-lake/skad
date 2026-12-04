@@ -366,7 +366,7 @@ antes, test que pasa después o comando ejecutado con su salida.
   `idx_cve_products_vendor_product`, `idx_cve_products_product`,
   `idx_watchlist_aliases_alias`, `idx_sync_runs_kind_started`,
   `idx_cves_severidad_fecha` e `idx_cves_backfill` con el `WHERE` esperado.
-  `sync_runs` se crea para la frescura del panel de P4 y todavía no se escribe.
+  `sync_runs` se crea para la frescura del panel de F3 y todavía no se escribe.
 
 ### [x] Parsear todos los CPE de NVD
 
@@ -430,7 +430,7 @@ antes, test que pasa después o comando ejecutado con su salida.
   `TestIntegracionBackfillEnriqueceVieja` (segunda corrida no llama a NVD).
   Prueba real: `go run . backfill-cves --limit 1` enriqueció
   `cve-2021-44228` con vendor/product, CVSS 10.0 y 166 filas en
-  `cve_products`; la consulta de matching se verifica en P3, que es donde se
+  `cve_products`; la consulta de matching se verifica en F2, que es donde se
   implementa. `go run . backfill-cves --limit 5` sin candidatos imprime
   `CVEs enriquecidas: 0`.
 
@@ -462,18 +462,149 @@ antes, test que pasa después o comando ejecutado con su salida.
   `TestLoadRechazaValoresInvalidos`; el binario sale con código 1 y
   `config: HN_MAX_ITEMS debe ser mayor que 0, recibido 0` (y `-1`).
 
-## P3: watchlist y matching
+## C: escáner local y primera demo usable
+
+Prioridad actual (ver Track C en `ROADMAP.md`). C0 a C6 forman la primera demo
+usable; C7 y C8 vienen después. Cada ítem sigue la regla del archivo: no se
+marca hecho sin evidencia.
+
+### [ ] C0.1 Separar binarios en `cmd/` y lógica en `internal/`
+
+- **Archivos:** `main.go` → `cmd/server/main.go` (API, schedulers,
+  `backfill-cves`) y `cmd/tui/main.go` (`tui` e `inventory`); `discovery/`,
+  `catalog/`, `inventory/`, `tui/`, `nvd/`, `hackernews/`, `models/` →
+  `internal/`; `.gitlab-ci.yml` compila ambos binarios.
+- **Regla:** un MR solo de movimiento, sin cambios de lógica, para que el diff
+  se pueda revisar.
+- **Aceptación:** `go build ./cmd/tui` y `go build ./cmd/server` pasan;
+  `go list -deps ./cmd/tui | grep pgx` no imprime nada; `go test ./...`,
+  `go vet ./...` y `gofmt -l .` limpios; `go run ./cmd/tui inventory --fixtures
+  --json` devuelve lo mismo que hoy `go run . inventory --fixtures --json`.
+
+### [ ] C0.2 Interfaz `store.Store` con SQLite
+
+- **Archivos:** `internal/store/store.go` (interfaz), `internal/store/sqlite/`
+  y `internal/store/postgres/` (envuelve el acceso actual).
+- **Contenido:** guardar y leer escaneos, hallazgos y caché de fuentes. Driver
+  de SQLite sin CGO, para que `cmd/tui` siga siendo un binario estático.
+- **Aceptación:** tests del store SQLite contra un archivo temporal; `cmd/tui`
+  arranca sin `DATABASE_URL` y sin Postgres instalado.
+
+### [ ] C1 Ámbito de escucha en `discovery/ports.go`
+
+- **Archivos:** `discovery/ports.go` (`parseListening`, `intersectPorts`),
+  `discovery/inventory.go` (`Service.Ports`), contrato de `inventory --json`.
+- **Problema:** `parseListening` corta en el último `:` y se queda solo con el
+  puerto; no distingue `0.0.0.0:23` de `127.0.0.1:23`.
+- **Fix:** devolver dirección y puerto; clasificar cada puerto como `loopback`,
+  `red` o `todas` (`0.0.0.0`, `::`, `*`). Agregar el ámbito al JSON sin quitar
+  el campo `ports` actual.
+- **Aceptación:** tests con `0.0.0.0:23`, `127.0.0.1:5432`, `[::]:22`, `*:80`,
+  `[::1]:631`, una IP de LAN y duplicados IPv4/IPv6; la TUI muestra el ámbito
+  en el detalle.
+
+### [ ] C2 Detección con Trivy en `internal/detect`
+
+- **Archivos:** `internal/detect/` (nuevo), con la misma interfaz que
+  `catalog/`; `scripts/gen-demo-catalog.sh` queda como respaldo offline.
+- **Contenido:** `trivy rootfs / --scanners vuln --format json` para el host y
+  `trivy image` por contenedor; traducir el JSON al modelo propio (CVE, paquete,
+  versión instalada, versión que corrige, severidad por fuente).
+- **Seguridad:** versión de Trivy fijada con checksum o digest; nunca `latest`
+  ni v0.69.4, v0.69.5 o v0.69.6 (GHSA-69fq-xp46-6x23).
+- **Aceptación:** test con un JSON de Trivy de fixture; el contenedor
+  `compras-mysql8` deja de mostrar `—`; sin red y con la base en caché, el
+  escaneo funciona y avisa la fecha de la base.
+
+### [ ] C3 KEV y EPSS en `internal/enrich`
+
+- **Contenido:** descarga diaria del catálogo KEV de CISA y del CSV de EPSS de
+  FIRST a un caché local; cada CVE lleva `kev` (y fecha de alta) y `epss`.
+- **Aceptación:** con fixtures, un CVE del KEV queda marcado y otro no; sin red
+  se usa el caché y la TUI muestra su fecha; un formato inesperado da error
+  explícito, nunca "sin explotación".
+
+### [ ] C4 Revisiones de exposición en `internal/exposure`
+
+- **Contenido (demo):**
+  - Telnet en TCP 23: alta si el ámbito es `todas`, media si es `loopback` o
+    `red`.
+  - Accesos SSH sin uso: llaves en `authorized_keys` y usuarios sin conexión en
+    más de un umbral configurable (2 años por defecto), según `lastlog`,
+    `lastlog2` o `wtmp`; severidad media.
+  - Servicios en todas las interfaces: severidad media.
+- **Formato:** cada hallazgo lleva id, severidad, servicio y evidencia (la línea
+  o el dato que lo sostiene).
+- **Aceptación:** un test con fixtures por revisión; la TUI los muestra junto a
+  los CVEs; el hallazgo dice qué fuente de últimos accesos se usó.
+
+### [ ] C5 Historial y diff de escaneos
+
+- **Contenido:** cada escaneo se guarda en SQLite con fecha; el diff marca
+  nuevo, resuelto y cambiado (por ejemplo, un CVE que entra al KEV).
+- **Aceptación:** dos escaneos de fixture producen el diff esperado; el primer
+  escaneo dice "sin escaneo anterior" en vez de marcar todo como nuevo.
+
+### [ ] C6 TUI priorizada
+
+- **Archivos:** `tui/model.go`, `tui/update.go`, `tui/view.go`, golden de
+  `tui/testdata/`.
+- **Contenido:** pantalla principal con **Actuar ahora** (expuesto + alta o
+  crítica + KEV, EPSS sobre un umbral configurable o noticia de explotación) y
+  **Revisar después** (el resto); detalle con la opinión de cada fuente por
+  separado y la versión que corrige; vista de novedades del diff.
+  - Filtro de severidad configurable: nivel ALTA por defecto; `--min-severity`
+    o `TUI_MIN_SEVERITY` (el flag gana); tecla `s` para rotar CRÍTICA, ALTA,
+    MEDIA, BAJA y TODAS; nivel visible en la cabecera; línea de ocultos por
+    severidad al pie de cada lista; KEV o noticia de explotación siempre
+    visibles con su marca; sin severidad ocultos salvo en TODAS y contados
+    aparte; scroll dentro del panel, sin paginación.
+- **Aceptación:** golden 100x30 nuevo; `inventory --json` y la TUI muestran lo
+  mismo; con todo al día la pantalla lo dice; se mantienen `--no-color`,
+  `NO_COLOR`, resize y logs fuera de stdout. `--min-severity=media` muestra las
+  medias; `s` rota el nivel; un CVE en KEV bajo el umbral aparece igual; la
+  línea de ocultos cuadra con `inventory --json --min-severity=<nivel>`.
+
+### [ ] C7 Noticias por CVE con contexto de país (después de la demo)
+
+- **Contenido:** alertas del CSIRT Nacional de Chile que mencionen el CVE, como
+  marca "alertado en Chile"; Hacker News como fuente secundaria.
+- **Primer paso:** confirmar si `csirt.gob.cl` publica un feed (RSS, JSON) o hay
+  que leer su sitio.
+- **Aceptación:** un CVE alertado por el CSIRT queda marcado y sube a "Actuar
+  ahora" si además está expuesto.
+
+### [ ] C8 Ejecución continua y envío a Wazuh (después de la demo)
+
+- **Contenido:** modo en segundo plano con tareas periódicas; alerta inmediata
+  solo para "Actuar ahora" y resumen diario para el resto; webhook o syslog
+  hacia Wazuh; estados de triage (nuevo, en revisión, mitigado, riesgo
+  aceptado).
+- **Aceptación:** un CVE nuevo en "Actuar ahora" genera un solo evento en el
+  SIEM, sin duplicados entre corridas.
+
+### [x] Decidir la relación escaneo–watchlist
+
+- **Decisión (2026-12-03):** el escaneo complementa la watchlist. Cada servicio
+  detectado crea o actualiza una entrada `exact` de la máquina y se reemplazan
+  en cada escaneo; la watchlist manual queda para lo que el escaneo no ve.
+- **Evidencia:** anotado en `ROADMAP.md` (F2), `DESIGN.md` y
+  `docs/demo/TODO-DEMO.md`.
+
+## F2: watchlist y matching
+
+Va después de C7 (ver Secuenciación en `ROADMAP.md`).
 
 ### [ ] Store de watchlist
 
-- **Archivo:** `handlers/watchlist.go` o `watchlist/store.go`.
+- **Archivo:** `handlers/panel_store.go`.
 - **Contenido:** listar, crear, borrar y resolver aliases. Normalizar texto con
   `lower(btrim())` y colapsar espacios.
 - **Aceptación:** tests de normalización y de unicidad de label.
 
 ### [ ] Matching exact, vendor y alias
 
-- **Archivo:** `watchlist/match.go`.
+- **Archivo:** `handlers/panel_match.go`.
 - **Contenido:** funciones puras para decidir si un `cve_product` matchea una
   `watchlist_item`; query SQL que devuelve etiquetas y modos.
 - **Aceptación:** tests de los tres modos, con case y espacios; una CVE con dos
@@ -488,18 +619,30 @@ antes, test que pasa después o comando ejecutado con su salida.
 
 ### [ ] Tests de matching con datos reales
 
-- **Archivo:** `watchlist/match_test.go` e integración opcional.
+- **Archivo:** `handlers/panel_match_test.go` e integración opcional.
 - **Contenido:** fixtures de NVD con PHP, Apache HTTP Server y PostgreSQL.
 - **Aceptación:** match esperado y no match de un producto parecido.
 
-## P4: panel local
+## F3: panel local
 
-### [ ] Config `PANEL_ENABLED`
+### [x] Config `PANEL_ENABLED`
 
 - **Archivos:** `config/config.go`, `.env.example`, `main.go`.
 - **Fix:** panel apagado por defecto; si se activa, exigir bind loopback.
-- **Aceptación:** `PANEL_ENABLED=false` no monta rutas; `true` con
-  `SERVER_BIND=0.0.0.0` falla al arrancar.
+- **Hecho 2026-12-03:** `config.Load` parsea el booleano de forma estricta y
+  exige bind loopback cuando está activo (`config/config.go:129`). Evidencia:
+  `TestLoadPanelAceptaLoopback`, `TestLoadPanelRechazaBindNoLoopback` y
+  `TestLoadRechazaPanelEnabledInvalido`. Prueba real: `PANEL_ENABLED=true
+  SERVER_BIND=''` sale con código 1 y un mensaje accionable.
+
+### [ ] Montar las rutas del panel
+
+- **Archivos:** `main.go`, `handlers/panel.go`.
+- **Fix:** con `PANEL_ENABLED=false` no registrar rutas de panel; con `true`,
+  montar el handler una sola vez y servir la página "panel desactivado" en `/`.
+- **Aceptación:** `PANEL_ENABLED=false` responde 404 en `/watchlist` y
+  `/cves/{id}`, y `/` muestra la página de panel desactivado; `true` monta las
+  rutas sin duplicar registros.
 
 ### [ ] Handler del panel
 
@@ -534,36 +677,41 @@ antes, test que pasa después o comando ejecutado con su salida.
   agregar índices si faltan.
 - **Aceptación:** respuesta menor a 1 segundo en local.
 
-## P5: futuro
-
-### [ ] Alertas por email o webhook
-
-- **Alcance:** detección de CVEs nuevas que matchean, cola, dedupe, plantilla y
-  historial de entregas.
-- **Prerrequisito:** P3 y P4.
-- **Aceptación:** una CVE nueva genera un aviso, sin duplicados.
-
-### [ ] Cruce noticias-CVEs
-
-- **Alcance:** extraer tecnologías de HN y enlazar CVEs del panel.
-- **Prerrequisito:** P2 y P3.
-- **Aceptación:** una noticia relevante enlaza al menos una CVE con precisión
-  aceptable en una muestra manual.
+## F4: endurecer y desplegar
 
 ### [ ] Auth para deploy
 
 - **Alcance:** API key con cookie HttpOnly y CSRF, o reverse proxy con basic
   auth. Rate limit y headers.
-- **Prerrequisito:** P4.
+- **Prerrequisito:** F3.
 - **Aceptación:** el panel no responde sin credencial.
+
+## F5: alertas (futuro)
+
+### [ ] Alertas por email o webhook
+
+- **Alcance:** detección de CVEs nuevas que matchean, cola, dedupe, plantilla y
+  historial de entregas.
+- **Prerrequisito:** F2 y F3.
+- **Aceptación:** una CVE nueva genera un aviso, sin duplicados.
+
+### Cruce noticias-CVEs (movido a C7)
+
+- **Cambio:** se reemplaza por C7 (noticias por CVE con contexto de país). En
+  vez de extraer tecnologías de los títulos de HN, se parte del CVE y se buscan
+  boletines que lo mencionen por id.
 
 ## Hecho
 
+- [x] Demo de inventario local cerrada (pre-C0): `go run . tui` e
+  `inventory --json` con systemd, dpkg, podman y `ss`, catálogo offline del
+  Debian Security Tracker y 12 productos curados. Cambio OpenSpec archivado como
+  `2026-12-03-add-local-inventory-tui`.
 - [x] P2 de enriquecimiento cerrado (7 ítems): migración `000005`, parseo de
   todos los CPE, CVSS score/vector, upsert transaccional con reemplazo de
   productos, backfill `backfill-cves`, tests de enriquecimiento y validación de
   `HN_MAX_ITEMS`, con evidencia en cada entrada. El cambio OpenSpec es
-  `add-cve-enrichment`.
+  `add-cve-enrichment` (archivado el 2026-12-03).
 - [x] P1 de base operativa cerrado (6 ítems): README, CI de GitLab, health con
   base, validación de configuración, límites de servidor y `.env.example` del
   panel, con evidencia en cada entrada.

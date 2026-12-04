@@ -1,0 +1,73 @@
+# Tasks
+
+Regla: ninguna tarea se marca hecha sin evidencia ejecutada (comando y salida,
+o test). Tests primero donde se indique.
+
+## 1. Estructura y almacenamiento (C0)
+
+- [ ] 1.1 Mover `main.go` a `cmd/server/main.go` y `cmd/tui/main.go`, y los
+  paquetes a `internal/`, sin cambios de lógica. Verificar con
+  `go build ./cmd/tui ./cmd/server`, `go test ./...`, `go vet ./...`,
+  `gofmt -l .` y comparando `inventory --fixtures --json` antes y después.
+- [ ] 1.2 Comprobar que `go list -deps ./cmd/tui | grep pgx` no imprime nada y
+  agregar ese chequeo al job `checks` de `.gitlab-ci.yml`.
+- [ ] 1.3 Escribir primero los tests de `store.Store` sobre SQLite (archivo
+  temporal) e implementar `internal/store/sqlite` con un driver sin CGO.
+
+## 2. Ámbito de escucha (C1)
+
+- [ ] 2.1 Escribir primero los tests de `parseListening` con `0.0.0.0:23`,
+  `127.0.0.1:5432`, `[::]:22`, `*:80`, `[::1]:631`, una IP de LAN y duplicados
+  IPv4/IPv6; implementar dirección, puerto y ámbito.
+- [ ] 2.2 Agregar el ámbito a `inventory --json` sin quitar `ports`, y al
+  detalle de la TUI; actualizar el golden.
+
+## 3. Detección con Trivy (C2)
+
+- [ ] 3.1 Guardar en `demo/` un JSON real de `trivy rootfs` y otro de
+  `trivy image` como fixtures.
+- [ ] 3.2 Escribir primero los tests del parser de Trivy (CVE, paquete, versión
+  instalada, versión que corrige, severidad por fuente) e implementar
+  `internal/detect`.
+- [ ] 3.3 Ejecutar Trivy por el `Runner`, con versión fijada y checksum
+  documentados en el README; error claro si falta el binario o la base.
+- [ ] 3.4 Verificar en la máquina real que `compras-mysql8` deja de mostrar `—`.
+
+## 4. KEV y EPSS (C3)
+
+- [ ] 4.1 Escribir primero los tests con fixtures de KEV y EPSS; implementar
+  `internal/enrich` con caché diario en SQLite.
+- [ ] 4.2 Sin red, usar el caché y exponer su fecha; un formato inesperado
+  devuelve error, nunca "sin explotación".
+
+## 5. Exposición del host (C4)
+
+- [ ] 5.1 Telnet en TCP 23 con severidad según ámbito; test por ámbito.
+- [ ] 5.2 Accesos SSH sin uso (umbral configurable, 2 años por defecto) con
+  `authorized_keys` y `lastlog`/`lastlog2`/`wtmp`; tests con fixtures de cada
+  fuente y del caso "ninguna disponible".
+- [ ] 5.3 Servicios en todas las interfaces; test que excluye `loopback`.
+
+## 6. Historial y diff (C5)
+
+- [ ] 6.1 Guardar cada escaneo en SQLite; escribir primero los tests de diff
+  (nuevo, resuelto, cambiado, primer escaneo) e implementarlo.
+
+## 7. TUI priorizada (C6)
+
+- [ ] 7.1 Escribir primero los tests de tabla de la regla de priorización (D6).
+- [ ] 7.2 Pantalla con "Actuar ahora" y "Revisar después", detalle por fuente y
+  vista de novedades; golden 100x30 nuevo.
+- [ ] 7.2b Escribir primero tests de tabla del filtro (nivel × severidad × KEV) y
+  de la línea de ocultos; implementar `--min-severity`, `TUI_MIN_SEVERITY` y la
+  tecla `s`; actualizar el golden 100x30.
+- [ ] 7.3 Verificar que `--no-color`, `NO_COLOR`, resize (120x32, 80x24,
+  40x10) y logs fuera de stdout siguen funcionando.
+- [ ] 7.4 Verificar que `inventory --json` y la TUI muestran lo mismo.
+
+## 8. Cierre
+
+- [ ] 8.1 `go test ./... -race`, `go vet ./...`, `gofmt -l .` y
+  `go build ./cmd/...` limpios; pipeline verde.
+- [ ] 8.2 Actualizar `README.md`, `docs/demo/` y `TODO.md` (sección C) con la
+  evidencia.

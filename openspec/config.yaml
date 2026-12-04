@@ -1,32 +1,25 @@
 schema: spec-driven
 
-# Project context (optional)
-# Add only constraints that should guide OpenSpec artifacts and workflows.
-# Include constraints an agent cannot infer by reading the code.
-# Keep general project documentation and discoverable codebase facts out.
-# Example:
-#   context: |
-#     Designs and tasks must cover Windows, macOS, and Linux
-#     Write all artifacts in Spanish
+# Contexto del proyecto: lo que un agente no puede inferir leyendo el código.
+context: |
+  Proyecto en español: propuestas, specs, diseño, tareas y código se escriben en
+  español. SDD obligatorio: cada cambio nace como change de OpenSpec con
+  proposal, specs delta, design y tasks. Un cambio de OpenSpec = un MR; no se
+  mezclan cambios independientes en el mismo MR.
+  TDD: un test que falla antes de cada paso; no se marca una tarea sin evidencia
+  (test rojo, test verde o comando con su salida).
+  Go 1.26, un módulo, binarios en `cmd/` (`tui`, `server`) y lógica compartida en
+  `internal/`. Postgres para el servidor; SQLite para la TUI. Migraciones
+  aditivas e idempotentes.
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always state what is out of scope
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
+rules:
+  proposal:
+    - Declarar explícitamente el fuera de alcance.
+  tasks:
+    - Cada tarea debe nombrar el test que falla antes y el comando que lo prueba.
 
-# Per-operation guidance (optional)
-# Add advisory guidance for how apply and archive work should be conducted.
-# This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
+operations:
+  archive:
+    guidance:
+      - Verificar `go test ./...`, `go vet ./...` y `gofmt -l .` antes de archivar.
+      - Confirmar que las specs delta sincronizan sin errores de validación.

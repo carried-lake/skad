@@ -1,0 +1,167 @@
+# Spec Delta
+
+## Purpose
+
+Que la pantalla principal de la TUI responda primero qué hay que hacer, y
+después muestre el inventario, con el detalle de cada fuente por separado.
+
+## MODIFIED Requirements
+
+### Requirement: Layout de inventario
+
+La TUI SHALL mostrar una cabecera con hostname, cantidad de hallazgos en
+"Actuar ahora" y "Revisar después", y la fecha de cada fuente; una vista
+principal con dos listas, **Actuar ahora** y **Revisar después**; un panel de
+detalle; y un footer con atajos. La vista de inventario por servicio SHALL
+seguir disponible con un atajo.
+
+#### Scenario: Cabecera con totales
+
+- **WHEN** la TUI carga un escaneo
+- **THEN** la cabecera muestra cuántos hallazgos hay en cada lista y la fecha de la base de Trivy, KEV y EPSS
+
+#### Scenario: Listas priorizadas
+
+- **WHEN** hay hallazgos
+- **THEN** cada fila muestra servicio, puerto con su ámbito, CVE o id del hallazgo, severidad y marcas (KEV, EPSS)
+
+#### Scenario: Sin hallazgos que actuar
+
+- **WHEN** ningún hallazgo cumple la regla de "Actuar ahora"
+- **THEN** la lista lo dice en una línea en vez de quedar vacía
+
+#### Scenario: Panel de servicios y detalle
+
+- **WHEN** se abre la vista de inventario por servicio y hay al menos un servicio visible
+- **THEN** el panel izquierdo lista nombre, versión corta, `afectan/revisadas` e ícono
+- **AND** el panel derecho muestra tipo, unidad o imagen, versión completa, producto, puertos con su ámbito y estado
+
+### Requirement: Detalle de CVEs
+
+El detalle SHALL mostrar por separado lo que dice cada fuente (distro o
+trivy-db, NVD, KEV, EPSS), la versión instalada, la versión que corrige y el
+ámbito de escucha del servicio; el popup SHALL mostrar la descripción completa
+y permitir desplazarla.
+
+#### Scenario: Detalle de un producto con CVEs
+
+- **WHEN** se selecciona `apache2`
+- **THEN** el detalle muestra sus CVEs detectadas con severidad, versión que corrige y la fecha de la base
+
+#### Scenario: Detalle de un CVE con varias fuentes
+
+- **WHEN** se selecciona un CVE presente en KEV con EPSS conocido
+- **THEN** el detalle muestra la severidad de cada fuente, la fecha de alta en KEV, el EPSS y la versión que corrige
+
+#### Scenario: Detalle de un hallazgo de exposición
+
+- **WHEN** se selecciona un hallazgo de Telnet o de SSH sin uso
+- **THEN** el detalle muestra la evidencia y la fuente usada (por ejemplo, `wtmp`)
+
+#### Scenario: Descripción larga en el popup
+
+- **WHEN** la descripción de una CVE no cabe en el popup
+- **THEN** el texto se envuelve y `j`/`k` o `pgup`/`pgdown` permiten recorrerlo completo
+- **AND** `esc` cierra el popup y reinicia el desplazamiento
+
+#### Scenario: Ayuda
+
+- **WHEN** se pulsa `?`
+- **THEN** se abre un modal con las teclas y la aclaración de que `0/N` no significa que el servicio sea seguro
+
+### Requirement: Consistencia y diagnóstico
+
+La TUI y el comando `inventory --json` SHALL mostrar los mismos hallazgos,
+prioridades, totales y fechas de fuentes. En modo TUI los logs SHALL escribirse
+en un archivo y no contaminar stdout.
+
+#### Scenario: TUI y JSON coinciden
+
+- **WHEN** se comparan `tui --fixtures` e `inventory --fixtures --json`
+- **THEN** ambos muestran los mismos hallazgos en "Actuar ahora" y "Revisar después" y los mismos totales
+
+#### Scenario: Logs fuera de stdout
+
+- **WHEN** se arranca la TUI con `--fixtures`
+- **THEN** stdout no recibe logs y `logs/tui.log` registra la preparación y la finalización
+
+## ADDED Requirements
+
+### Requirement: Vista de novedades
+
+La TUI SHALL ofrecer una vista con lo que cambió desde el escaneo anterior:
+hallazgos nuevos, resueltos y cambiados.
+
+#### Scenario: Escaneo con cambios
+
+- **WHEN** el escaneo actual tiene un CVE que no estaba en el anterior y otro que entró al KEV
+- **THEN** la vista de novedades lista el primero como nuevo y el segundo como cambiado
+
+#### Scenario: Primer escaneo
+
+- **WHEN** no hay escaneo anterior
+- **THEN** la vista dice "sin escaneo anterior" en vez de marcar todo como nuevo
+
+### Requirement: Filtro de severidad configurable
+
+La TUI SHALL filtrar los hallazgos por un nivel mínimo de severidad
+configurable, con ALTA por defecto y los niveles, en orden, CRÍTICA, ALTA,
+MEDIA, BAJA y TODAS. El nivel SHALL configurarse con `--min-severity=<nivel>`
+en `tui` e `inventory` o con la variable `TUI_MIN_SEVERITY`, y el flag SHALL
+ganar sobre la variable. Un valor inválido SHALL impedir el arranque con un
+mensaje que nombre el flag o la variable. El nivel activo SHALL verse siempre
+en la cabecera, la tecla `s` SHALL rotarlo en caliente y el footer y la ayuda
+SHALL documentarla. Los hallazgos ocultos SHALL resumirse al pie de cada lista
+por severidad, sin desaparecer sin aviso. Un hallazgo en KEV o con noticia de
+explotación SHALL mostrarse siempre, con una marca que explique por qué
+aparece. Los hallazgos sin severidad SHALL ocultarse salvo con nivel TODAS y
+SHALL contarse aparte. `inventory --json` SHALL aceptar el mismo flag y
+agregar a los totales cuántos hallazgos quedaron ocultos por nivel. La lista
+SHALL hacer scroll dentro de su panel, sin paginar ni cortar filas.
+
+#### Scenario: Arranque sin configuración
+
+- **WHEN** se arranca la TUI sin flag ni variable
+- **THEN** la cabecera muestra "severidad ≥ ALTA"
+- **AND** solo se listan los hallazgos ALTA o CRÍTICA, salvo las excepciones
+
+#### Scenario: Umbral por flag
+
+- **WHEN** se arranca con `--min-severity=media`
+- **THEN** aparecen también los hallazgos MEDIA
+- **AND** la cabecera lo indica
+
+#### Scenario: Valor inválido
+
+- **WHEN** se arranca con `--min-severity=urgente`
+- **THEN** la TUI no arranca
+- **AND** el error nombra el flag `--min-severity` y los valores válidos
+
+#### Scenario: Rotación en caliente
+
+- **WHEN** se pulsa `s`
+- **THEN** el nivel rota de CRÍTICA a ALTA, MEDIA, BAJA, TODAS y de vuelta a CRÍTICA
+- **AND** la cabecera y la línea de ocultos se recalculan
+
+#### Scenario: Excepción de KEV
+
+- **WHEN** un CVE de severidad MEDIA está en KEV y el nivel es ALTA
+- **THEN** el CVE aparece igual en su lista
+- **AND** una marca explica que se muestra por estar en KEV
+
+#### Scenario: Hallazgos bajo el umbral
+
+- **WHEN** hay hallazgos por debajo del umbral
+- **THEN** una línea al pie de cada lista los cuenta por severidad, por ejemplo "12 medias · 30 bajas · 5 sin severidad ocultas (s para cambiar)"
+
+#### Scenario: Totales ocultos en JSON
+
+- **WHEN** se ejecuta `inventory --json --min-severity=alta`
+- **THEN** los totales incluyen cuántos hallazgos quedaron ocultos por nivel
+- **AND** coinciden con la línea de ocultos de la TUI
+
+#### Scenario: Scroll sin paginación
+
+- **WHEN** el nivel es TODAS y hay más filas que el alto del panel
+- **THEN** la lista hace scroll dentro de su panel
+- **AND** ninguna fila se corta ni se omite

@@ -6,15 +6,30 @@ planificarla, con `DESIGN.md` y, si toca código, con OpenSpec.
 
 ## North star
 
-**Un panel local que responde "¿qué CVEs afectan mi stack?"** Hoy el API agrega
-noticias de Hacker News y CVEs de NVD, pero no cruza esos datos con las
-tecnologías que usa una persona. El producto futuro es un recorte personal:
-watchlist, CVEs que matchean, explicación del match y, más adelante, un aviso
-cuando aparece algo nuevo.
+**"¿Qué de lo que tengo expuesto está en riesgo hoy, alguien lo está
+explotando, y dónde?"** El producto es un escáner local en Go con TUI: descubre
+lo que corre y escucha en la máquina, detecta CVEs por versión exacta, marca
+explotación activa (KEV, EPSS, noticias) con contexto de país (Chile primero) y
+revisa brechas de configuración que no tienen CVE (Telnet, SSH sin uso,
+servicios en todas las interfaces). El resultado son dos listas: **Actuar
+ahora** y **Revisar después**.
 
-La dirección elegida en esta sesión es el panel local, sin notificaciones y sin
-login. Las alertas y el multiusuario quedan como fases posteriores, no como
-requisitos del MVP.
+El panel web con watchlist sigue en el roadmap, pero pasa a ser el segundo
+binario (`cmd/server`) y se alimenta del escaneo: la watchlist deja de ser solo
+manual.
+
+### Cambio de dirección (2026-12-03)
+
+La versión anterior de este north star era "un panel local que responde ¿qué
+CVEs afectan mi stack?", con watchlist manual. Se mantiene como Track A, pero la
+primera demo usable sale del Track C (escáner local). La decisión se tomó tras
+estudiar tres proyectos de referencia:
+
+| Proyecto | Qué se toma | Qué no |
+| --- | --- | --- |
+| Vuls | Bases locales sincronizadas aparte; detección separada del enriquecimiento; una opinión por fuente; confianza por método; diff entre escaneos; un JSON como contrato | Escaneo por SSH a muchas máquinas; su TUI y VulsRepo |
+| OpenCVE | Proyecto por máquina; suscripciones reemplazadas en cada escaneo; historial de cambios; alertas inmediatas vs resumen diario; triage con estados | Organizaciones y multiusuario; dashboards web; resúmenes con IA (por ahora); Airflow |
+| Trivy | trivy-db para paquetes, librerías e imágenes; patrón cliente/servidor; salida JSON | Su escáner de misconfig (no revisa el host). Ojo: v0.69.4–0.69.6 fueron maliciosas (GHSA-69fq-xp46-6x23); fijar por digest |
 
 ## Estado actual
 
@@ -35,13 +50,37 @@ requisitos del MVP.
 - CI de GitLab con tests, vet, gofmt y build.
 - `/health` hace ping a la base y responde 503 si no está disponible.
 - Configuración validada al arranque y timeouts/límite de body en el servidor.
-- Sin panel, sin watchlist, sin vendor/CPE normalizado y sin CVSS score.
+- P2 cerrado: vendor/product, todos los CPE y CVSS score/vector se guardan;
+  `backfill-cves` enriquece filas viejas.
+- Demo de inventario local cerrada (`go run . tui`, `inventory --json`):
+  systemd, dpkg, podman y `ss`, cruzados contra un catálogo offline del Debian
+  Security Tracker (snapshot 2026-12-03, 12 productos curados en
+  `demo/mapping.json`).
+- Sin panel ni watchlist.
+- Límites del inventario que motivan el Track C: `discovery/ports.go` guarda
+  solo el puerto (no sabe si escucha en loopback o en todas las interfaces); el
+  catálogo es una foto fija generada en bash y solo para Debian trixie; los
+  contenedores quedan sin catálogo; las noticias de Hacker News no están
+  ligadas a ningún CVE; no hay KEV, EPSS ni historial de escaneos.
 
 ## Principios
 
-- **Monolito Go, un binario.** Sin capas ceremoniales ni microservicios.
-- **Postgres/Supabase.** Migraciones aditivas e idempotentes; nunca destructivas
-  sin una fase de transición.
+- **Un repo, un módulo Go, binarios en `cmd/`.** `cmd/tui` (escáner + TUI) y
+  `cmd/server` (API + panel); la lógica compartida vive en `internal/`. Sin
+  microservicios ni repos separados mientras haya un solo equipo y un solo
+  ritmo de versiones. Todo en Go: el módulo de análisis en Rust se evaluó y
+  quedó fuera.
+- **SQLite para la TUI, Postgres para el servidor.** Una interfaz `store.Store`
+  con dos implementaciones. `cmd/tui` no importa el driver de Postgres y no
+  exige levantar una base en la máquina escaneada. En Postgres, migraciones
+  aditivas e idempotentes; nunca destructivas sin una fase de transición.
+- **Detección por versión exacta.** Se compara la versión instalada contra la
+  que corrige (distro, trivy-db), no el nombre del producto contra NVD.
+- **Contexto antes que volumen.** Lo que sube a "Actuar ahora" está expuesto, es
+  alto o crítico y tiene explotación activa; el país (Chile) sube la prioridad.
+  El resto va al resumen.
+- **Una opinión por fuente.** NVD, la distro, KEV y el CSIRT se guardan por
+  separado y se muestran por separado; no se fusionan en un solo número.
 - **Server-rendered.** Sin toolchain JS para el panel. HTML, formularios y
   redirects alcanzan.
 - **Matching explicable.** Vendor, product y alias normalizados. Sin ML ni score
@@ -54,12 +93,13 @@ requisitos del MVP.
 
 - Fases ordenadas, sin fechas. Cada una con objetivo, alcance, fuera de alcance,
   criterio de salida, prerrequisitos y riesgos.
-- Dos tracks: **A (Producto)** y **B (Calidad / deuda técnica)**. B es
-  transversal y se intercala.
+- Tres tracks: **A (Panel y watchlist)**, **B (Calidad / deuda técnica)** y
+  **C (Escáner local)**. B es transversal y se intercala. C va primero: de él
+  sale la primera demo usable.
 - El roadmap describe hacia dónde va el proyecto; no amplía el scope de la fase
   en curso.
 
-## Track A: Producto
+## Track A: Panel y watchlist
 
 ### F0 · Base verificable
 
@@ -117,6 +157,12 @@ requisitos del MVP.
 - **Prerrequisitos:** F1.
 - **Riesgos:** vendors y products inconsistentes ("apache" vs "http_server");
   aliases mal cargados. Mitigación: seed mínimo y tests con datos reales.
+- **Relación con el Track C (decidido 2026-12-03):** el escaneo complementa la
+  watchlist, no la reemplaza. Cada servicio detectado crea o actualiza una
+  entrada `exact` de la máquina, y esas entradas se reemplazan en cada escaneo
+  (como el `PUT` de suscripciones de la API v2 de OpenCVE). La watchlist manual
+  queda para lo que el escaneo no ve (SaaS, appliances, software de otras
+  máquinas).
 
 ### F3 · Panel local
 
@@ -162,18 +208,143 @@ requisitos del MVP.
 - **Riesgos:** deliverability, spam, idempotencia. Mitigación: empezar por
   webhook y agregar email después.
 
-### F6 · Noticias y CVEs (futuro)
+### F6 · Noticias y CVEs (absorbida por C7)
 
-- **Objetivo:** cruzar lo que se habla en Hacker News con las CVEs y tecnologías
-  que aparecen en el panel.
-- **Alcance:** extracción de tecnologías de títulos y texto; matching contra
-  `cve_products`; ranking; enlace noticia-CVE.
-- **Fuera:** resumen generado por LLM, análisis de sentimiento.
-- **Criterio de salida:** una noticia relevante enlaza al menos una CVE con
-  precisión aceptable en una muestra manual.
-- **Prerrequisitos:** F1 y F2.
-- **Riesgos:** falsos positivos y costo de NLP. Mitigación: reglas y alias
-  primero, LLM solo si hace falta.
+- **Cambio:** el cruce noticias–CVEs pasa al Track C como **C7**. El enfoque
+  cambia: en vez de extraer tecnologías de los títulos de Hacker News (NLP,
+  falsos positivos), se parte del CVE y se buscan boletines y noticias que lo
+  mencionen por su id, con país. Hacker News queda como fuente secundaria.
+- **Lo que se conserva de la versión anterior:** reglas y alias primero, LLM
+  solo si hace falta; sin análisis de sentimiento.
+
+## Track C: Escáner local (primera demo usable)
+
+Objetivo del track: que `cmd/tui`, copiado a una VM, responda en una pantalla
+qué está expuesto, qué tiene CVEs con explotación activa y qué está mal
+configurado, y qué cambió desde el último escaneo. **C0 a C6 forman la primera
+demo usable**; C7 y C8 vienen después.
+
+### C0 · Estructura de repo y almacenamiento local
+
+- **Objetivo:** separar binarios sin romper lo que existe.
+- **Alcance:** `cmd/tui` y `cmd/server`; paquetes compartidos en `internal/`
+  (`discovery`, `detect`, `enrich`, `exposure`, `news`, `store`); interfaz
+  `store.Store` con implementación SQLite (driver sin CGO, para un binario
+  estático) y la de Postgres existente detrás de la misma interfaz.
+- **Fuera:** cambiar la API HTTP o sus rutas.
+- **Criterio de salida:** `go build ./cmd/tui` y `go build ./cmd/server` pasan;
+  `go list -deps ./cmd/tui` no incluye `pgx`; `go test ./...` sigue verde; CI
+  compila ambos binarios.
+- **Prerrequisitos:** ninguno.
+- **Riesgos:** un movimiento grande de archivos rompe imports y el historial de
+  `git blame`. Mitigación: un MR solo de movimiento, sin cambios de lógica.
+
+### C1 · Exposición en el descubrimiento
+
+- **Objetivo:** saber en qué dirección escucha cada servicio.
+- **Alcance:** `parseListening` devuelve dirección y puerto; cada puerto lleva un
+  ámbito: `loopback`, `red` (IP concreta no loopback) o `todas` (`0.0.0.0`,
+  `::`, `*`). `inventory --json` agrega ese campo.
+- **Fuera:** saber si el puerto es alcanzable desde internet (firewall, NAT, IP
+  pública). Queda como mejora: el ámbito "todas" es una señal, no una prueba.
+- **Criterio de salida:** tests con `0.0.0.0:23`, `127.0.0.1:5432`, `[::]:22`,
+  `*:80`, `[::1]:631` y una IP de LAN; la TUI muestra el ámbito.
+- **Prerrequisitos:** C0.
+- **Riesgos:** formato de `ss` distinto entre versiones. Mitigación: fixtures
+  reales de más de una distro.
+
+### C2 · Detección con Trivy
+
+- **Objetivo:** reemplazar el catálogo fijo por detección en cada escaneo.
+- **Alcance:** `internal/detect` llama a Trivy (`rootfs` para el host, `image`
+  por contenedor) y traduce su JSON al modelo propio, con la misma interfaz que
+  `catalog/`. Binario de Trivy fijado por versión y checksum.
+  `scripts/gen-demo-catalog.sh` queda como respaldo offline y para `--fixtures`.
+- **Fuera:** leer trivy-db directamente desde Go (evaluar después si hace falta
+  más velocidad).
+- **Criterio de salida:** el contenedor mysql deja de mostrar "—"; un test
+  parsea un JSON de Trivy de fixture; la TUI muestra la versión que corrige.
+- **Prerrequisitos:** C0.
+- **Riesgos:** cadena de suministro de Trivy (incidente de marzo de 2026);
+  descarga de la base sin red. Mitigación: versión fijada, checksum, caché de
+  la base y aviso claro cuando está vieja.
+
+### C3 · Enriquecimiento: KEV y EPSS
+
+- **Objetivo:** marcar qué CVEs se explotan de verdad.
+- **Alcance:** `internal/enrich` descarga el catálogo KEV de CISA y el CSV de
+  EPSS de FIRST una vez al día a un caché local; cada CVE lleva `kev` y
+  `epss`.
+- **Fuera:** scoring compuesto propio.
+- **Criterio de salida:** con fixtures, un CVE del KEV queda marcado; sin red se
+  usa el caché y la TUI dice de qué fecha es.
+- **Prerrequisitos:** C2.
+- **Riesgos:** cambios de formato de las fuentes. Mitigación: tests con
+  fixtures y error explícito, nunca un "sin explotación" silencioso.
+
+### C4 · Revisiones de exposición del host
+
+- **Objetivo:** detectar brechas sin CVE.
+- **Alcance:** `internal/exposure` con tres revisiones para la demo: Telnet en
+  TCP 23 (alta si escucha en todas las interfaces, media si solo interna),
+  accesos SSH sin uso en mucho tiempo (`authorized_keys` + registro de últimos
+  accesos; umbral configurable, 2 años por defecto; severidad media) y servicios
+  que escuchan en todas las interfaces (media). Cada hallazgo lleva id,
+  severidad y la evidencia que lo sostiene.
+- **Fuera (siguiente iteración):** FTP, rlogin, SNMP con comunidad pública,
+  SMBv1, bases de datos y APIs de administración expuestas, TLS vencido o
+  antiguo, software fuera de soporte, secretos y `.git` en rutas web, cuentas
+  locales inactivas y reinicios pendientes.
+- **Criterio de salida:** tests con fixtures por revisión; la TUI los muestra
+  junto a los CVEs.
+- **Prerrequisitos:** C1.
+- **Riesgos:** `lastlog` no existe en todas las distros. Mitigación: probar
+  `lastlog`, `lastlog2` y `wtmp`, y decir cuál se usó.
+
+### C5 · Historial y diff de escaneos
+
+- **Objetivo:** responder "¿qué cambió desde el último escaneo?".
+- **Alcance:** cada escaneo se guarda en SQLite con fecha; el diff marca nuevo,
+  resuelto y cambiado (por ejemplo, un CVE que entra al KEV).
+- **Criterio de salida:** dos escaneos de fixture producen el diff esperado.
+- **Prerrequisitos:** C0, C2.
+
+### C6 · TUI priorizada
+
+- **Objetivo:** que la pantalla principal sea la respuesta, no el inventario.
+- **Alcance:** dos listas, **Actuar ahora** (expuesto + alta o crítica +
+  explotación activa por KEV, EPSS sobre un umbral configurable o noticia) y
+  **Revisar después** (el resto); detalle con la opinión de cada fuente por
+  separado y la versión que corrige; vista de novedades del diff. Además,
+  filtro de severidad configurable (ALTA por defecto, flag, variable y tecla
+  `s`), con línea de ocultos y la excepción de KEV. Reutiliza `model.go`,
+  `update.go` y `view.go`.
+- **Criterio de salida:** golden test 100x30; `inventory --json` y la TUI
+  muestran lo mismo; con todo al día la pantalla lo dice sin quedar vacía.
+- **Prerrequisitos:** C1 a C5.
+
+### C7 · Noticias por CVE con contexto de país (después de la demo)
+
+- **Objetivo:** el diferenciador: saber si un CVE se está explotando y dónde.
+- **Alcance:** alertas del CSIRT Nacional de Chile (bajo la ANCI) que mencionen
+  el CVE, como marca "alertado en Chile"; luego otras fuentes y países. Hacker
+  News queda como fuente secundaria.
+- **Criterio de salida:** un CVE alertado por el CSIRT aparece marcado y sube a
+  "Actuar ahora" si además está expuesto.
+- **Prerrequisitos:** C3, C6.
+- **Riesgos:** falta confirmar si el CSIRT publica un feed o si hay que leer su
+  sitio; páginas que cambian de formato. Mitigación: lector aislado con tests de
+  fixture y aviso cuando falla.
+
+### C8 · Ejecución continua e integración con el SIEM (después de la demo)
+
+- **Objetivo:** que el escáner vigile solo y avise.
+- **Alcance:** modo en segundo plano con tareas periódicas (sincronizar
+  fuentes, escanear, comparar, avisar); dos niveles de aviso (alerta inmediata y
+  resumen diario); salida por webhook o syslog hacia Wazuh; estados de triage
+  (nuevo, en revisión, mitigado, riesgo aceptado).
+- **Prerrequisitos:** C5, C6.
+- **Riesgos:** ruido. Mitigación: solo "Actuar ahora" genera alerta inmediata.
 
 ## Track B: Calidad / deuda técnica (transversal)
 
@@ -205,13 +376,20 @@ requisitos del MVP.
 
 | Orden | Trabajo | Enfoque |
 | --- | --- | --- |
-| 1 | F0 | Cerrar la base verificable y los bugs P0. |
-| 2 | F1 | Enriquecer CVEs con vendor, product y CVSS. |
-| 3 | F2 | Watchlist y matching determinista. |
-| 4 | F3 | Panel local server-rendered. |
-| 5 | F4 | Endurecer y desplegar si aporta. |
-| 6 | F5 | Alertas por email o webhook. |
-| 7 | F6 | Cruce noticias-CVEs. |
+| Hecho | F0, F1 | Base verificable y enriquecimiento de CVEs (P0 a P2). |
+| Hecho | Demo de inventario local | `add-local-inventory-tui`: systemd, dpkg, podman, `ss`, catálogo offline y TUI. |
+| 1 | C0 | Separar `cmd/tui` y `cmd/server`; `store.Store` con SQLite. |
+| 2 | C1 | Ámbito de escucha de cada puerto. |
+| 3 | C2 | Detección con Trivy en vez del catálogo fijo. |
+| 4 | C3 | KEV y EPSS. |
+| 5 | C4 | Telnet, SSH sin uso y servicios en todas las interfaces. |
+| 6 | C5 | Historial y diff de escaneos. |
+| 7 | C6 | TUI priorizada. **Primera demo usable.** |
+| 8 | C7 | Noticias por CVE con contexto de país (CSIRT Nacional). |
+| 9 | F2 | Watchlist alimentada por el escaneo. |
+| 10 | F3 | Panel local server-rendered (`cmd/server`). |
+| 11 | C8 | Ejecución continua, avisos y envío a Wazuh. |
+| 12 | F4, F5 | Endurecer y desplegar si aporta; alertas por email o webhook. |
 | Transversal | B1 a B8 | Deuda técnica según necesidad real. |
 
 B1 a B8 pueden adelantarse si desbloquean una fase. La tabla es una secuencia de
@@ -224,13 +402,28 @@ dependencias, no una obligación rígida.
 - Microservicios, multi-región y workspaces.
 - Scoring con ML o modelos de riesgo propietarios.
 - Deploy público del panel sin auth.
-- Integraciones con Jira, Slack o Discord en este MVP.
+- Integraciones con Jira, Slack o Discord en este MVP (Wazuh por webhook o
+  syslog entra en C8).
+- Módulos en otros lenguajes (se evaluó Rust para el análisis rápido; todo
+  queda en Go).
+- Organizaciones, dashboards web configurables y resúmenes con IA al estilo
+  OpenCVE, al menos hasta después de C8.
+- Escaneo remoto de muchas máquinas por SSH al estilo Vuls: el binario corre en
+  cada máquina.
 
 ## Referencias
 
-- [`DESIGN.md`](DESIGN.md): diseño aprobado en esta sesión, con modelo de datos,
+- [`DESIGN.md`](DESIGN.md): diseño del panel (Track A), con modelo de datos,
   matching, UI y criterios de éxito.
+- [`docs/reviews/`](docs/reviews/README.md): revisiones de diseño e ingeniería
+  del panel (histórico, 2026-12-01).
 - [`TODO.md`](TODO.md): lista accionable por prioridad, con archivos y criterios.
 - `feed-api/docs/designs/visibility-policy-engine.md`: diseño previo del mismo
   problema en otro repo. Se reusan las ideas de stack, match modes y dos
   columnas, no el alcance de reglas y ledger.
+- Documento "Vuls a fondo y API CVE Noticias" (Claude Docs, 2026-12-03):
+  fuentes y JSON de Vuls, módulos de OpenCVE y Trivy, revisiones de exposición,
+  arquitectura y estructura del repo.
+- [Vuls](https://github.com/future-architect/vuls),
+  [OpenCVE](https://docs.opencve.io/), [Trivy](https://trivy.dev/) y el
+  [aviso de seguridad de Trivy de marzo de 2026](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23).

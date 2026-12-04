@@ -333,5 +333,7 @@ cerrada; cualquier evolución del inventario local se abre como cambio nuevo.
 
 - [x] Abrir `/opsx-propose "inventario local de servicios y matching de CVEs"`.
   Se materializó como `add-local-inventory-tui` y se archivó el 2026-12-03.
-- [ ] Decidir si el descubrimiento reemplaza o complementa la watchlist.
+- [x] Decidir si el descubrimiento reemplaza o complementa la watchlist.
+  Decidido 2026-12-03: lo complementa; el escaneo alimenta entradas `exact` y la
+  watchlist manual cubre lo que no se escanea. Ver `ROADMAP.md` (F2).
 - [ ] Evaluar comparación de versiones en runtime y sync real de CVEs.

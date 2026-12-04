@@ -13,7 +13,7 @@ cursor, backfill de CVEs viejas y dos comandos de demo local (`inventory` y
 necesidad de base de datos.
 
 El proyecto está en construcción: la API, los syncs y el enriquecimiento de CVEs
-funcionan; el panel web y la edición de la watchlist llegan en P4 (el esquema ya
+funcionan; el panel web y la edición de la watchlist llegan en F3 (el esquema ya
 está creado; ver [Límites conocidos](#límites-conocidos)).
 
 ## Arranque rápido
@@ -79,7 +79,7 @@ entorno del proceso. Las variables de entorno tienen prioridad sobre `.env`.
 | `SERVER_PORT` | `8080` | Puerto HTTP. |
 | `SERVER_BIND` | vacío (todas las interfaces) | Interfaz de escucha. `.env.example` usa `127.0.0.1`; vacío escucha en todas. |
 | `API_KEY` | vacío | Token Bearer para `POST`. Si está vacío, los `POST` responden `503`. |
-| `PANEL_ENABLED` | `false` | Activa el panel web local (las rutas llegan en P4). Si es `true`, `SERVER_BIND` debe ser loopback. |
+| `PANEL_ENABLED` | `false` | Activa el panel web local (las rutas llegan en F3). Si es `true`, `SERVER_BIND` debe ser loopback. |
 | `SHUTDOWN_TIMEOUT` | `10s` | Presupuesto máximo para drenar HTTP y syncs al recibir SIGTERM/SIGINT. Un valor inválido o no positivo impide arrancar. |
 | `HN_MAX_ITEMS` | `50` | Noticias máximas por categoría en cada sync. |
 | `HN_WORKERS` | `8` | Workers concurrentes del sync de HN. |
@@ -188,7 +188,7 @@ DATABASE_URL=... go run . backfill-cves --limit 100
 Cada corrida imprime `CVEs enriquecidas: N`. Si alguna consulta o escritura
 falla, la fila queda sin cambios, el error se registra y el comando termina con
 código 1 después de procesar el resto. La tabla `sync_runs` se crea en `000005`
-para la frescura del panel de P4; en P2 todavía no se escriben filas.
+para la frescura del panel de F3; en P2 todavía no se escriben filas.
 
 ## API
 
@@ -441,9 +441,9 @@ y guion en [`docs/demo/README.md`](docs/demo/README.md).
 
 - **Panel y watchlist sin UI.** El esquema (`watchlist_items`, `watchlist_aliases`,
   `cve_products`, `sync_runs`) existe desde P2, pero el store, el matching y las
-  pantallas llegan en P3/P4. Las alertas siguen en P5.
+  pantallas llegan en F2/F3. Las alertas siguen en F5.
 - **`sync_runs` sin escritor.** La tabla se crea en `000005`; las corridas se
-  registrarán cuando el panel necesite mostrar frescura (P4).
+  registrarán cuando el panel necesite mostrar frescura (F3).
 - **Sync exclusivo por proceso.** El mutex evita dos syncs en la misma
   instancia, pero no coordina varias instancias contra la misma base.
 - **NVD cubre una ventana.** Cada sync pide `CVE_SYNC_DAYS` días; las CVEs
