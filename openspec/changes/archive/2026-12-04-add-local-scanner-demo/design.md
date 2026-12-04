@@ -58,10 +58,10 @@ disponible, y el detalle muestra todas.
 ### D6. Regla de priorización
 
 Un hallazgo va a **Actuar ahora** si el servicio escucha en `todas` o `red`,
-la severidad es alta o crítica, y hay explotación activa (KEV, o EPSS sobre un
-umbral configurable). Un hallazgo de exposición alta (Telnet en `todas`) también
-va a Actuar ahora. Todo lo demás va a **Revisar después**. La regla vive en una
-función pura con tests de tabla.
+la severidad es alta o crítica, y hay explotación activa (KEV, noticia de
+explotación o EPSS sobre un umbral configurable; por defecto 0.5). Un hallazgo
+de exposición alta (Telnet en `todas`) también va a Actuar ahora. Todo lo demás
+va a **Revisar después**. La regla vive en una función pura con tests de tabla.
 
 ### D7. Fixtures para la demo
 
@@ -79,7 +79,8 @@ guardadas en `demo/`, además del catálogo JSON actual.
 
 ## Open Questions
 
-- Umbral de EPSS por defecto para "Actuar ahora".
+- Umbral de EPSS por defecto: decidido en 0.5, configurable en
+  `priority.DefaultEPSSThreshold` y documentado en la TUI.
 - Relación escaneo–watchlist: decidida el 2026-12-03. El escaneo complementa la
   watchlist, crea entradas `exact` por servicio y se reemplaza en cada corrida;
   la watchlist manual cubre lo que el escaneo no ve. Se implementa en F2.

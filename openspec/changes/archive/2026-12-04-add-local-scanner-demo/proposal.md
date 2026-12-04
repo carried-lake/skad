@@ -1,8 +1,9 @@
 # Proposal
 
 > Estado 2026-12-04: C0 (estructura + SQLite), C1 (ámbito de escucha), C2
-> (detección con Trivy), C3 (KEV/EPSS), C4 (exposición del host) y C5
-> (historial y diff) están implementados. C6 sigue pendiente.
+> (detección con Trivy), C3 (KEV/EPSS), C4 (exposición del host), C5
+> (historial y diff) y C6 (TUI priorizada y filtro de severidad) están
+> implementados. La primera demo usable queda cerrada.
 
 ## Why
 
@@ -40,8 +41,9 @@ Límites al proponer el cambio (2026-12-03); C0 y C1 ya los corrigieron:
 - **Exposición del host:** Telnet en TCP 23, accesos SSH sin uso y servicios
   en todas las interfaces, con severidad y evidencia.
 - **Historial:** cada escaneo se guarda y se compara con el anterior.
-- **TUI:** la pantalla principal pasa a dos listas, **Actuar ahora** y
-  **Revisar después**, con detalle por fuente y vista de novedades.
+- **TUI (C6, hecho):** la pantalla principal pasa a dos listas, **Actuar
+  ahora** y **Revisar después**, con filtro de severidad, detalle por fuente y
+  vista de novedades. El inventario por servicio queda en la tecla `v`.
 
 ## Capabilities
 

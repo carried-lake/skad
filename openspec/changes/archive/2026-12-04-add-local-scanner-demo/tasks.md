@@ -185,8 +185,21 @@ o test). Tests primero donde se indique.
 
 ## 8. Cierre
 
-- [ ] 8.1 `go test ./... -race`, `go vet ./...`, `gofmt` sobre archivos
+- [x] 8.1 `go test ./... -race`, `go vet ./...`, `gofmt` sobre archivos
   versionados y `go build ./cmd/...` limpios; pipeline verde.
-- [ ] 8.2 Actualizar `README.md`, `docs/demo/` y `TODO.md` (sección C) con la
+  Evidencia 2026-12-04: con Go 1.27.4, `go test ./... -race -count=1` verde en
+  los 18 paquetes con tests, `go vet ./...` sin salida,
+  `git ls-files -z '*.go' | xargs -0 gofmt -l` sin archivos y
+  `go build ./cmd/...` limpio. El pipeline remoto queda pendiente del push; el
+  job local ejecuta los mismos cuatro comandos que `.gitlab-ci.yml`.
+- [x] 8.2 Actualizar `README.md`, `docs/demo/` y `TODO.md` (sección C) con la
   evidencia. Al cerrar el cambio, sincronizar los specs de `local-inventory` e
   `inventory-tui` con `/opsx-sync` en vez de editarlos a mano.
+  Evidencia 2026-12-04: `README.md` documenta `TUI_MIN_SEVERITY`,
+  `--min-severity`, KEV/EPSS y la pantalla priorizada; `docs/demo/README.md`
+  cubre el filtro y los atajos, y `TODO.md` tiene la entrada C6 con evidencia.
+  `openspec status --change add-local-scanner-demo --json` muestra
+  `isComplete:true`; los cinco deltas (`host-exposure`, `inventory-tui`,
+  `local-inventory`, `scan-history`, `vuln-detection`) ya están reflejados en
+  `openspec/specs/` (mismos `### Requirement:` y escenarios, sync idempotente
+  sin cambios) y `openspec validate --specs` pasa 8/8.
