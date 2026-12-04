@@ -16,6 +16,7 @@ import (
 	"github.com/fabian/api-noticias-y-cves/internal/enrich"
 	"github.com/fabian/api-noticias-y-cves/internal/exposure"
 	"github.com/fabian/api-noticias-y-cves/internal/history"
+	"github.com/fabian/api-noticias-y-cves/internal/news"
 	"github.com/fabian/api-noticias-y-cves/internal/priority"
 	"github.com/fabian/api-noticias-y-cves/internal/store"
 )
@@ -47,6 +48,8 @@ type Options struct {
 	Saver Saver
 	// Enricher agrega KEV y EPSS; nil desactiva el enriquecimiento.
 	Enricher *enrich.Enricher
+	// News marca las CVEs alertadas por el CSIRT; nil desactiva la fuente.
+	News *news.Loader
 	// Exposure revisa Telnet, SSH sin uso y servicios expuestos; nil lo desactiva.
 	Exposure *exposure.Options
 	// MinSeverity filtra los hallazgos por nivel; cero usa ALTA.
@@ -83,6 +86,7 @@ type Bundle struct {
 type Output struct {
 	*discovery.Inventory
 	Findings []exposure.Finding `json:"findings"`
+	Sources  []store.Source     `json:"sources,omitempty"`
 	Changes  *history.Diff      `json:"changes,omitempty"`
 	Priority priority.Report    `json:"priority"`
 	Hidden   priority.Hidden    `json:"hidden"`
@@ -107,7 +111,8 @@ func (b *Bundle) Output() Output {
 	if report.LevelLabel == "" {
 		report.LevelLabel = b.MinSeverity.Normalize().Label()
 	}
-	return Output{Inventory: b.Inventory, Findings: findings, Changes: b.Diff,
+	return Output{Inventory: b.Inventory, Findings: findings,
+		Sources: append([]store.Source{}, b.Sources...), Changes: b.Diff,
 		Priority: report, Hidden: report.Hidden}
 }
 
@@ -158,6 +163,7 @@ func Load(ctx context.Context, opts Options) (*Bundle, error) {
 	}
 
 	bundle.enrich(ctx, opts.Enricher)
+	bundle.loadNews(ctx, opts.News)
 	bundle.reviewExposure(ctx, opts.Exposure, runner)
 	bundle.buildPriority(ctx, opts)
 
@@ -353,6 +359,8 @@ func buildCandidates(inv *discovery.Inventory, findings []exposure.Finding, cves
 			Exposed:          info.exposed,
 			KEV:              cve.KEV,
 			KEVDateAdded:     cve.KEVDateAdded,
+			Alerted:          len(cve.Alerts) > 0,
+			Alerts:           cve.Alerts,
 			EPSS:             cve.EPSS,
 			EPSSPercentile:   cve.EPSSPercentile,
 			FixedVersion:     cve.FixedVersion,
@@ -560,6 +568,37 @@ func (b *Bundle) enrich(ctx context.Context, enricher *enrich.Enricher) {
 		b.Sources = append([]store.Source{}, result.Sources...)
 		b.Warnings = append(b.Warnings, result.Warnings...)
 	}
+}
+
+func (b *Bundle) loadNews(ctx context.Context, loader *news.Loader) {
+	if loader == nil || b.Catalog == nil {
+		return
+	}
+	products := catalogProductKeys(b.Inventory)
+	if len(products) == 0 {
+		return
+	}
+
+	cves, err := b.Catalog.ByProducts(ctx, products)
+	if err != nil {
+		b.Warnings = append(b.Warnings, "no se pudo leer el catálogo para cruzar alertas: "+err.Error())
+		return
+	}
+	ids := make([]string, 0, len(cves))
+	for _, cve := range cves {
+		ids = append(ids, cve.CVEID)
+	}
+
+	result, err := loader.Load(ctx, ids)
+	if err != nil {
+		b.Warnings = append(b.Warnings, "noticias CSIRT: "+err.Error())
+		return
+	}
+	b.Catalog = news.Wrap(b.Catalog, result.Marks)
+	if !result.Source.UpdatedAt.IsZero() {
+		b.Sources = append(b.Sources, result.Source)
+	}
+	b.Warnings = append(b.Warnings, result.Warnings...)
 }
 
 func catalogProductKeys(inv *discovery.Inventory) []string {

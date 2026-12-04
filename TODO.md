@@ -470,9 +470,9 @@ antes, test que pasa después o comando ejecutado con su salida.
 
 ## C: escáner local y primera demo usable
 
-Prioridad actual (ver Track C en `ROADMAP.md`). C0 a C6 están cerrados y con
-ellos la primera demo usable; C7/C8 vienen después. Cada ítem sigue la regla del
-archivo: no se marca hecho sin evidencia.
+Prioridad actual (ver Track C en `ROADMAP.md`). C0 a C7 están cerrados; la
+primera demo usable fue C6 y C7 agrega el contexto de país. C8 viene después de
+F2/F3. Cada ítem sigue la regla del archivo: no se marca hecho sin evidencia.
 
 ### [x] C0.1 Separar binarios en `cmd/` y lógica en `internal/`
 
@@ -750,14 +750,41 @@ archivo: no se marca hecho sin evidencia.
   `go test ./... -race -count=1`, `go vet ./...`, `go build ./cmd/...` y
   `gofmt -l cmd internal` limpios.
 
-### [ ] C7 Noticias por CVE con contexto de país (después de la demo)
+### [x] C7 Noticias por CVE con contexto de país (después de la demo)
 
 - **Contenido:** alertas del CSIRT Nacional de Chile que mencionen el CVE, como
   marca "alertado en Chile"; Hacker News como fuente secundaria.
 - **Primer paso:** confirmar si `csirt.gob.cl` publica un feed (RSS, JSON) o hay
   que leer su sitio.
+  **Hecho 2026-12-04:** publica API v1 sin auth en
+  `https://csirt.gob.cl/api/v1/alerts/` (con `from_date`, `to_date`, `page`,
+  `page_size`; límite declarado de 10 req/min) y RSS en
+  `https://csirt.gob.cl/rss/alertas`. La API trae `vulnerabilities[].code` con
+  los CVE; el RSS no. El cambio OpenSpec `add-csirt-cve-news` queda propuesto
+  con la API como fuente y Hacker News fuera de esta iteración.
 - **Aceptación:** un CVE alertado por el CSIRT queda marcado y sube a "Actuar
   ahora" si además está expuesto.
+- **Hecho 2026-12-04:** `internal/news` consulta la API v1 del CSIRT con ventana
+  de 90 días, `page_size=100`, tope de 20 páginas y límite de 10 req/min; cruza
+  solo `vulnerabilities[].code` y guarda `demo/csirt-alerts.json` como fixture
+  real (AVC26-00739 menciona CVE-2026-93546 del catálogo de demo). La respuesta
+  se cachea 24 h en `source_cache` (`csirt`); sin red se usa el caché con aviso
+  y sin caché la fuente queda no disponible, nunca "sin alertas". La marca
+  viaja por `catalog.Alert`/`CVE.Alerts`, `priority.Candidate` (`alerted`,
+  `alerts`) y el contrato JSON (candidatos + `sources`), y la TUI muestra `CL`,
+  `CSIRT Chile`, fecha, título y URL en detalle y popup. Evidencia:
+  `go test ./internal/news` verde (parser, paginación, tope, dedupe, caché
+  fresca/vencida/offline, fixture, límite y `Wrap`);
+  `TestDecideCVEConAlertaCSIRT` (expuesto+ALTA+alerta → actuar; alerta sola no
+  promueve) y `TestBuildExcepcionAlertaCSIRT`; `TestLoadMarcaAlertasDelCSIRT`,
+  `TestOutputIncluyeAlertaYFuenteCSIRT`, `TestFilaYDetalleMarcanAlertaCSIRT`,
+  `TestDetalleSinFuenteCSIRTNoAfirmaSinAlerta` y
+  `TestConsistenciaTUIYJSONConAlertaCSIRT`. Prueba real:
+  `go run ./cmd/tui inventory --fixtures --json` devolvió
+  `CVE-2026-93546` con `alerted:true` y la alerta `AVC26-00739` (2026-10-13), y
+  `sources` incluyó `csirt` con fecha `2026-12-01`. `go test ./... -race
+  -count=1`, `go vet ./...`, `go build ./cmd/...` y `gofmt` sobre archivos
+  versionados quedaron limpios.
 
 ### [ ] C8 Ejecución continua y envío a Wazuh (después de la demo)
 
@@ -891,8 +918,8 @@ Va después de C7 (ver Secuenciación en `ROADMAP.md`).
 
 - [x] Track C: C0 (estructura, SQLite), C1 (ámbito de escucha), C2
   (detección con Trivy), C3 (KEV/EPSS), C4 (exposición del host), C5
-  (historial y diff) y C6 (TUI priorizada y filtro de severidad) cerrados con
-  evidencia en sus entradas.
+  (historial y diff), C6 (TUI priorizada y filtro de severidad) y C7 (alertas
+  del CSIRT por CVE) cerrados con evidencia en sus entradas.
 - [x] Demo de inventario local cerrada (pre-C0): `go run . tui` e
   `inventory --json` con systemd, dpkg, podman y `ss`, catálogo offline del
   Debian Security Tracker y 12 productos curados. Cambio OpenSpec archivado como

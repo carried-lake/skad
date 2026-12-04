@@ -1,0 +1,4225 @@
+{
+  "count": 3,
+  "items": [
+    {
+      "category": "alertas",
+      "related_files": [],
+      "related_links": [],
+      "title": "Starlink - Campaña Fraudulenta",
+      "code": "ACF26-01240",
+      "alert_class": "Alerta",
+      "incident_type": "Campaña Fraudulenta",
+      "tlp": "TLP:CLEAR",
+      "general_description": "Desde el CSIRT Nacional, compartimos información relacionada a una o más campañas de fraude observadas recientemente y en estado activo.",
+      "specific_description": "Se trata de una modalidad de fraude en la que se suplanta a Starlink para sustraer datos de usuarios.El fraude logra su credibilidad utilizando sin autorización la imagen corporativa y logos de la empresa.Recuerda siempre que los mensajes y llamadas de phishing intentan asustarte o generar una sensación de urgencia.No compartiremos IP que provengan de Google, CloudFlare, Microsoft, Digital Ocean u Oracle, entre otros, puesto que podemos ocasionar falsos positivos.",
+      "updates": [],
+      "date": "2026-12-01T17:42:00Z",
+      "latest_revision_created_at": "2026-12-02T12:35:51.190Z",
+      "affected_entities": [],
+      "iocs": [
+        {
+          "ioc_type": "url",
+          "value": "https://www.starlinkchile.us/",
+          "comment": null
+        }
+      ],
+      "evidences": [
+        {
+          "image": "https://media.anci.gob.cl/original_images/2026-12-01_14h41_50.png",
+          "caption": ""
+        }
+      ],
+      "vulnerable_products": [],
+      "vulnerabilities": [],
+      "mitigation": ""
+    },
+    {
+      "category": "alertas",
+      "related_files": [],
+      "related_links": [
+        {
+          "name": "PHP - Aviso oficial de seguridad",
+          "url": "https://www.php.net/archive/2026.php#2026-10-21-5"
+        },
+        {
+          "name": "CVE-2026-109618 - Aviso de seguridad",
+          "url": "https://github.com/php/php-src/security/advisories/GHSA-w8hw-w9fx-j79w"
+        },
+        {
+          "name": "CVE-2026-109619 - Aviso de seguridad",
+          "url": "https://github.com/php/php-src/security/advisories/GHSA-6wmf-4rv5-p3rp"
+        }
+      ],
+      "title": "PHP - Vulnerabilidad Crítica",
+      "code": "AVC26-00740",
+      "alert_class": "Alerta",
+      "incident_type": "Vulnerabilidad Crítica",
+      "tlp": "TLP:CLEAR",
+      "general_description": "Desde el CSIRT Nacional, informamos acerca de una o más vulnerabilidades que podrían afectar seriamente a sistemas e infraestructura de proveedores de servicios esenciales y operadores de importancia vital.",
+      "specific_description": "Compartimos información publicada por el equipo de desarrollo de PHP sobre dos vulnerabilidades críticas, identificadas como CVE-2026-109618 y CVE-2026-109619, conocidas como PHP2Shell, que afectan al lenguaje de programación PHP. Estas vulnerabilidades podrían permitir a un atacante remoto no autenticado ejecutar código arbitrario en servidores web afectados, mediante condiciones de corrupción de memoria y utilización de referencias a memoria previamente liberada (Use-After-Free).Las vulnerabilidades afectan a distintas implementaciones de PHP, incluidas PHP-FPM, Apache con mod_php, php-cgi, FrankenPHP y LiteSpeed. Se ha demostrado la ejecución remota de código en entornos que utilizan mod_php, incluso antes del procesamiento del código de la aplicación. Adicionalmente, se han publicado pruebas de concepto (PoC), lo que incrementa el riesgo de explotación de los sistemas vulnerables.Investigadores de Amazon Threat Intelligence informaron haber identificado intentos de explotación desde el 17 de octubre de 2026, cuatro días antes de la divulgación pública de las vulnerabilidades. Posteriormente, distintos proveedores de seguridad han observado nuevas actividades de explotación dirigidas a servidores web vulnerables.Adicionalmente, el 23 de octubre de 2026, el equipo de desarrollo de PHP informó sobre una tercera vulnerabilidad relacionada, identificada como CVE-2026-115560, que podría permitir ejecución remota de código bajo condiciones específicas de configuración y procesamiento de sesiones. Esta vulnerabilidad requiere que una aplicación utilice session.serialize_handler configurado como php_binary o php_serialize, lo cambie a php durante la ejecución mediante ini_set() antes de iniciar una sesión y mantenga habilitada la funcionalidad session.upload_progress.Esta nueva vulnerabilidad puede afectar incluso a instalaciones que ya incorporaron las actualizaciones de seguridad del 21 de octubre de 2026. El fabricante informó que publicará una corrección en su próximo ciclo ordinario de actualizaciones.",
+      "updates": [
+        {
+          "date": "2026-10-23T17:37:00Z",
+          "content": "Se incorporaron antecedentes sobre intentos de explotación de PHP2Shell observados desde el 17 de octubre de 2026, así como la identificación de una nueva vulnerabilidad relacionada, CVE-2026-115560, que afecta al procesamiento de sesiones PHP y cuya corrección se encuentra pendiente. Adicionalmente, se complementan las recomendaciones de mitigación, destacando la desactivación temporal de session.upload_progress.enabled y la revisión retrospectiva de registros de seguridad."
+        }
+      ],
+      "date": "2026-10-21T15:47:00Z",
+      "latest_revision_created_at": "2026-11-26T20:57:53.035Z",
+      "affected_entities": [],
+      "iocs": [],
+      "evidences": [],
+      "vulnerable_products": [
+        {
+          "name": "PHP",
+          "versions": [
+            "Anteriores a 8.5.12",
+            "Anteriores a 8.4.27",
+            "Anteriores a 8.3.36",
+            "Anteriores a 8.2.35",
+            "PHP 8.1 y anteriores"
+          ]
+        }
+      ],
+      "vulnerabilities": [
+        {
+          "code": "CVE-2026-109618",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-109618",
+          "cvss": "9.2",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-109619",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-109619",
+          "cvss": "9.2",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-115560",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-115560",
+          "cvss": "Pendiente",
+          "epss": null
+        }
+      ],
+      "mitigation": "El equipo de desarrollo de PHP publicó actualizaciones de seguridad el 21 de octubre de 2026 y recomienda su instalación inmediata, señalando que las medidas de mitigación disponibles son temporales y no garantizan una protección completa frente a CVE-2026-109618 y CVE-2026-109619.Las versiones corregidas para estas dos vulnerabilidades corresponden a:PHP 8.5: actualizar a 8.5.12.PHP 8.4: actualizar a 8.4.27.PHP 8.3: actualizar a 8.3.36.PHP 8.2: actualizar a 8.2.35.Para las versiones PHP 8.1 y anteriores, que se encuentran fuera de soporte oficial, se recomienda migrar a una versión compatible y actualizada o verificar con el proveedor la disponibilidad de parches de seguridad específicos. El fabricante también ha proporcionado correcciones mínimas de código fuente para las ramas 7.4, 8.0 y 8.1, sin que ello implique la extensión de su soporte oficial.Adicionalmente, se recomienda adoptar las siguientes medidas:Configurar session.upload_progress.enabled=0 y reiniciar todos los procesos correspondientes, como medida preventiva frente a CVE-2026-115560 y determinados vectores de CVE-2026-109619. Esta configuración debe aplicarse mediante php.ini o la configuración administrativa del servidor, antes del procesamiento de las solicitudes HTTP. Si la medida ya fue implementada, debe mantenerse hasta la publicación de la nueva corrección.Establecer límites restrictivos para las solicitudes HTTP, especialmente para el tamaño de los datos enviados mediante POST, la cantidad de parámetros, los encabezados y las cargas de archivos.En sistemas que aún no incorporan las actualizaciones del 21 de octubre, evaluar la configuración administrativa de memory_limit=-1, de acuerdo con las recomendaciones del fabricante, para reducir determinados escenarios de explotación de CVE-2026-109618. Esta medida debe complementarse con controles de memoria a nivel del sistema operativo o contenedor, considerando su posible impacto en la disponibilidad del servicio.En PHP 8.5, configurar fatal_error_backtraces=0 y reiniciar los procesos para mitigar uno de los vectores conocidos de CVE-2026-109619 mientras se implementa la actualización correspondiente.Mantener habilitadas y actualizadas las reglas de protección del firewall de aplicaciones web (WAF), verificando su cobertura frente a las vulnerabilidades identificadas. Se debe considerar que determinadas reglas pueden depender de la configuración de PHP, por lo que no reemplazan las actualizaciones de seguridad.Revisar retrospectivamente los registros de servidores web, PHP y dispositivos de seguridad desde el 17 de octubre de 2026, prestando especial atención a solicitudes HTTP POST anómalas, cargas de archivos multipart, errores de memoria, ejecución inesperada de procesos y posibles intentos de explotación.Mantener seguimiento de los comunicados oficiales del equipo de desarrollo de PHP para implementar oportunamente la corrección de CVE-2026-115560.Se enfatiza que las actualizaciones publicadas el 21 de octubre de 2026 corrigen CVE-2026-109618 y CVE-2026-109619, pero no solucionan CVE-2026-115560. Por ello, se recomienda mantener las medidas preventivas indicadas hasta la publicación de la corrección correspondiente."
+    },
+    {
+      "category": "alertas",
+      "related_files": [],
+      "related_links": [
+        {
+          "name": "October 2026 Security Updates",
+          "url": "https://msrc.microsoft.com/update-guide/releaseNote/2026-Oct"
+        }
+      ],
+      "title": "Microsoft Update Tuesday 2026 Octubre - Vulnerabilidad Crítica",
+      "code": "AVC26-00739",
+      "alert_class": "Alerta",
+      "incident_type": "Vulnerabilidad Crítica",
+      "tlp": "TLP:CLEAR",
+      "general_description": "Desde el CSIRT Nacional, informamos acerca de una o más vulnerabilidades que podrían afectar seriamente a sistemas e infraestructura de proveedores de servicios esenciales y operadores de importancia vital.",
+      "specific_description": "Compartimos una serie de vulnerabilidades publicadas por Microsoft como parte de su Update Tuesday correspondiente a octubre de 2026.",
+      "updates": [],
+      "date": "2026-10-13T19:30:00Z",
+      "latest_revision_created_at": "2026-10-14T12:27:26.400Z",
+      "affected_entities": [],
+      "iocs": [],
+      "evidences": [],
+      "vulnerable_products": [
+        {
+          "name": "Windows Projected File System",
+          "versions": []
+        },
+        {
+          "name": "Microsoft PowerShell",
+          "versions": []
+        },
+        {
+          "name": "Windows SMB Server",
+          "versions": []
+        },
+        {
+          "name": "Windows Storage Spaces Controller",
+          "versions": []
+        },
+        {
+          "name": "Windows Encrypting File System (EFS)",
+          "versions": []
+        },
+        {
+          "name": "Windows Mobile Broadband",
+          "versions": []
+        },
+        {
+          "name": "Desktop Window Manager",
+          "versions": []
+        },
+        {
+          "name": "Windows Remote Access Service Infrastructure",
+          "versions": []
+        },
+        {
+          "name": "Windows Update",
+          "versions": []
+        },
+        {
+          "name": "Network Device Enrollment Service (NDES)",
+          "versions": []
+        },
+        {
+          "name": "Windows Partition Management Driver",
+          "versions": []
+        },
+        {
+          "name": "Windows PCI Bus Driver",
+          "versions": []
+        },
+        {
+          "name": "Microsoft Windows Search Component",
+          "versions": []
+        },
+        {
+          "name": ".NET Framework",
+          "versions": []
+        },
+        {
+          "name": "Windows Client License Service",
+          "versions": []
+        },
+        {
+          "name": "Windows Distributed File System (DFS)",
+          "versions": []
+        },
+        {
+          "name": "Windows Deployment Services",
+          "versions": []
+        },
+        {
+          "name": "Windows Failover Cluster",
+          "versions": []
+        },
+        {
+          "name": "Windows DHCP Server",
+          "versions": []
+        },
+        {
+          "name": "Windows Storage",
+          "versions": []
+        },
+        {
+          "name": "Microsoft Office Access",
+          "versions": []
+        },
+        {
+          "name": "Windows Fax and Scan Service",
+          "versions": []
+        },
+        {
+          "name": "Microsoft Office Word",
+          "versions": []
+        },
+        {
+          "name": "Windows Management Instrumentation",
+          "versions": []
+        },
+        {
+          "name": "Windows Assigned Access",
+          "versions": []
+        },
+        {
+          "name": "Windows Broadcast DVR User Service",
+          "versions": []
+        },
+        {
+          "name": "Windows Subsystem for Linux",
+          "versions": []
+        },
+        {
+          "name": "Windows NTFS",
+          "versions": []
+        },
+        {
+          "name": "Microsoft Office Excel",
+          "versions": []
+        },
+        {
+          "name": "Windows Print Spooler Components",
+          "versions": []
+        },
+        {
+          "name": "Azure Arc",
+          "versions": []
+        },
+        {
+          "name": "Windows Media Player",
+          "versions": []
+        },
+        {
+          "name": "HID class driver",
+          "versions": []
+        },
+        {
+          "name": "Windows Media",
+          "versions": []
+        },
+        {
+          "name": "Windows Raw Image Extension",
+          "versions": []
+        },
+        {
+          "name": "Windows Audio Service",
+          "versions": []
+        },
+        {
+          "name": "Windows Management Services",
+          "versions": []
+        },
+        {
+          "name": "Windows StateRepository API",
+          "versions": []
+        },
+        {
+          "name": "Servicing Stack Updates",
+          "versions": []
+        },
+        {
+          "name": "Windows Storage Port Driver",
+          "versions": []
+        },
+        {
+          "name": "Windows Resume",
+          "versions": []
+        },
+        {
+          "name": ".NET",
+          "versions": []
+        },
+        {
+          "name": "Windows Universal Disk Format File System Driver (UDFS)",
+          "versions": []
+        },
+        {
+          "name": "Microsoft Office",
+          "versions": []
+        },
+        {
+          "name": "Windows USB Print Driver",
+          "versions": []
+        },
+        {
+          "name": "Windows Graphics Kernel",
+          "versions": []
+        },
+        {
+          "name": "Windows Update Stack",
+          "versions": []
+        },
+        {
+          "name": "Microsoft Exchange Server",
+          "versions": []
+        },
+        {
+          "name": "Microsoft Bluetooth Driver",
+          "versions": []
+        },
+        {
+          "name": "ASP.NET Core",
+          "versions": []
+        },
+        {
+          "name": "RPC Endpoint Mapper Service",
+          "versions": []
+        },
+        {
+          "name": "Microsoft Office OneNote",
+          "versions": []
+        },
+        {
+          "name": "Microsoft PowerToys",
+          "versions": []
+        },
+        {
+          "name": "Windows Clipboard User Service",
+          "versions": []
+        },
+        {
+          "name": "Windows Network File System",
+          "versions": []
+        },
+        {
+          "name": "Windows WalletService",
+          "versions": []
+        },
+        {
+          "name": "Windows Volume Manager Extension Driver",
+          "versions": []
+        },
+        {
+          "name": "Network Policy Server (NPS)",
+          "versions": []
+        },
+        {
+          "name": "Microsoft Office Outlook",
+          "versions": []
+        },
+        {
+          "name": "Windows Text Shaping",
+          "versions": []
+        },
+        {
+          "name": "Azure Storage Library",
+          "versions": []
+        },
+        {
+          "name": "Windows DWM Core Library",
+          "versions": []
+        },
+        {
+          "name": "Windows Kernel",
+          "versions": []
+        },
+        {
+          "name": "Microsoft Failover Cluster Virtual Driver",
+          "versions": []
+        },
+        {
+          "name": "Windows Hyper-V",
+          "versions": []
+        },
+        {
+          "name": "Windows Win32K - GRFX",
+          "versions": []
+        },
+        {
+          "name": "Windows Event Logging Service",
+          "versions": []
+        },
+        {
+          "name": "Reliable Multicast Transport Driver (RMCAST)",
+          "versions": []
+        },
+        {
+          "name": "Windows Overlay Filter",
+          "versions": []
+        },
+        {
+          "name": "Windows Key Storage Provider",
+          "versions": []
+        },
+        {
+          "name": "Windows Quality of Service (QoS) Packet Scheduler",
+          "versions": []
+        },
+        {
+          "name": "Windows Network List Service",
+          "versions": []
+        },
+        {
+          "name": "Microsoft Local Security Authority Server (lsasrv)",
+          "versions": []
+        },
+        {
+          "name": "WebDAV",
+          "versions": []
+        },
+        {
+          "name": "Windows Bind Filter Driver",
+          "versions": []
+        },
+        {
+          "name": "Windows Direct Composition",
+          "versions": []
+        },
+        {
+          "name": "Windows Local Security Authority Subsystem Service (LSASS)",
+          "versions": []
+        },
+        {
+          "name": "Azure Active Directory",
+          "versions": []
+        },
+        {
+          "name": "Windows Bluetooth Port Driver",
+          "versions": []
+        },
+        {
+          "name": "Microsoft Input Method Editor (IME)",
+          "versions": []
+        },
+        {
+          "name": "Windows Imaging Component",
+          "versions": []
+        },
+        {
+          "name": "Microsoft Office Click-To-Run",
+          "versions": []
+        },
+        {
+          "name": "Windows Kernel-Mode Drivers",
+          "versions": []
+        },
+        {
+          "name": "Windows Push Notifications",
+          "versions": []
+        },
+        {
+          "name": "Windows Sysmain Service",
+          "versions": []
+        },
+        {
+          "name": "Mariner",
+          "versions": []
+        },
+        {
+          "name": "Microsoft Scripting Engine",
+          "versions": []
+        },
+        {
+          "name": "Windows Resource Management (MRM)",
+          "versions": []
+        },
+        {
+          "name": "Windows TCP/IP",
+          "versions": []
+        },
+        {
+          "name": "Windows Setup and Deployment",
+          "versions": []
+        },
+        {
+          "name": "Windows Host Guardian Service",
+          "versions": []
+        },
+        {
+          "name": "Windows Shell",
+          "versions": []
+        },
+        {
+          "name": "Windows Background Intelligent Transfer Service (BITS)",
+          "versions": []
+        },
+        {
+          "name": "Windows Message Queuing Queue Manager",
+          "versions": []
+        },
+        {
+          "name": "Microsoft Office SharePoint",
+          "versions": []
+        },
+        {
+          "name": "Windows Device Association Service",
+          "versions": []
+        },
+        {
+          "name": "Azure Key Vault",
+          "versions": []
+        },
+        {
+          "name": "Windows Autopilot",
+          "versions": []
+        },
+        {
+          "name": "Windows COM+ Event System Service",
+          "versions": []
+        },
+        {
+          "name": "Windows Error Reporting",
+          "versions": []
+        },
+        {
+          "name": "Windows Container Isolation FS Filter Driver (unionfs.sys)",
+          "versions": []
+        },
+        {
+          "name": "Windows Routing and Remote Access Service (RRAS)",
+          "versions": []
+        },
+        {
+          "name": "Microsoft Configuration Manager",
+          "versions": []
+        },
+        {
+          "name": "Active Directory Federation Services (AD FS)",
+          "versions": []
+        },
+        {
+          "name": "OpenSSH for Windows",
+          "versions": []
+        },
+        {
+          "name": "Windows Win32 Kernel Subsystem",
+          "versions": []
+        },
+        {
+          "name": "Windows Virtualization-Based Security (VBS) Enclave",
+          "versions": []
+        },
+        {
+          "name": "Remote Desktop Display Driver",
+          "versions": []
+        },
+        {
+          "name": "Windows Secure Socket Tunneling Protocol (SSTP)",
+          "versions": []
+        },
+        {
+          "name": "Windows Embedded Mode Service",
+          "versions": []
+        },
+        {
+          "name": "Windows Image Acquisition",
+          "versions": []
+        },
+        {
+          "name": "Windows Client Side Caching driver (csc.sys)",
+          "versions": []
+        },
+        {
+          "name": "Windows AppX Deployment Service",
+          "versions": []
+        },
+        {
+          "name": "Connected Devices Platform Service (Cdpsvc)",
+          "versions": []
+        },
+        {
+          "name": "RPC Runtime",
+          "versions": []
+        },
+        {
+          "name": "Windows Remote Desktop Protocol",
+          "versions": []
+        },
+        {
+          "name": "Windows Local Security Authority (LSA)",
+          "versions": []
+        },
+        {
+          "name": "Windows Spaceport.sys",
+          "versions": []
+        },
+        {
+          "name": "Microsoft Windows Media Foundation",
+          "versions": []
+        },
+        {
+          "name": "Windows Internal System User Profile",
+          "versions": []
+        },
+        {
+          "name": "Windows Internet Information Services",
+          "versions": []
+        },
+        {
+          "name": "Windows Portable Device Enumerator Service",
+          "versions": []
+        },
+        {
+          "name": "Windows Secure Kernel Mode",
+          "versions": []
+        },
+        {
+          "name": "Windows DCOM Server",
+          "versions": []
+        },
+        {
+          "name": "Windows BitLocker",
+          "versions": []
+        },
+        {
+          "name": "Windows Cloud Files Mini Filter Driver",
+          "versions": []
+        },
+        {
+          "name": "SQL Server",
+          "versions": []
+        },
+        {
+          "name": "Windows Ancillary Function Driver for WinSock",
+          "versions": []
+        },
+        {
+          "name": "Windows Modern Device Management (MDM)",
+          "versions": []
+        },
+        {
+          "name": "Windows Security Account Manager",
+          "versions": []
+        },
+        {
+          "name": "Windows Universal Plug and Play (UPnP) Device Host",
+          "versions": []
+        },
+        {
+          "name": "Windows MIDI Service Module",
+          "versions": []
+        },
+        {
+          "name": "Windows USB Driver",
+          "versions": []
+        },
+        {
+          "name": "Active Directory Domain Services",
+          "versions": []
+        },
+        {
+          "name": "Windows Update Orchestrator Service",
+          "versions": []
+        },
+        {
+          "name": "Windows Workstation Service",
+          "versions": []
+        },
+        {
+          "name": "Remote Desktop Client",
+          "versions": []
+        },
+        {
+          "name": "Windows Security Support Provider Interface",
+          "versions": []
+        },
+        {
+          "name": "Windows Installer",
+          "versions": []
+        },
+        {
+          "name": "Windows OLE",
+          "versions": []
+        },
+        {
+          "name": "Microsoft Digest Authentication",
+          "versions": []
+        },
+        {
+          "name": "Windows Health and Optimized Experiences Service",
+          "versions": []
+        },
+        {
+          "name": "Windows Server for NFS",
+          "versions": []
+        },
+        {
+          "name": "Microsoft Office PowerPoint",
+          "versions": []
+        },
+        {
+          "name": "Windows Program Compatibility Assistant Service",
+          "versions": []
+        },
+        {
+          "name": "Role: DNS Server",
+          "versions": []
+        },
+        {
+          "name": "Winlogon",
+          "versions": []
+        }
+      ],
+      "vulnerabilities": [
+        {
+          "code": "CVE-2026-98329",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-98329",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97844",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97844",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97843",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97843",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97842",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97842",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97841",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97841",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97840",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97840",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97839",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97839",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97838",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97838",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97837",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97837",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97836",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97836",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97835",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97835",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97834",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97834",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97833",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97833",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97832",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97832",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97831",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97831",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97830",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97830",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97829",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97829",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97828",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97828",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97827",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97827",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97826",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97826",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97825",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97825",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97824",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97824",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97823",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97823",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97822",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97822",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97821",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97821",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97820",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97820",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97819",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97819",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97817",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97817",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97816",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97816",
+          "cvss": "9.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97815",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97815",
+          "cvss": "9.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97814",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97814",
+          "cvss": "9.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97813",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97813",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97812",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97812",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97811",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97811",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97810",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97810",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97809",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97809",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97808",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97808",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97807",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97807",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97806",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97806",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97805",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97805",
+          "cvss": "9.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97804",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97804",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97803",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97803",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97801",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97801",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97800",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97800",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97799",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97799",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97798",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97798",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97794",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97794",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97793",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97793",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97792",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97792",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97790",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97790",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97789",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97789",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97788",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97788",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97787",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97787",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97783",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97783",
+          "cvss": "8.1",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97782",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97782",
+          "cvss": "6.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97781",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97781",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97780",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97780",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97779",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97779",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97778",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97778",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97777",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97777",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97776",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97776",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97775",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97775",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97774",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97774",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97773",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97773",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97772",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97772",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97771",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97771",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97770",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97770",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97769",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97769",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97768",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97768",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97767",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97767",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97766",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97766",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97765",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97765",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97763",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97763",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97762",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97762",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97761",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97761",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97760",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97760",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97759",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97759",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97758",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97758",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97757",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97757",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97756",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97756",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97755",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97755",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97754",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97754",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97753",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97753",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97752",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97752",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97751",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97751",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97750",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97750",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97749",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97749",
+          "cvss": "9.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97748",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97748",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97747",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97747",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97746",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97746",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97745",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97745",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97744",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97744",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97743",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97743",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97742",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97742",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97741",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97741",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97740",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97740",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97739",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97739",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97738",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97738",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97689",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97689",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97032",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97032",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97031",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97031",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97017",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97017",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97016",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97016",
+          "cvss": "9.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97014",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97014",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97012",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97012",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97011",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97011",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97010",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97010",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97009",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97009",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97008",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97008",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97007",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97007",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97005",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97005",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97004",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97004",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97003",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97003",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-97001",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-97001",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96997",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96997",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96996",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96996",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96995",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96995",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96990",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96990",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96960",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96960",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96959",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96959",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96958",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96958",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96957",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96957",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96956",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96956",
+          "cvss": "8.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96953",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96953",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96952",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96952",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96951",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96951",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96950",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96950",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96949",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96949",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96948",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96948",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96947",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96947",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96946",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96946",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96945",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96945",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96944",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96944",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96943",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96943",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96939",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96939",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96938",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96938",
+          "cvss": "6.7",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96937",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96937",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96935",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96935",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96934",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96934",
+          "cvss": "9.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96933",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96933",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96932",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96932",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96931",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96931",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96930",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96930",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96929",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96929",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96928",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96928",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96927",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96927",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96926",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96926",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96925",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96925",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96924",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96924",
+          "cvss": "9.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96923",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96923",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96921",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96921",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96920",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96920",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96919",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96919",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96918",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96918",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96917",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96917",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96916",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96916",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96915",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96915",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96914",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96914",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96913",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96913",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96912",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96912",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96911",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96911",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96910",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96910",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96909",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96909",
+          "cvss": "9.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96868",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96868",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96867",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96867",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96866",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96866",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96865",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96865",
+          "cvss": "5.6",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96864",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96864",
+          "cvss": "9.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96863",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96863",
+          "cvss": "6.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96862",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96862",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96861",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96861",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96860",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96860",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96859",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96859",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96858",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96858",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96857",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96857",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96856",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96856",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96855",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96855",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96854",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96854",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96853",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96853",
+          "cvss": "4.7",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96852",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96852",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96851",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96851",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96850",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96850",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96849",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96849",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96848",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96848",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96847",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96847",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96846",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96846",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96844",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96844",
+          "cvss": "8.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96843",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96843",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96442",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96442",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96325",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96325",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96324",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96324",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96323",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96323",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96322",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96322",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96321",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96321",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96320",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96320",
+          "cvss": "9.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96319",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96319",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96318",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96318",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96317",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96317",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96316",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96316",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96315",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96315",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96314",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96314",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96313",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96313",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96312",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96312",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96311",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96311",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96310",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96310",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96309",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96309",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96308",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96308",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96307",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96307",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96306",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96306",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96305",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96305",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96304",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96304",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96303",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96303",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96302",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96302",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96301",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96301",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96300",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96300",
+          "cvss": "5.9",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96294",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96294",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96292",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96292",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96289",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96289",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96288",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96288",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96287",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96287",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96286",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96286",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96277",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96277",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96269",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96269",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96254",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96254",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96253",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96253",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96252",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96252",
+          "cvss": "9.1",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96251",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96251",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96250",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96250",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96249",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96249",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96248",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96248",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96247",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96247",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96246",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96246",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96245",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96245",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96244",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96244",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96243",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96243",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96238",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96238",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96237",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96237",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96236",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96236",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96235",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96235",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96234",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96234",
+          "cvss": "5.3",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96233",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96233",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96232",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96232",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96231",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96231",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96230",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96230",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96229",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96229",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96225",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96225",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96224",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96224",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96223",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96223",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96222",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96222",
+          "cvss": "7.4",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96220",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96220",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96219",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96219",
+          "cvss": "9.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96218",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96218",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96217",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96217",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96216",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96216",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96215",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96215",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96209",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96209",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96206",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96206",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96204",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96204",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96202",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96202",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96188",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96188",
+          "cvss": "7.3",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96186",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96186",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96183",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96183",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96118",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96118",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96113",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96113",
+          "cvss": "9.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96108",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96108",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96096",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96096",
+          "cvss": "9.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96071",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96071",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-96044",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-96044",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-95943",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-95943",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-95904",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-95904",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-95619",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-95619",
+          "cvss": "7.7",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-95512",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-95512",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-95210",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-95210",
+          "cvss": "9.1",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-95209",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-95209",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-95184",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-95184",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94658",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94658",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94657",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94657",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94656",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94656",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94655",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94655",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94654",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94654",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94653",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94653",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94652",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94652",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94651",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94651",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94650",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94650",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94648",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94648",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94646",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94646",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94645",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94645",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94644",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94644",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94642",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94642",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94639",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94639",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94638",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94638",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94637",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94637",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94636",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94636",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94635",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94635",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94634",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94634",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94633",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94633",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94520",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94520",
+          "cvss": "4.9",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94512",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94512",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94506",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94506",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94448",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94448",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94447",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94447",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94444",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94444",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-94440",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-94440",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-93926",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-93926",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-93925",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-93925",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-93546",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-93546",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-93433",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-93433",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-92834",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-92834",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-92707",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-92707",
+          "cvss": "5.3",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-92543",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-92543",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-92542",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-92542",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-91137",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-91137",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-91135",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-91135",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-9076",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-9076",
+          "cvss": "7.5",
+          "epss": "0.7070%"
+        },
+        {
+          "code": "CVE-2026-90440",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-90440",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-89091",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-89091",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88648",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88648",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88647",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88647",
+          "cvss": "9.1",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88226",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88226",
+          "cvss": "4.6",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88219",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88219",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88210",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88210",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88209",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88209",
+          "cvss": "4.6",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88208",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88208",
+          "cvss": "4.6",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88207",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88207",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88206",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88206",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88204",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88204",
+          "cvss": "7.3",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88203",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88203",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88202",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88202",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88201",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88201",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88200",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88200",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88198",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88198",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88197",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88197",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88196",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88196",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88195",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88195",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88194",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88194",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88193",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88193",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88192",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88192",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88191",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88191",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88190",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88190",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88189",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88189",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88188",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88188",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88186",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88186",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88185",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88185",
+          "cvss": "8.1",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88184",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88184",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88183",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88183",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88182",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88182",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88181",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88181",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88180",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88180",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88179",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88179",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88178",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88178",
+          "cvss": "9.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88177",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88177",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88175",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88175",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88174",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88174",
+          "cvss": "8.1",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88173",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88173",
+          "cvss": "8.1",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88172",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88172",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88171",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88171",
+          "cvss": "8.1",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88169",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88169",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88168",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88168",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88167",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88167",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88166",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88166",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88165",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88165",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88163",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88163",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88162",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88162",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88161",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88161",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88160",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88160",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88159",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88159",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88158",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88158",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88157",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88157",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88156",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88156",
+          "cvss": "9.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88155",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88155",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88154",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88154",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88153",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88153",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88152",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88152",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88151",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88151",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88150",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88150",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88149",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88149",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88147",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88147",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88146",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88146",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88145",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88145",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88144",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88144",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88143",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88143",
+          "cvss": "6.7",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88142",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88142",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88141",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88141",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88140",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88140",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88139",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88139",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88137",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88137",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88136",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88136",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88135",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88135",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88134",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88134",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88133",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88133",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88132",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88132",
+          "cvss": "5.9",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88130",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88130",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88129",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88129",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88128",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88128",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88127",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88127",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88126",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88126",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88125",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88125",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88124",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88124",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88123",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88123",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88122",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88122",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88121",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88121",
+          "cvss": "8.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88120",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88120",
+          "cvss": "8.1",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88119",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88119",
+          "cvss": "8.1",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88118",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88118",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88117",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88117",
+          "cvss": "8.1",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88116",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88116",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88115",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88115",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88114",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88114",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88113",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88113",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88112",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88112",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88110",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88110",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88109",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88109",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88107",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88107",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88106",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88106",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88105",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88105",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88103",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88103",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88102",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88102",
+          "cvss": "9.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88101",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88101",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88100",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88100",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88099",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88099",
+          "cvss": "5.9",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88098",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88098",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88096",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88096",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88094",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88094",
+          "cvss": "8.1",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88093",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88093",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88092",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88092",
+          "cvss": "9.4",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88091",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88091",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88089",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88089",
+          "cvss": "6.7",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88088",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88088",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88086",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88086",
+          "cvss": "5.3",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88085",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88085",
+          "cvss": "6.4",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88084",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88084",
+          "cvss": "5.3",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88083",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88083",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88082",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88082",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88081",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88081",
+          "cvss": "7.7",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88080",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88080",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88079",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88079",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88076",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88076",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88075",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88075",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88074",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88074",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88073",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88073",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88072",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88072",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88071",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88071",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-88070",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-88070",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-87716",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-87716",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-87715",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-87715",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-87714",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-87714",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-87713",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-87713",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-87712",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-87712",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-87711",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-87711",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-87710",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-87710",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-87709",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-87709",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-87708",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-87708",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-87707",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-87707",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-87706",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-87706",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-87705",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-87705",
+          "cvss": "7.4",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-87704",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-87704",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-87702",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-87702",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-87700",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-87700",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-87699",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-87699",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-87698",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-87698",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-87697",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-87697",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-87696",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-87696",
+          "cvss": "7.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-87695",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-87695",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-87694",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-87694",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-87693",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-87693",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-87692",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-87692",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-87691",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-87691",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-87117",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-87117",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-86537",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-86537",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-86536",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-86536",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-86535",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-86535",
+          "cvss": null,
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85945",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85945",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85943",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85943",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85941",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85941",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85939",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85939",
+          "cvss": "5.3",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85938",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85938",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85936",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85936",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85935",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85935",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85934",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85934",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85933",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85933",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85932",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85932",
+          "cvss": "6.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85931",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85931",
+          "cvss": "8.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85930",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85930",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85928",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85928",
+          "cvss": "9.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85927",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85927",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85926",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85926",
+          "cvss": "8.1",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85925",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85925",
+          "cvss": "8.2",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85922",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85922",
+          "cvss": "7.4",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85920",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85920",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85919",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85919",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85918",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85918",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85916",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85916",
+          "cvss": "6.2",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85915",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85915",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85914",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85914",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85912",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85912",
+          "cvss": "7.0",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85911",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85911",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85910",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85910",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85909",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85909",
+          "cvss": "5.5",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85908",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85908",
+          "cvss": "7.8",
+          "epss": null
+        },
+        {
+          "code": "CVE-2026-85906",
+          "source": "CVE",
+          "url": "https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-85906",
+          "cvss": "7.8",
+          "epss": null
+        }
+      ],
+      "mitigation": ""
+    }
+  ]
+}

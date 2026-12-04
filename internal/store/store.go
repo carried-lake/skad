@@ -23,6 +23,7 @@ const (
 	CacheTrivy = "trivy"
 	CacheKEV   = "kev"
 	CacheEPSS  = "epss"
+	CacheCSIRT = "csirt"
 )
 
 // Finding es un hallazgo persistido; los campos alcanzan para el diff de C5.

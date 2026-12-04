@@ -127,7 +127,8 @@ El sistema SHALL ofrecer un comando `inventory` en `cmd/tui` con salida de
 texto y `--json`, sin exigir `DATABASE_URL`, y SHALL permitir cambiar las rutas
 de mapping y catálogo con `--mapping` y `--catalog`. El JSON SHALL conservar
 los campos actuales y SHALL agregar el ámbito de cada puerto, los hallazgos de
-exposición y la clasificación de prioridad.
+exposición, la clasificación de prioridad y la alerta del CSIRT que menciona
+cada CVE.
 
 #### Scenario: Inventario JSON
 
@@ -136,6 +137,12 @@ exposición y la clasificación de prioridad.
 - **AND** cada servicio incluye nombre, tipo, versión, producto, puertos, CVEs y revisadas
 - **AND** cada puerto incluye su ámbito y cada hallazgo su prioridad
 
+#### Scenario: CVE alertada en Chile
+
+- **WHEN** una CVE del inventario aparece en una alerta del CSIRT
+- **THEN** su entrada incluye el código, título, fecha y URL de la alerta
+- **AND** la fuente `csirt` aparece con la fecha de la consulta usada
+
 #### Scenario: Inventario sin base de datos
 
 - **WHEN** se ejecuta `inventory` sin `DATABASE_URL`
@@ -143,10 +150,10 @@ exposición y la clasificación de prioridad.
 
 ### Requirement: Declara los límites de la demo
 
-El sistema SHALL declarar la fecha de cada fuente (base de Trivy, KEV, EPSS),
-SHALL decir "escucha en todas las interfaces" en vez de "expuesto a internet" y
-SHALL dejar claro que cero CVEs detectadas no significa que el servicio sea
-seguro.
+El sistema SHALL declarar la fecha de cada fuente (base de Trivy, KEV, EPSS y
+CSIRT), SHALL decir "escucha en todas las interfaces" en vez de "expuesto a
+internet" y SHALL dejar claro que cero CVEs detectadas no significa que el
+servicio sea seguro.
 
 #### Scenario: Lectura de un conteo cero
 
@@ -155,8 +162,13 @@ seguro.
 
 #### Scenario: Fuente desactualizada
 
-- **WHEN** la base de Trivy, KEV o EPSS tiene más de un día
+- **WHEN** la base de Trivy, KEV, EPSS o CSIRT tiene más de un día
 - **THEN** la interfaz muestra su fecha junto al resultado
+
+#### Scenario: CSIRT no disponible
+
+- **WHEN** las alertas del CSIRT no se pudieron cargar ni hay caché
+- **THEN** el inventario informa que la fuente no está disponible y no presenta la ausencia de marcas como "sin alertas"
 
 #### Scenario: Contenedor sin catálogo
 

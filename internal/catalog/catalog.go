@@ -16,6 +16,15 @@ import (
 // Load.
 var ErrNotLoaded = errors.New("catalog: catálogo no cargado")
 
+// Alert es una alerta externa que menciona un CVE, con su país de origen.
+type Alert struct {
+	Country string `json:"country"`
+	Code    string `json:"code"`
+	Title   string `json:"title"`
+	URL     string `json:"url,omitempty"`
+	Date    string `json:"date,omitempty"`
+}
+
 // CVE es una entrada del catálogo, ya cruzada contra la versión instalada.
 type CVE struct {
 	CVEID            string            `json:"cve_id"`
@@ -30,6 +39,7 @@ type CVE struct {
 	KEVDateAdded     string            `json:"kev_added,omitempty"`
 	EPSS             *float64          `json:"epss,omitempty"`
 	EPSSPercentile   *float64          `json:"epss_percentile,omitempty"`
+	Alerts           []Alert           `json:"alerts,omitempty"`
 }
 
 // Product resume el catálogo de un producto.

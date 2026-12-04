@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/fabian/api-noticias-y-cves/internal/catalog"
 )
 
 // KindCVE identifica un hallazgo de catálogo; el resto son hallazgos de
@@ -181,6 +183,8 @@ type Candidate struct {
 	KEV              bool              `json:"kev,omitempty"`
 	KEVDateAdded     string            `json:"kev_added,omitempty"`
 	News             bool              `json:"exploitation_news,omitempty"`
+	Alerted          bool              `json:"alerted,omitempty"`
+	Alerts           []catalog.Alert   `json:"alerts,omitempty"`
 	EPSS             *float64          `json:"epss,omitempty"`
 	EPSSPercentile   *float64          `json:"epss_percentile,omitempty"`
 	FixedVersion     string            `json:"fixed_version,omitempty"`
@@ -207,7 +211,7 @@ func Decide(candidate Candidate, epssThreshold float64) Action {
 	if !candidate.Exposed || severity < SeverityAlta {
 		return ActionRevisar
 	}
-	if candidate.KEV || candidate.News {
+	if candidate.KEV || candidate.News || candidate.Alerted {
 		return ActionActuar
 	}
 	if candidate.EPSS != nil && *candidate.EPSS >= epssThreshold {
@@ -322,7 +326,7 @@ func Build(candidates []Candidate, level Level, epssThreshold float64) Report {
 	for _, candidate := range candidates {
 		candidate.Action = Decide(candidate, epssThreshold)
 		action := candidate.Action
-		exempt := candidate.KEV || candidate.News
+		exempt := candidate.KEV || candidate.News || candidate.Alerted
 		visible := exempt || level.Allows(ParseSeverity(candidate.Severity))
 
 		list := &report.Revisar

@@ -239,6 +239,9 @@ func (m Model) renderPriorityRow(candidate priority.Candidate, selected bool, wi
 	if candidate.News {
 		marks += "EXP "
 	}
+	if candidate.Alerted {
+		marks += "CL "
+	}
 	if candidate.EPSS != nil && *candidate.EPSS >= m.epssThreshold {
 		marks += "EPSS"
 	}
@@ -315,6 +318,12 @@ func (m Model) renderPriorityDetail(width, height int) string {
 		lines = append(lines, m.field("Catálogo ("+orDash(candidate.Source)+")", severity, contentW))
 		lines = append(lines, m.field("KEV", m.kevCandidateLabel(candidate), contentW))
 		lines = append(lines, m.field("EPSS", m.epssCandidateLabel(candidate), contentW))
+		lines = append(lines, m.field("CSIRT Chile", m.alertLabel(candidate.Alerts), contentW))
+		if len(candidate.Alerts) > 0 {
+			lines = append(lines,
+				m.field("Fecha alerta", candidate.Alerts[0].Date, contentW),
+				m.field("Alerta", candidate.Alerts[0].Title, contentW))
+		}
 	}
 	lines = append(lines, "")
 	lines = append(lines, styleTitle.Render("Resumen"))
@@ -351,6 +360,16 @@ func (m Model) kevCandidateLabel(candidate priority.Candidate) string {
 		return "sí"
 	}
 	return "sí · alta " + candidate.KEVDateAdded
+}
+
+func (m Model) alertLabel(alerts []catalog.Alert) string {
+	if !m.hasSource(store.CacheCSIRT) {
+		return "sin datos"
+	}
+	if len(alerts) == 0 {
+		return "no"
+	}
+	return "sí · " + alerts[0].Code
 }
 
 func (m Model) epssCandidateLabel(candidate priority.Candidate) string {
@@ -864,8 +883,15 @@ func (m Model) renderPopup(cve catalog.CVE) string {
 		m.field("Fuente", orDash(cve.Source), contentW),
 		m.field("KEV", m.kevLabel(cve), contentW),
 		m.field("EPSS", m.epssLabel(cve), contentW),
-		"",
+		m.field("CSIRT Chile", m.alertLabel(cve.Alerts), contentW),
 	}
+	if len(cve.Alerts) > 0 {
+		lines = append(lines,
+			m.field("Fecha alerta", cve.Alerts[0].Date, contentW),
+			m.field("Alerta", cve.Alerts[0].Title, contentW),
+			m.field("URL alerta", cve.Alerts[0].URL, contentW))
+	}
+	lines = append(lines, "")
 	lines = append(lines, descriptionLines[scroll:end]...)
 	lines = append(lines, "", styleFooterText.Render(footer))
 

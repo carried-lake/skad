@@ -19,12 +19,12 @@ seguir disponible con un atajo.
 #### Scenario: Cabecera con totales
 
 - **WHEN** la TUI carga un escaneo
-- **THEN** la cabecera muestra cuántos hallazgos hay en cada lista y la fecha de la base de Trivy, KEV y EPSS
+- **THEN** la cabecera muestra cuántos hallazgos hay en cada lista y la fecha de la base de Trivy, KEV, EPSS y CSIRT
 
 #### Scenario: Listas priorizadas
 
 - **WHEN** hay hallazgos
-- **THEN** cada fila muestra servicio, puerto con su ámbito, CVE o id del hallazgo, severidad y marcas (KEV, EPSS)
+- **THEN** cada fila muestra servicio, puerto con su ámbito, CVE o id del hallazgo, severidad y marcas (KEV, EPSS, CL)
 
 #### Scenario: Sin hallazgos que actuar
 
@@ -63,9 +63,9 @@ ayuda y salir mediante atajos de teclado.
 ### Requirement: Detalle de CVEs
 
 El detalle SHALL mostrar por separado lo que dice cada fuente (distro o
-trivy-db, NVD, KEV, EPSS), la versión instalada, la versión que corrige y el
-ámbito de escucha del servicio; el popup SHALL mostrar la descripción completa
-y permitir desplazarla.
+trivy-db, NVD, KEV, EPSS y CSIRT), la versión instalada, la versión que corrige
+y el ámbito de escucha del servicio; el popup SHALL mostrar la descripción
+completa y permitir desplazarla.
 
 #### Scenario: Detalle de un producto con CVEs
 
@@ -76,6 +76,17 @@ y permitir desplazarla.
 
 - **WHEN** se selecciona un CVE presente en KEV con EPSS conocido
 - **THEN** el detalle muestra la severidad de cada fuente, la fecha de alta en KEV, el EPSS y la versión que corrige
+
+#### Scenario: Detalle de un CVE alertado en Chile
+
+- **WHEN** se selecciona un CVE que aparece en una alerta del CSIRT
+- **THEN** el detalle muestra el código, la fecha y el título de la alerta
+- **AND** el popup muestra la misma marca y la URL de la alerta
+
+#### Scenario: Detalle sin fuente CSIRT
+
+- **WHEN** las alertas del CSIRT no se cargaron
+- **THEN** el detalle dice "sin datos" y no presenta la CVE como no alertada
 
 #### Scenario: Detalle de un hallazgo de exposición
 
@@ -206,16 +217,21 @@ documentarla.
 ### Requirement: Visibilidad de hallazgos filtrados
 
 La TUI SHALL resumir al pie de cada lista los hallazgos ocultos por severidad,
-sin hacerlos desaparecer sin aviso. Un hallazgo en KEV o con noticia de
-explotación SHALL mostrarse siempre, con una marca que explique por qué
-aparece. Los hallazgos sin severidad SHALL ocultarse salvo con nivel TODAS y
-SHALL contarse aparte.
+sin hacerlos desaparecer sin aviso. Un hallazgo en KEV, con noticia de
+explotación o alertado por el CSIRT SHALL mostrarse siempre, con una marca que
+explique por qué aparece. Los hallazgos sin severidad SHALL ocultarse salvo con
+nivel TODAS y SHALL contarse aparte.
 
 #### Scenario: Excepción de KEV
 
 - **WHEN** un CVE de severidad MEDIA está en KEV y el nivel es ALTA
 - **THEN** el CVE aparece igual en su lista
 - **AND** una marca explica que se muestra por estar en KEV
+
+#### Scenario: Excepción de alerta del CSIRT
+
+- **WHEN** un CVE de severidad MEDIA está alertado por el CSIRT y el nivel es ALTA
+- **THEN** el CVE aparece igual en su lista con la marca `CL`
 
 #### Scenario: Hallazgos bajo el umbral
 

@@ -61,6 +61,7 @@ func runInventory(args []string) int {
 		Fixtures:    *fixtures,
 		Saver:       local,
 		Enricher:    newEnricher(local, *fixtures),
+		News:        newNews(local, *fixtures),
 		Exposure:    &exposure.Options{},
 		MinSeverity: level,
 	})

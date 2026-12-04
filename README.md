@@ -227,6 +227,32 @@ catálogo del 2026-12-03 y de los scores del 2026-12-04. La cabecera y el detall
 de la TUI muestran `KEV` y `EPSS` con su fecha; una CVE marcada lleva `KEV` en
 la lista y el popup muestra la fecha de alta, el score y el percentil.
 
+### Alertas del CSIRT Nacional
+
+`internal/news` consulta la API pública v1 del CSIRT
+(`https://csirt.gob.cl/api/v1/alerts/`) con una ventana de 90 días y pagina de
+a 100. La API no pide autenticación y declara un límite de 10 peticiones por
+minuto; el cliente lo respeta y cachea la respuesta en `source_cache` (nombre
+`csirt`) durante 24 horas. El cruce usa solo el identificador CVE que declara
+la alerta, nunca el texto libre.
+
+Una CVE que aparece en una alerta queda marcada como **alertado en Chile** con
+el código, la fecha, el título y la URL de la alerta más reciente. En la TUI la
+fila lleva `CL`, el detalle agrega `CSIRT Chile` y el popup muestra el título y
+la URL. En `inventory --json` los candidatos agregan `alerted` y `alerts`, y el
+arreglo `sources` incluye `csirt` con su fecha.
+
+Con `--fixtures` se usa `demo/csirt-alerts.json`, una respuesta real recortada
+de la API (incluye la alerta `AVC26-00739`, que menciona `CVE-2026-93546` del
+catálogo de demo) y no se hace ninguna llamada de red. Sin red, si hay caché, se
+usa con un aviso y su fecha; sin caché la fuente queda como no disponible y no
+se presenta la ausencia de marcas como "sin alertas".
+
+```bash
+go run ./cmd/tui inventory --fixtures --json \
+  | jq '.priority.actuar[] | select(.alerted) | {cve_id, alerts}'
+```
+
 ### Enriquecimiento de CVEs
 
 Cada lote del sync guarda en `cves` las columnas históricas y las nuevas
@@ -487,6 +513,7 @@ internal/store/sqlite/      implementación SQLite sin CGO del historial local
 internal/discovery/         descubrimiento de servicios y ámbito de puertos (demo)
 internal/detect/            Trivy y traducción de su JSON al catálogo (demo)
 internal/enrich/            KEV y EPSS con caché local (demo)
+internal/news/              alertas del CSIRT y cruce por CVE (demo)
 internal/exposure/          Telnet, SSH sin uso y servicios expuestos (demo)
 internal/catalog/           catálogo JSON de CVEs (demo)
 internal/catalog/postgres/  backend Postgres del catálogo (servidor)
@@ -544,9 +571,9 @@ La TUI muestra ese diff con `n`.
 La pantalla principal de la TUI ya no es el inventario: muestra **Actuar ahora**
 y **Revisar después**, y el inventario por servicio queda en `v`. Un hallazgo va
 a Actuar ahora si el servicio escucha en `todas` o `red`, la severidad es alta o
-crítica y hay explotación activa (KEV, noticia de explotación o EPSS sobre 0.5);
-una exposición alta por configuración (Telnet en `todas`) también entra. Todo lo
-demás va a Revisar después.
+crítica y hay explotación activa (KEV, noticia de explotación, alerta del CSIRT
+o EPSS sobre 0.5); una exposición alta por configuración (Telnet en `todas`)
+también entra. Todo lo demás va a Revisar después.
 
 El nivel mínimo es ALTA por defecto. Se cambia con `--min-severity=<nivel>` en
 `tui` e `inventory`, o con `TUI_MIN_SEVERITY`; el flag gana. Niveles válidos:
@@ -554,8 +581,9 @@ El nivel mínimo es ALTA por defecto. Se cambia con `--min-severity=<nivel>` en
 La tecla `s` rota el nivel en caliente y la cabecera muestra el nivel activo.
 Cada lista termina con una línea de ocultos por severidad, por ejemplo
 `12 medias · 30 bajas · 5 sin severidad ocultas (s para cambiar)`. Las CVEs en
-KEV o con noticia de explotación se muestran siempre, aunque estén bajo el
-umbral, con su marca; los hallazgos sin severidad solo aparecen en `todas`.
+KEV, con noticia de explotación o alertadas por el CSIRT se muestran siempre,
+aunque estén bajo el umbral, con su marca; los hallazgos sin severidad solo
+aparecen en `todas`.
 
 `inventory --json` acepta el mismo flag y agrega `priority` (`min_severity`,
 listas `actuar`/`revisar` y `hidden_actuar`/`hidden_revisar`) y un `hidden` total.

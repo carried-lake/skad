@@ -298,9 +298,10 @@ func TestCabeceraYDetalleMuestranFechasDeFuentes(t *testing.T) {
 	model.sources = []store.Source{
 		{Name: "kev", UpdatedAt: time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)},
 		{Name: "epss", UpdatedAt: time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)},
+		{Name: store.CacheCSIRT, UpdatedAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)},
 	}
 	view := renderASCII(model.render())
-	for _, needle := range []string{"KEV 2026-12-03", "EPSS 2026-12-04", "Fuentes: KEV 2026-12-03 · EPSS 2026-12-04"} {
+	for _, needle := range []string{"KEV 2026-12-03", "EPSS 2026-12-04", "CSIRT 2026-12-01", "Fuentes: KEV 2026-12-03 · EPSS 2026-12-04 · CSIRT 2026-12-01"} {
 		if !contains(view, needle) {
 			t.Fatalf("faltan las fechas de fuentes %q:\n%s", needle, view)
 		}

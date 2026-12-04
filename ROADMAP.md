@@ -245,8 +245,7 @@ estudiar tres proyectos de referencia:
 Objetivo del track: que `cmd/tui`, copiado a una VM, responda en una pantalla
 qué está expuesto, qué tiene CVEs con explotación activa y qué está mal
 configurado, y qué cambió desde el último escaneo. **C0 a C6 forman la primera
-demo usable**; C0, C1, C2, C3, C4, C5 y C6 ya están cerrados, y C7 y C8 vienen
-después.
+demo usable**; C0 a C7 ya están cerrados, y C8 viene después de F2/F3.
 
 ### C0 · Estructura de repo y almacenamiento local
 
@@ -371,6 +370,9 @@ después.
 
 ### C7 · Noticias por CVE con contexto de país (después de la demo)
 
+- **Estado:** hecho 2026-12-04. `internal/news` usa la API v1 del CSIRT con
+  caché diaria; la marca `CL` llega a la prioridad, al JSON y a la TUI. Hacker
+  News y otros países quedan para una iteración posterior.
 - **Objetivo:** el diferenciador: saber si un CVE se está explotando y dónde.
 - **Alcance:** alertas del CSIRT Nacional de Chile (bajo la ANCI) que mencionen
   el CVE, como marca "alertado en Chile"; luego otras fuentes y países. Hacker
@@ -378,9 +380,8 @@ después.
 - **Criterio de salida:** un CVE alertado por el CSIRT aparece marcado y sube a
   "Actuar ahora" si además está expuesto.
 - **Prerrequisitos:** C3, C6.
-- **Riesgos:** falta confirmar si el CSIRT publica un feed o si hay que leer su
-  sitio; páginas que cambian de formato. Mitigación: lector aislado con tests de
-  fixture y aviso cuando falla.
+- **Riesgos:** páginas o API que cambian de formato. Mitigación: lector aislado
+  con tests de fixture, error explícito y aviso cuando falla.
 
 ### C8 · Ejecución continua e integración con el SIEM (después de la demo)
 
@@ -431,7 +432,7 @@ después.
 | Hecho | C4 | Telnet, SSH sin uso y servicios en todas las interfaces. |
 | Hecho | C5 | Historial y diff de escaneos. |
 | Hecho | C6 | TUI priorizada. **Primera demo usable.** |
-| 2 | C7 | Noticias por CVE con contexto de país (CSIRT Nacional). |
+| Hecho | C7 | Noticias por CVE con contexto de país (CSIRT Nacional). |
 | 3 | F2 | Watchlist alimentada por el escaneo. |
 | 4 | F3 | Panel local server-rendered (`cmd/server`). |
 | 5 | C8 | Ejecución continua, avisos y envío a Wazuh. |

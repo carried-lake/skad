@@ -25,6 +25,10 @@ NO_COLOR=1 go run ./cmd/tui --fixtures
 # Inventario en texto o JSON, para comparar con la TUI
 go run ./cmd/tui inventory
 go run ./cmd/tui inventory --fixtures --json
+
+# Cambiar el nivel mínimo (default ALTA)
+go run ./cmd/tui --fixtures --min-severity=media
+go run ./cmd/tui inventory --fixtures --json --min-severity=media
 ```
 
 `tui` e `inventory` usan `demo/catalog.json` cuando reciben `--fixtures`. Sin
@@ -86,14 +90,16 @@ root o en un host sin `lastlog`/`lastlog2`.
 ## Prioridad y filtro
 
 La pantalla principal abre en **Actuar ahora** (expuesto + alta o crítica +
-KEV, noticia de explotación o EPSS sobre 0.5) y **Revisar después**. La tecla
-`v` alterna al inventario por servicio; `s` rota el nivel mínimo de severidad
-(CRÍTICA, ALTA, MEDIA, BAJA, TODAS) y `n` muestra las novedades del diff.
+KEV, noticia de explotación, alerta del CSIRT o EPSS sobre 0.5) y **Revisar
+después**. La tecla `v` alterna al inventario por servicio; `s` rota el nivel
+mínimo de severidad (CRÍTICA, ALTA, MEDIA, BAJA, TODAS) y `n` muestra las
+novedades del diff.
 
 El nivel inicial es ALTA y se configura con `--min-severity=<nivel>` o
 `TUI_MIN_SEVERITY` (el flag gana). Un valor inválido impide arrancar. Cada lista
-termina con una línea de ocultos por severidad; las CVEs en KEV o con noticia se
-muestran siempre y los hallazgos sin severidad solo aparecen en TODAS.
+termina con una línea de ocultos por severidad; las CVEs en KEV, con noticia o
+alertadas por el CSIRT se muestran siempre y los hallazgos sin severidad solo
+aparecen en TODAS.
 
 `inventory --json` acepta el mismo flag y agrega `priority` y `hidden`, con los
 mismos conteos que la línea de ocultos de la TUI:
@@ -102,6 +108,30 @@ mismos conteos que la línea de ocultos de la TUI:
 go run ./cmd/tui inventory --fixtures --json --min-severity=media \
   | jq '{priority: .priority.min_severity, hidden: .hidden}'
 ```
+
+## Alertas del CSIRT
+
+`internal/news` consulta la API v1 del CSIRT Nacional
+(`https://csirt.gob.cl/api/v1/alerts/`) con una ventana de 90 días, pagina de a
+100 y respeta el límite de 10 peticiones por minuto. La respuesta se cachea 24
+horas en el SQLite del historial (`source_cache`, nombre `csirt`). El cruce usa
+solo `vulnerabilities[].code`: una alerta que menciona el CVE en prosa no
+cuenta.
+
+Una CVE alertada se marca `CL` en la lista priorizada. El detalle muestra
+`CSIRT Chile: sí · <código>`, la fecha y el título de la alerta, y el popup
+agrega la URL. Si la fuente no está cargada, el detalle dice `sin datos` en vez
+de afirmar que no hay alertas.
+
+```bash
+# Con fixture real: AVC26-00739 menciona CVE-2026-93546 (apache2)
+go run ./cmd/tui inventory --fixtures --json \
+  | jq '.priority.revisar[] , .priority.actuar[] | select(.alerted) | {cve_id, alerted, alerts}'
+```
+
+`--fixtures` usa `demo/csirt-alerts.json` y no toca la red. Sin `--fixtures`, si
+la descarga falla y hay caché se usa con un aviso y su fecha; sin caché, la
+fuente queda no disponible y el inventario sigue funcionando.
 
 ## Historial y diff
 
