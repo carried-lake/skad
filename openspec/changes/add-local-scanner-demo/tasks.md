@@ -13,8 +13,13 @@ o test). Tests primero donde se indique.
   `go test ./... -race -count=1` verde; `go vet ./...` OK; `gofmt -l .` sin
   salida; el JSON de `inventory --fixtures --json` con stubs de comandos es
   idéntico antes y después.
-- [ ] 1.2 Comprobar que `go list -deps ./cmd/tui | grep pgx` no imprime nada y
+- [x] 1.2 Comprobar que `go list -deps ./cmd/tui | grep pgx` no imprime nada y
   agregar ese chequeo al job `checks` de `.gitlab-ci.yml`.
+  Evidencia 2026-12-03: `internal/catalog/postgres` concentra el store Postgres,
+  `internal/inventory` solo carga JSON y `cmd/tui` no importa `pgx`;
+  `go list -deps ./cmd/tui | grep pgx` sin salida (antes 11 líneas),
+  `go list -deps ./cmd/server | grep -c pgx` = 11; `TestLoadSinCatalogoDegradaSinError`
+  reemplaza el test de base caída y `go test ./... -race -count=1` queda verde.
 - [ ] 1.3 Escribir primero los tests de `store.Store` sobre SQLite (archivo
   temporal) e implementar `internal/store/sqlite` con un driver sin CGO.
 

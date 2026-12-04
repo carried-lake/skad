@@ -279,7 +279,7 @@ func (m Model) hasBanner() bool {
 	if m.loading && len(m.services) == 0 {
 		return false
 	}
-	return m.source != inventory.SourcePostgres || len(m.warnings) > 0 || m.err != nil
+	return m.source == inventory.SourceFixtures || len(m.warnings) > 0 || m.err != nil
 }
 
 func (m Model) statusLine() string {

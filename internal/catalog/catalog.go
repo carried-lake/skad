@@ -1,6 +1,5 @@
-// Package catalog carga el catálogo de CVEs de la demo y lo consulta por
-// producto. Soporta dos backends: el JSON generado por
-// scripts/gen-demo-catalog.sh y la tabla demo_cves de Postgres.
+// Package catalog carga el catálogo JSON de CVEs de la demo y lo consulta por
+// producto. El backend Postgres vive en el subpaquete postgres.
 package catalog
 
 import (
@@ -11,8 +10,6 @@ import (
 	"os"
 	"regexp"
 	"sort"
-
-	"github.com/jackc/pgx/v5"
 )
 
 // ErrNotLoaded indica que se intentó consultar un catálogo sin llamar antes a
@@ -131,7 +128,7 @@ func (s *JSONStore) ByProducts(ctx context.Context, products []string) ([]CVE, e
 			out = append(out, cve)
 		}
 	}
-	sortCVEs(out)
+	SortCVEs(out)
 	return out, nil
 }
 
@@ -156,121 +153,6 @@ func (s *JSONStore) Counts(ctx context.Context) (map[string]Count, error) {
 	return counts, nil
 }
 
-type postgresPool interface {
-	Ping(ctx context.Context) error
-	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}
-
-// PostgresStore consulta la tabla demo_cves.
-type PostgresStore struct {
-	pool     postgresPool
-	snapshot string
-	loaded   bool
-}
-
-// NewPostgres crea un store Postgres. Hay que llamar a Load antes de
-// consultarlo.
-func NewPostgres(pool postgresPool) *PostgresStore {
-	return &PostgresStore{pool: pool}
-}
-
-// Load comprueba la conexión y lee la fecha del snapshot de demo_meta. Si la
-// tabla de metadatos no existe, el catálogo sigue siendo utilizable.
-func (s *PostgresStore) Load(ctx context.Context) error {
-	if s.pool == nil {
-		return errors.New("catalog: pool de Postgres nil")
-	}
-	if err := s.pool.Ping(ctx); err != nil {
-		return fmt.Errorf("catalog: ping postgres: %w", err)
-	}
-
-	var snapshot string
-	if err := s.pool.QueryRow(ctx, "SELECT snapshot FROM demo_meta WHERE id").Scan(&snapshot); err == nil {
-		s.snapshot = snapshot
-	}
-
-	s.loaded = true
-	return nil
-}
-
-// Snapshot devuelve la fecha del snapshot guardada en demo_meta.
-func (s *PostgresStore) Snapshot() string {
-	return s.snapshot
-}
-
-// ByProducts consulta los CVEs de los productos pedidos, ordenados por año del
-// identificador descendente.
-func (s *PostgresStore) ByProducts(ctx context.Context, products []string) ([]CVE, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if !s.loaded {
-		return nil, ErrNotLoaded
-	}
-	if len(products) == 0 {
-		return []CVE{}, nil
-	}
-
-	rows, err := s.pool.Query(ctx, `
-		SELECT cve_id, product, severity, summary, fixed_version, status, source
-		FROM demo_cves
-		WHERE product = ANY($1)`, products)
-	if err != nil {
-		return nil, fmt.Errorf("catalog: consultar demo_cves: %w", err)
-	}
-	defer rows.Close()
-
-	out := make([]CVE, 0)
-	for rows.Next() {
-		var cve CVE
-		if err := rows.Scan(&cve.CVEID, &cve.Product, &cve.Severity, &cve.Summary,
-			&cve.FixedVersion, &cve.Status, &cve.Source); err != nil {
-			return nil, fmt.Errorf("catalog: leer demo_cves: %w", err)
-		}
-		out = append(out, cve)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("catalog: leer demo_cves: %w", err)
-	}
-
-	sortCVEs(out)
-	return out, nil
-}
-
-// Counts agrupa revisadas/afectan por producto en Postgres.
-func (s *PostgresStore) Counts(ctx context.Context) (map[string]Count, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if !s.loaded {
-		return nil, ErrNotLoaded
-	}
-
-	rows, err := s.pool.Query(ctx, `
-		SELECT product, count(*), count(*) FILTER (WHERE status = 'afecta')
-		FROM demo_cves
-		GROUP BY product`)
-	if err != nil {
-		return nil, fmt.Errorf("catalog: contar demo_cves: %w", err)
-	}
-	defer rows.Close()
-
-	counts := make(map[string]Count)
-	for rows.Next() {
-		var product string
-		var count Count
-		if err := rows.Scan(&product, &count.Reviewed, &count.Affecting); err != nil {
-			return nil, fmt.Errorf("catalog: leer conteos: %w", err)
-		}
-		counts[product] = count
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("catalog: leer conteos: %w", err)
-	}
-	return counts, nil
-}
-
 var cveYear = regexp.MustCompile(`^CVE-([0-9]{4})-`)
 
 func yearOf(cveID string) int {
@@ -285,9 +167,9 @@ func yearOf(cveID string) int {
 	return year
 }
 
-// sortCVEs ordena por año del identificador descendente; dentro del mismo año,
+// SortCVEs ordena por año del identificador descendente; dentro del mismo año,
 // por identificador descendente.
-func sortCVEs(cves []CVE) {
+func SortCVEs(cves []CVE) {
 	sort.SliceStable(cves, func(i, j int) bool {
 		yi, yj := yearOf(cves[i].CVEID), yearOf(cves[j].CVEID)
 		if yi != yj {

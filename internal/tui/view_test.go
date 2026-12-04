@@ -10,6 +10,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/fabian/api-noticias-y-cves/internal/inventory"
 )
 
 func renderASCII(value string) string {
@@ -145,10 +147,10 @@ func TestBannerSinBase(t *testing.T) {
 		t.Fatalf("falta banner de fixtures:\n%s", model.render())
 	}
 
-	model.source = "postgres"
+	model.source = inventory.SourceNone
 	model.warnings = nil
 	if contains(model.render(), "sin base de datos") {
-		t.Fatalf("con Postgres no debe aparecer el banner:\n%s", model.render())
+		t.Fatalf("sin catálogo ni warnings no debe aparecer el banner:\n%s", model.render())
 	}
 
 	model.warnings = []string{"base de datos no disponible: connection refused"}

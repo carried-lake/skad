@@ -12,7 +12,6 @@ import (
 	"syscall"
 	"text/tabwriter"
 
-	"github.com/fabian/api-noticias-y-cves/internal/config"
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
 	"github.com/fabian/api-noticias-y-cves/internal/inventory"
 )
@@ -35,19 +34,12 @@ func runInventory(args []string) int {
 		return 2
 	}
 
-	cfg, err := config.LoadOptional()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
-		return 1
-	}
-
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	bundle, err := inventory.Load(ctx, inventory.Options{
 		MappingPath: *mappingPath,
 		CatalogPath: *catalogPath,
-		DatabaseURL: cfg.DatabaseURL,
 		Fixtures:    *fixtures,
 	})
 	if err != nil {

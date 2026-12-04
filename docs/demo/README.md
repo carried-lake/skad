@@ -19,7 +19,7 @@ NO_COLOR=1 go run ./cmd/tui --fixtures
 
 # Inventario en texto o JSON, para comparar con la TUI
 go run ./cmd/tui inventory
-env -u DATABASE_URL go run ./cmd/tui inventory --fixtures --json
+go run ./cmd/tui inventory --fixtures --json
 ```
 
 `tui` e `inventory` usan `demo/catalog.json`; `--fixtures` lo fuerza. La base
@@ -36,7 +36,7 @@ C0.2.
 
 | Flag | Efecto |
 | --- | --- |
-| `--fixtures` | Fuerza el catálogo JSON e ignora `DATABASE_URL`. |
+| `--fixtures` | Fuerza el catálogo JSON y falla si no se puede cargar. |
 | `--no-color` | Fuerza el perfil ASCII: elimina color, conserva texto y negritas. |
 | `--mapping` | Ruta alternativa para `demo/mapping.json`. |
 | `--catalog` | Ruta alternativa para `demo/catalog.json`. |

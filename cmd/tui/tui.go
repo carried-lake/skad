@@ -47,7 +47,6 @@ func runTUI(args []string) int {
 		Inventory: inventory.Options{
 			MappingPath: *mappingPath,
 			CatalogPath: *catalogPath,
-			DatabaseURL: cfg.DatabaseURL,
 			Fixtures:    *fixtures,
 		},
 		Hostname: hostname,

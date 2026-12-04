@@ -468,7 +468,7 @@ Prioridad actual (ver Track C en `ROADMAP.md`). C0 a C6 forman la primera demo
 usable; C7 y C8 vienen después. Cada ítem sigue la regla del archivo: no se
 marca hecho sin evidencia.
 
-### [~] C0.1 Separar binarios en `cmd/` y lógica en `internal/`
+### [x] C0.1 Separar binarios en `cmd/` y lógica en `internal/`
 
 - **Archivos:** `main.go` → `cmd/server/main.go` (API, schedulers,
   `backfill-cves`) y `cmd/tui/main.go` (`tui` e `inventory`); `discovery/`,
@@ -486,8 +486,17 @@ marca hecho sin evidencia.
   `go build ./cmd/tui ./cmd/server`, `go test ./... -race -count=1`,
   `go vet ./...`, `gofmt -l .` sin salida y
   `inventory --fixtures --json` idéntico antes/después (con stubs de
-  `systemctl`, `dpkg-query`, `ss` y `podman`). Falta el MR2: `cmd/tui` todavía
-  enlaza `pgx` a través de `internal/inventory` e `internal/catalog`.
+  `systemctl`, `dpkg-query`, `ss` y `podman`).
+- **Hecho 2026-12-03 (MR2):** `internal/catalog/postgres` concentra el store
+  Postgres y `internal/inventory` solo carga el catálogo JSON; `cmd/tui` ya no
+  importa `pgx`. `tui` e `inventory` usan `demo/catalog.json` hasta que C0.2
+  agregue SQLite. Evidencia: `go list -deps ./cmd/tui | grep pgx` sin salida
+  (antes imprimía 11 líneas), `go list -deps ./cmd/server | grep -c pgx` = 11;
+  `TestLoadSinCatalogoDegradaSinError` (reemplaza el test de base caída) y el
+  resto de `go test ./... -race -count=1` verdes; `go vet ./...`,
+  `gofmt -l .` y `go build ./cmd/tui ./cmd/server` limpios; el JSON de
+  `inventory --fixtures --json` sigue idéntico al baseline. CI agrega el check
+  de `pgx` para `cmd/tui`.
 
 ### [ ] C0.2 Interfaz `store.Store` con SQLite
 

@@ -89,7 +89,7 @@ func (m Model) renderBanner() string {
 		text = "error: " + m.err.Error() + " · r reintenta · q sale"
 	case len(m.warnings) > 0:
 		text = strings.Join(m.warnings, " · ")
-	case m.source != inventory.SourcePostgres:
+	case m.source == inventory.SourceFixtures:
 		text = "catálogo JSON (fixtures) · sin base de datos"
 	}
 

@@ -171,7 +171,7 @@ func TestContratoJSONDelInventario(t *testing.T) {
 	}
 }
 
-func TestLoadConBaseCaidaCaeAFixtures(t *testing.T) {
+func TestLoadSinCatalogoDegradaSinError(t *testing.T) {
 	runner := &fakeRunner{outputs: map[string][]byte{
 		"systemctl list-units": []byte(`[]`),
 		"systemctl show":       []byte(""),
@@ -182,8 +182,7 @@ func TestLoadConBaseCaidaCaeAFixtures(t *testing.T) {
 
 	bundle, err := Load(context.Background(), Options{
 		MappingPath: writeFile(t, "mapping.json", testMapping),
-		CatalogPath: writeFile(t, "catalog.json", testCatalog),
-		DatabaseURL: "postgres://demo:demo@127.0.0.1:1/noticias?connect_timeout=1",
+		CatalogPath: filepath.Join(t.TempDir(), "no-existe.json"),
 		Runner:      runner,
 	})
 	if err != nil {
@@ -191,10 +190,16 @@ func TestLoadConBaseCaidaCaeAFixtures(t *testing.T) {
 	}
 	defer bundle.Close()
 
-	if bundle.Source != SourceFixtures {
-		t.Fatalf("origen = %q, quiero %q", bundle.Source, SourceFixtures)
+	if bundle.Source != SourceNone {
+		t.Fatalf("origen = %q, quiero %q", bundle.Source, SourceNone)
+	}
+	if bundle.Catalog != nil {
+		t.Fatal("no debía cargar un catálogo inexistente")
+	}
+	if bundle.Inventory == nil {
+		t.Fatal("el inventario debe seguir disponible sin catálogo")
 	}
 	if len(bundle.Warnings) == 0 {
-		t.Fatal("esperaba un warning por la base caída")
+		t.Fatal("esperaba un warning por el catálogo faltante")
 	}
 }
