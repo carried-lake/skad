@@ -807,33 +807,75 @@ F2/F3. Cada ítem sigue la regla del archivo: no se marca hecho sin evidencia.
 
 Va después de C7 (ver Secuenciación en `ROADMAP.md`).
 
-### [ ] Store de watchlist
+### [x] Store de watchlist
 
-- **Archivo:** `internal/handlers/panel_store.go`.
+- **Archivos:** `internal/watchlist/watchlist.go` e
+  `internal/watchlist/postgres/store.go` (en vez de
+  `internal/handlers/panel_store.go`, para no mezclar el SQL con la capa HTTP).
 - **Contenido:** listar, crear, borrar y resolver aliases. Normalizar texto con
   `lower(btrim())` y colapsar espacios.
 - **Aceptación:** tests de normalización y de unicidad de label.
+- **Hecho 2026-12-04:** `List`, `Create` y `Delete` normalizan etiqueta, vendor,
+  product y aliases con `watchlist.Normalizar`; la etiqueta única se protege con
+  el `23505` de Postgres mapeado a `ErrEtiquetaDuplicada`, la baja inexistente
+  devuelve `ErrNoEncontrado` y un alias que coincide con otra etiqueta devuelve
+  `ErrValidacion` con el nombre en conflicto. El alta inserta ítem y aliases en
+  una sola sentencia (`WITH ... unnest`), sin dejar ítems a medias. Evidencia:
+  `TestNormalizar`, `TestPrepararItem`, `TestPrepararAliases`,
+  `TestCreateNormalizaYDevuelveAliases`, `TestCreateEtiquetaDuplicada`,
+  `TestCreateAliasEnConflicto`, `TestListDevuelveAliases` y
+  `TestDeleteInexistente` con `go test ./internal/watchlist/...` verde;
+  `TestIntegracionCreateListDelete` repite alta, listado, duplicado y baja
+  contra Postgres 16 con `TEST_DATABASE_URL=... go test -tags integration
+  ./internal/watchlist/postgres`.
 
-### [ ] Matching exact, vendor y alias
+### [x] Matching exact, vendor y alias
 
-- **Archivo:** `internal/handlers/panel_match.go`.
+- **Archivos:** `internal/watchlist/watchlist.go` (matching puro) e
+  `internal/watchlist/postgres/store.go` (query de matches).
 - **Contenido:** funciones puras para decidir si un `cve_product` matchea una
   `watchlist_item`; query SQL que devuelve etiquetas y modos.
 - **Aceptación:** tests de los tres modos, con case y espacios; una CVE con dos
   productos devuelve una fila y dos etiquetas.
+- **Hecho 2026-12-04:** `DerivarModo` elige `exact`, `vendor` o `alias` y
+  `Coincide` devuelve el motivo más específico; los aliases son aditivos, así
+  que un ítem `exact` también matchea por `httpd`/`php-fpm`. `Matches` agrupa con
+  `GROUP BY c.id`, arma las coincidencias con `jsonb_agg`, calcula el total con
+  `count(*) OVER ()` y ordena por severidad, fecha con nulos al final y
+  `cve_id`; las etiquetas y coincidencias se deduplican y ordenan por
+  especificidad. Evidencia: `TestDerivarModo`, `TestCoincideExact`,
+  `TestCoincideVendor`, `TestCoincideAlias`,
+  `TestCoincideAliasDeItemExacto`, `TestCoincideIgnoraMayusculasYEspacios`,
+  `TestOrdenarMatches`, `TestEtiquetas`, `TestMatchesUnaFilaPorCVE`,
+  `TestMatchesOrdenYTotal` y `TestMatchesSinResultados`, con
+  `go test ./internal/watchlist/...` verde.
 
-### [ ] Seed mínimo
+### [x] Seed mínimo
 
-- **Archivo:** `migrations/seed_watchlist.sql` o sección del README.
+- **Archivos:** `migrations/seed_watchlist.sql` y sección del `README.md`.
 - **Contenido:** PHP, Apache y PostgreSQL con vendor/product y aliases
   conocidos.
 - **Aceptación:** después del seed y un sync, el panel muestra al menos una CVE.
+- **Hecho 2026-12-04:** el seed inserta los tres ítems (`php`, `apache http
+  server`, `postgresql`) y siete aliases con `ON CONFLICT DO NOTHING`; el README
+  documenta `psql -f`, la consulta de verificación y el rollback por etiqueta.
+  Evidencia: `TestSeedIdempotente` (aplicado dos veces deja 3 ítems y 7 aliases)
+  contra Postgres 16; prueba real con `psql -f -` dos veces (`INSERT 0 0`) y la
+  consulta del README con una CVE de demo devolvió `CVE-2099-9100 | php`. El
+  render del panel llega en F3; F2 verifica el match a nivel de store.
 
-### [ ] Tests de matching con datos reales
+### [x] Tests de matching con datos reales
 
-- **Archivo:** `internal/handlers/panel_match_test.go` e integración opcional.
+- **Archivos:** `internal/watchlist/postgres/integration_test.go`.
 - **Contenido:** fixtures de NVD con PHP, Apache HTTP Server y PostgreSQL.
 - **Aceptación:** match esperado y no match de un producto parecido.
+- **Hecho 2026-12-04:** `TestIntegracionMatchesConDatosReales` inserta tres CVEs
+  y cuatro productos, aplica el seed y comprueba que PHP, Apache y PostgreSQL
+  matchean, que la CVE con dos productos de PHP aparece una sola vez con dos
+  coincidencias (`exact` y `alias php-fpm`), que la CRITICAL queda primera y que
+  `phpmyadmin/phpmyadmin` no matchea con la watchlist de PHP. Evidencia con
+  Postgres 16 en contenedor y las cinco migraciones: `TEST_DATABASE_URL=... go
+  test -tags integration ./internal/watchlist/postgres -v` verde.
 
 ## F3: panel local
 

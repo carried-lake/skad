@@ -77,13 +77,18 @@ estudiar tres proyectos de referencia:
   escaneo informa "sin escaneo anterior".
 - C6 cerrado: la TUI abre en **Actuar ahora** / **Revisar después**, con filtro
   de severidad, línea de ocultos, detalle por fuente y vista de novedades.
-- Sin panel ni watchlist.
+- C7 cerrado: las CVEs alertadas por el CSIRT Nacional se marcan con `CL` y
+  suben a "Actuar ahora" cuando además están expuestas.
+- F2 parcial: `internal/watchlist` resuelve el store normalizado y el matching
+  `exact`/`vendor`/`alias`, con seed de PHP, Apache y PostgreSQL. La
+  alimentación de la watchlist desde el escaneo queda para F3.
+- Sin panel HTML ni auth.
 - Límites que siguen abiertos: el catálogo offline de `--fixtures` es una foto
   fija del Debian Security Tracker y solo para Debian trixie; la detección real
   depende de Trivy y de su base; las noticias de Hacker News no están ligadas a
   ningún CVE; no hay comprobación de firewall/NAT/IP pública. El ámbito `todas`
-  es una señal, no una prueba de exposición a internet. La TUI priorizada (C6)
-  y su vista de novedades ya están cerradas; C7 y C8 siguen después.
+  es una señal, no una prueba de exposición a internet. C7 está cerrado y F2
+  tiene store y matching; F3 y C8 siguen después.
 
 ## Principios
 
@@ -433,7 +438,7 @@ demo usable**; C0 a C7 ya están cerrados, y C8 viene después de F2/F3.
 | Hecho | C5 | Historial y diff de escaneos. |
 | Hecho | C6 | TUI priorizada. **Primera demo usable.** |
 | Hecho | C7 | Noticias por CVE con contexto de país (CSIRT Nacional). |
-| 3 | F2 | Watchlist alimentada por el escaneo. |
+| Parcial | F2 | Store, matching y seed de watchlist; falta la alimentación desde el escaneo. |
 | 4 | F3 | Panel local server-rendered (`cmd/server`). |
 | 5 | C8 | Ejecución continua, avisos y envío a Wazuh. |
 | 6 | F4, F5 | Endurecer y desplegar si aporta; alertas por email o webhook. |

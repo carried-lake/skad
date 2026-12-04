@@ -546,7 +546,8 @@ panel.
 P0 a P2 están cerrados (correctitud, base operativa y enriquecimiento de CVEs).
 C0 a C7 también están cerrados. El orden vigente es el del `ROADMAP.md`:
 
-1. F2: watchlist alimentada por el escaneo.
+1. F2: store, matching y seed de watchlist ya cerrados; falta alimentarla desde
+   el escaneo.
 2. F3: panel server-rendered. Luego F4 (auth) y F5 (alertas).
 3. C8: ejecución continua y envío al SIEM, después de F2/F3.
 

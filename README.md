@@ -15,9 +15,10 @@ usa Trivy (host y contenedores) y cae al catálogo JSON de `demo/` cuando se pid
 `--fixtures` o Trivy no está disponible. El inventario local distingue el ámbito
 de escucha de cada puerto (`loopback`, `red` o `todas`).
 
-El proyecto está en construcción: la API, los syncs y el enriquecimiento de CVEs
-funcionan; el panel web y la edición de la watchlist llegan en F3 (el esquema ya
-está creado; ver [Límites conocidos](#límites-conocidos)).
+El proyecto está en construcción: la API, los syncs, el enriquecimiento de CVEs
+y el matching de la watchlist funcionan; el panel web y la edición de la
+watchlist desde el navegador llegan en F3 (el esquema ya está creado; ver
+[Límites conocidos](#límites-conocidos)).
 
 ## Arranque rápido
 
@@ -146,6 +147,43 @@ Notas:
   `sqlx migrate revert` y conserva `cves.producto`.
 - Contra Supabase, si el pooler rechaza DDL, usá la conexión directa para las
   migraciones y el pooler session (puerto 5432) para la API.
+
+### Seed de watchlist
+
+F2 incluye un seed mínimo con PHP, Apache HTTP Server y PostgreSQL, sus
+`vendor`/`product` y aliases conocidos. No es una migración: se aplica a mano y
+es idempotente.
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/seed_watchlist.sql
+```
+
+Verificación rápida de que hay matches (el panel recién los muestra en F3):
+
+```sql
+SELECT c.cve_id, w.label
+FROM cves c
+JOIN cve_products cp ON cp.cve_id = c.cve_id
+JOIN watchlist_items w ON (
+     (w.match_mode = 'exact'  AND cp.vendor = w.vendor AND cp.product = w.product)
+  OR (w.match_mode = 'vendor' AND cp.vendor = w.vendor)
+  OR EXISTS (
+       SELECT 1 FROM watchlist_aliases a
+       WHERE a.watchlist_item_id = w.id
+         AND a.alias IN (cp.vendor, cp.product)
+     )
+)
+ORDER BY c.cve_id, w.label
+LIMIT 20;
+```
+
+Para revertir el seed alcanza con borrar sus etiquetas; los aliases caen por
+`ON DELETE CASCADE`:
+
+```sql
+DELETE FROM watchlist_items
+WHERE label IN ('php', 'apache http server', 'postgresql');
+```
 
 ## Ejecutar
 
@@ -592,9 +630,9 @@ La línea de ocultos de la TUI y esos conteos salen de la misma función
 
 ## Límites conocidos
 
-- **Panel y watchlist sin UI.** El esquema (`watchlist_items`, `watchlist_aliases`,
-  `cve_products`, `sync_runs`) existe desde P2, pero el store, el matching y las
-  pantallas llegan en F2/F3. Las alertas siguen en F5.
+- **Watchlist sin UI.** El store y el matching (`internal/watchlist`) existen
+  desde F2; el panel HTML, sus filtros y la edición desde el navegador llegan en
+  F3. Las alertas siguen en F5.
 - **`sync_runs` sin escritor.** La tabla se crea en `000005`; las corridas se
   registrarán cuando el panel necesite mostrar frescura (F3).
 - **Sync exclusivo por proceso.** El mutex evita dos syncs en la misma
