@@ -11,20 +11,20 @@ esperado es **0 CVEs con parche pendiente** y **831 revisadas**.
 
 ```bash
 # TUI con el catálogo JSON de fixtures (no necesita base de datos)
-go run . tui --fixtures
+go run ./cmd/tui --fixtures
 
 # Igual, pero sin colores
-go run . tui --fixtures --no-color
-NO_COLOR=1 go run . tui --fixtures
+go run ./cmd/tui --fixtures --no-color
+NO_COLOR=1 go run ./cmd/tui --fixtures
 
 # Inventario en texto o JSON, para comparar con la TUI
-go run . inventory
-env -u DATABASE_URL go run . inventory --fixtures --json
+go run ./cmd/tui inventory
+env -u DATABASE_URL go run ./cmd/tui inventory --fixtures --json
 ```
 
-Sin `DATABASE_URL`, `tui` e `inventory` usan `demo/catalog.json`. Con
-`DATABASE_URL` intentan Postgres primero; si la base no responde, degradan a
-fixtures y muestran un banner de aviso en la TUI.
+`tui` e `inventory` usan `demo/catalog.json`; `--fixtures` lo fuerza. La base
+Postgres queda para `cmd/server` y el almacenamiento local de la TUI llega en
+C0.2.
 
 ## Guion y grabación
 

@@ -14,7 +14,7 @@ artificial ni se descargan CVEs en vivo.
 3. Compilar el binario para no perder segundos en el arranque:
 
    ```bash
-   go build -o /tmp/opencode/inventario-demo .
+   go build -o /tmp/opencode/inventario-demo ./cmd/tui
    ```
 
 4. Comprobar los números una vez:

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/hackernews"
-	"github.com/fabian/api-noticias-y-cves/nvd"
+	"github.com/fabian/api-noticias-y-cves/internal/hackernews"
+	"github.com/fabian/api-noticias-y-cves/internal/nvd"
 )
 
 type fakeNewsSourceLento struct {

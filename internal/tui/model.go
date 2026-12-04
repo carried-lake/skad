@@ -9,9 +9,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/fabian/api-noticias-y-cves/catalog"
-	"github.com/fabian/api-noticias-y-cves/discovery"
-	"github.com/fabian/api-noticias-y-cves/inventory"
+	"github.com/fabian/api-noticias-y-cves/internal/catalog"
+	"github.com/fabian/api-noticias-y-cves/internal/discovery"
+	"github.com/fabian/api-noticias-y-cves/internal/inventory"
 )
 
 type focus int

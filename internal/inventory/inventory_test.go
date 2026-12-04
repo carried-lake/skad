@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/fabian/api-noticias-y-cves/discovery"
+	"github.com/fabian/api-noticias-y-cves/internal/discovery"
 )
 
 type fakeRunner struct {

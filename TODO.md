@@ -468,7 +468,7 @@ Prioridad actual (ver Track C en `ROADMAP.md`). C0 a C6 forman la primera demo
 usable; C7 y C8 vienen después. Cada ítem sigue la regla del archivo: no se
 marca hecho sin evidencia.
 
-### [ ] C0.1 Separar binarios en `cmd/` y lógica en `internal/`
+### [~] C0.1 Separar binarios en `cmd/` y lógica en `internal/`
 
 - **Archivos:** `main.go` → `cmd/server/main.go` (API, schedulers,
   `backfill-cves`) y `cmd/tui/main.go` (`tui` e `inventory`); `discovery/`,
@@ -480,6 +480,14 @@ marca hecho sin evidencia.
   `go list -deps ./cmd/tui | grep pgx` no imprime nada; `go test ./...`,
   `go vet ./...` y `gofmt -l .` limpios; `go run ./cmd/tui inventory --fixtures
   --json` devuelve lo mismo que hoy `go run . inventory --fixtures --json`.
+- **Parcial 2026-12-03 (MR1):** binarios en `cmd/server` y `cmd/tui`, paquetes en
+  `internal/`, imports y paths de tests actualizados, docs con los comandos
+  nuevos y CI compilando ambos binarios. Evidencia:
+  `go build ./cmd/tui ./cmd/server`, `go test ./... -race -count=1`,
+  `go vet ./...`, `gofmt -l .` sin salida y
+  `inventory --fixtures --json` idéntico antes/después (con stubs de
+  `systemctl`, `dpkg-query`, `ss` y `podman`). Falta el MR2: `cmd/tui` todavía
+  enlaza `pgx` a través de `internal/inventory` e `internal/catalog`.
 
 ### [ ] C0.2 Interfaz `store.Store` con SQLite
 

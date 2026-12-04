@@ -5,7 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/fabian/api-noticias-y-cves/inventory"
+	"github.com/fabian/api-noticias-y-cves/internal/inventory"
 )
 
 // Update aplica una transición pura: nunca muta el modelo recibido, siempre

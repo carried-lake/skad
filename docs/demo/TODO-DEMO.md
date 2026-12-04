@@ -7,6 +7,9 @@ continuó en `main`.
 Origen: plan de sesión del 2026-12-03. Este TODO es autocontenido.
 Guía de uso de la demo: [`README.md`](README.md).
 
+> Los comandos `go run .` de este documento son históricos (anteriores a C0.1).
+> Desde C0.1: `go run ./cmd/tui` y `go run ./cmd/server`.
+
 Leyenda: `[ ]` pendiente, `[~]` en curso, `[x]` hecho.
 Regla: ningún ítem se marca `[x]` sin evidencia ejecutada (comando + salida, test
 o captura). Los tiempos son de trabajo efectivo, no de reloj.

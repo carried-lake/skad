@@ -5,10 +5,14 @@ o test). Tests primero donde se indique.
 
 ## 1. Estructura y almacenamiento (C0)
 
-- [ ] 1.1 Mover `main.go` a `cmd/server/main.go` y `cmd/tui/main.go`, y los
+- [x] 1.1 Mover `main.go` a `cmd/server/main.go` y `cmd/tui/main.go`, y los
   paquetes a `internal/`, sin cambios de lógica. Verificar con
   `go build ./cmd/tui ./cmd/server`, `go test ./...`, `go vet ./...`,
   `gofmt -l .` y comparando `inventory --fixtures --json` antes y después.
+  Evidencia 2026-12-03: `go build ./cmd/tui ./cmd/server` OK;
+  `go test ./... -race -count=1` verde; `go vet ./...` OK; `gofmt -l .` sin
+  salida; el JSON de `inventory --fixtures --json` con stubs de comandos es
+  idéntico antes y después.
 - [ ] 1.2 Comprobar que `go list -deps ./cmd/tui | grep pgx` no imprime nada y
   agregar ese chequeo al job `checks` de `.gitlab-ci.yml`.
 - [ ] 1.3 Escribir primero los tests de `store.Store` sobre SQLite (archivo
