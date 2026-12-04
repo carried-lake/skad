@@ -3,9 +3,13 @@ package main
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/fabian/api-noticias-y-cves/internal/handlers"
 )
 
 func TestSchedulerDrenaSyncEnCurso(t *testing.T) {
@@ -197,5 +201,47 @@ func TestParseDrainTimeout(t *testing.T) {
 				t.Fatalf("got %v, want %v", got, c.want)
 			}
 		})
+	}
+}
+
+func TestPanelDesactivadoResponde404(t *testing.T) {
+	mux := http.NewServeMux()
+	registrarPanel(mux, false, nil)
+
+	for _, ruta := range []string{"/", "/watchlist", "/cves/CVE-2024-1", "/panel/sync"} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, ruta, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s status = %d, esperado 404", ruta, rec.Code)
+		}
+		if !strings.Contains(rec.Body.String(), "PANEL_ENABLED=true") {
+			t.Fatalf("%s no explica cómo activar el panel: %s", ruta, rec.Body.String())
+		}
+	}
+}
+
+func TestPanelActivoMontaRutas(t *testing.T) {
+	mux := http.NewServeMux()
+	panel := &handlers.PanelHandler{}
+	registrarPanel(mux, true, panel)
+
+	casos := []struct {
+		metodo string
+		ruta   string
+		patron string
+	}{
+		{http.MethodGet, "/", "GET /{$}"},
+		{http.MethodPost, "/watchlist", "POST /watchlist"},
+		{http.MethodGet, "/watchlist/uuid-1/delete", "GET /watchlist/{id}/delete"},
+		{http.MethodPost, "/watchlist/uuid-1/delete", "POST /watchlist/{id}/delete"},
+		{http.MethodGet, "/cves/CVE-2024-1", "GET /cves/{cve_id}"},
+		{http.MethodPost, "/panel/sync", "POST /panel/sync"},
+		{http.MethodGet, "/static/panel.css", "GET /static/panel.css"},
+	}
+	for _, caso := range casos {
+		_, patron := mux.Handler(httptest.NewRequest(caso.metodo, caso.ruta, nil))
+		if patron != caso.patron {
+			t.Fatalf("%s %s => %q, esperado %q", caso.metodo, caso.ruta, patron, caso.patron)
+		}
 	}
 }

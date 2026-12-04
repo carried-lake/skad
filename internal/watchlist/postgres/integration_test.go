@@ -225,3 +225,114 @@ func TestIntegracionMatchesConDatosReales(t *testing.T) {
 		t.Fatalf("primera fila = %s, esperado la CRITICAL", res.Items[0].CVEID)
 	}
 }
+
+// TestIntegracionPanelPaginacionSinOmitir cubre el caso que rompía el paginado
+// por "hasta": la página 1 termina en CRITICAL y la 2 trae HIGH posteriores.
+func TestIntegracionPanelPaginacionSinOmitir(t *testing.T) {
+	pool := integrationPool(t)
+	ctx := context.Background()
+	store := New(pool)
+	etiqueta := "panel integracion"
+
+	limpiar := func() {
+		pool.Exec(context.Background(),
+			`DELETE FROM cves WHERE cve_id LIKE 'cve-2099-81%'`)
+		pool.Exec(context.Background(),
+			`DELETE FROM watchlist_items WHERE label = $1`, etiqueta)
+	}
+	limpiar()
+	// La tabla es descartable: se aísla la watchlist para que el total de la
+	// paginación corresponda solo a las 150 CVEs de este test.
+	if _, err := pool.Exec(ctx, `DELETE FROM watchlist_items`); err != nil {
+		t.Fatalf("aislar watchlist: %v", err)
+	}
+	t.Cleanup(func() {
+		limpiar()
+		aplicarSeed(t, pool)
+	})
+
+	if _, err := store.Create(ctx, watchlist.ItemInput{
+		Label: etiqueta, Vendor: "panelvendor", Product: "panelprod",
+	}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO cves (cve_id, descripcion, severidad, producto,
+		                  fecha_publicacion, vendor, product, cvss_score)
+		SELECT 'cve-2099-81' || lpad(i::text, 3, '0'), 'panel ' || i,
+		       CASE WHEN i < 100 THEN 'CRITICAL' ELSE 'HIGH' END,
+		       'panelprod',
+		       CASE WHEN i < 100
+		            THEN timestamptz '2026-01-01' + (i || ' hours')::interval
+		            ELSE timestamptz '2026-06-01' + ((i - 100) || ' hours')::interval
+		       END,
+		       'panelvendor', 'panelprod', 9.0
+		FROM generate_series(0, 149) AS i`); err != nil {
+		t.Fatalf("insertar CVEs: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO cve_products (cve_id, vendor, product, cpe)
+		SELECT cve_id, vendor, product, 'cpe:2.3:a:panelvendor:panelprod:1'
+		FROM cves WHERE cve_id LIKE 'cve-2099-81%'`); err != nil {
+		t.Fatalf("insertar productos: %v", err)
+	}
+
+	pagina1, err := store.MatchesPanel(ctx, watchlist.PanelFilter{})
+	if err != nil {
+		t.Fatalf("página 1: %v", err)
+	}
+	if len(pagina1.Items) != 100 || pagina1.Total != 150 {
+		t.Fatalf("página 1 = %d filas, total %d; esperado 100/150",
+			len(pagina1.Items), pagina1.Total)
+	}
+	ultima := pagina1.Items[len(pagina1.Items)-1]
+	cursor := &watchlist.PanelCursor{
+		Rank:  watchlist.RangoSeveridad(ultima.Severidad),
+		Fecha: ultima.Fecha, FechaNula: ultima.Fecha == nil, CVEID: ultima.CVEID,
+	}
+
+	pagina2, err := store.MatchesPanel(ctx, watchlist.PanelFilter{Cursor: cursor})
+	if err != nil {
+		t.Fatalf("página 2: %v", err)
+	}
+	if len(pagina2.Items) != 50 || pagina2.Total != 150 {
+		t.Fatalf("página 2 = %d filas, total %d; esperado 50/150",
+			len(pagina2.Items), pagina2.Total)
+	}
+
+	vistos := make(map[string]bool)
+	for _, item := range append(pagina1.Items, pagina2.Items...) {
+		if vistos[item.CVEID] {
+			t.Fatalf("CVE repetida entre páginas: %s", item.CVEID)
+		}
+		vistos[item.CVEID] = true
+	}
+	if len(vistos) != 150 {
+		t.Fatalf("CVEs distintas = %d, esperado 150", len(vistos))
+	}
+	for _, item := range pagina2.Items {
+		if item.Severidad != "HIGH" {
+			t.Fatalf("página 2 incluyó %s (%s)", item.CVEID, item.Severidad)
+		}
+	}
+
+	filtrado, err := store.MatchesPanel(ctx, watchlist.PanelFilter{Severidad: "high"})
+	if err != nil {
+		t.Fatalf("filtro HIGH: %v", err)
+	}
+	if filtrado.Total != 50 || len(filtrado.Items) != 50 {
+		t.Fatalf("filtro HIGH = %d/%d, esperado 50/50",
+			len(filtrado.Items), filtrado.Total)
+	}
+
+	detalle, err := store.DetalleCVE(ctx, "CVE-2099-81000")
+	if err != nil {
+		t.Fatalf("DetalleCVE: %v", err)
+	}
+	if len(detalle.Productos) != 1 || detalle.Productos[0].Vendor != "panelvendor" {
+		t.Fatalf("productos = %+v", detalle.Productos)
+	}
+	if len(detalle.Matches) != 1 || detalle.Matches[0].Label != etiqueta {
+		t.Fatalf("matches = %+v", detalle.Matches)
+	}
+}

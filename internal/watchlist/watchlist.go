@@ -58,8 +58,10 @@ type CVEMatch struct {
 }
 
 type MatchResult struct {
-	Items []CVEMatch `json:"items"`
-	Total int        `json:"total"`
+	Items    []CVEMatch `json:"items"`
+	Total    int        `json:"total"`
+	Criticas int        `json:"criticas"`
+	Altas    int        `json:"altas"`
 }
 
 func Normalizar(s string) string {

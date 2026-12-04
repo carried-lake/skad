@@ -355,3 +355,59 @@ func TestBackfillSinFilasNoAbreTransaccion(t *testing.T) {
 		t.Fatalf("expectativas: %v", err)
 	}
 }
+
+func TestRunRegistraSyncRunOK(t *testing.T) {
+	mock, err := pgxmock.NewPool()
+	if err != nil {
+		t.Fatalf("pgxmock.NewPool: %v", err)
+	}
+	defer mock.Close()
+
+	mock.ExpectQuery(regexp.QuoteMeta("INSERT INTO sync_runs")).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(int64(7)))
+	mock.ExpectExec(regexp.QuoteMeta("UPDATE sync_runs")).
+		WithArgs(int64(7), "ok", 0, "").
+		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+
+	h := &CVESyncHandler{Pool: mock, Client: &fakeBackfillSource{}}
+	sincronizados, err := h.Run(context.Background())
+	if err != nil || sincronizados != 0 {
+		t.Fatalf("Run = %d, %v", sincronizados, err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectativas: %v", err)
+	}
+}
+
+type fakeSyncError struct{ err error }
+
+func (f fakeSyncError) GetRecent(context.Context, time.Time, int) ([]nvd.CVE, error) {
+	return nil, f.err
+}
+
+func (f fakeSyncError) GetByID(context.Context, string) (*nvd.CVE, error) {
+	return nil, f.err
+}
+
+func TestRunRegistraSyncRunError(t *testing.T) {
+	mock, err := pgxmock.NewPool()
+	if err != nil {
+		t.Fatalf("pgxmock.NewPool: %v", err)
+	}
+	defer mock.Close()
+
+	fallo := errors.New("NVD caído")
+	mock.ExpectQuery(regexp.QuoteMeta("INSERT INTO sync_runs")).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(int64(8)))
+	mock.ExpectExec(regexp.QuoteMeta("UPDATE sync_runs")).
+		WithArgs(int64(8), "error", 0, "NVD caído").
+		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+
+	h := &CVESyncHandler{Pool: mock, Client: fakeSyncError{err: fallo}}
+	if _, err := h.Run(context.Background()); !errors.Is(err, fallo) {
+		t.Fatalf("Run = %v, esperado %v", err, fallo)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectativas: %v", err)
+	}
+}

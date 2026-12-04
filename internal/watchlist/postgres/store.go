@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/fabian/api-noticias-y-cves/internal/watchlist"
 	"github.com/jackc/pgx/v5"
@@ -51,7 +52,7 @@ LEFT JOIN watchlist_aliases a ON a.watchlist_item_id = i.id
 GROUP BY i.id
 ORDER BY i.label`
 
-const matchesSQL = `
+const coincidenciasSQL = `
 WITH coincidencias AS (
     SELECT c.id, c.cve_id, c.descripcion, c.severidad, c.fecha_publicacion,
            c.cvss_score, w.label,
@@ -85,25 +86,40 @@ WITH coincidencias AS (
               AND a.alias IN (cp.vendor, cp.product)
         )
     )
+),
+agrupado AS (
+    SELECT id, cve_id, descripcion, severidad, fecha_publicacion, cvss_score,
+           jsonb_agg(jsonb_build_object(
+               'label', label, 'mode', mode, 'vendor', vendor,
+               'product', product, 'alias', alias
+           )) AS matches
+    FROM coincidencias
+    GROUP BY id, cve_id, descripcion, severidad, fecha_publicacion, cvss_score
+),
+filtrados AS (
+    SELECT * FROM agrupado
+    %s
 )
-SELECT cve_id, descripcion, severidad, fecha_publicacion, cvss_score,
-       jsonb_agg(jsonb_build_object(
-           'label', label, 'mode', mode, 'vendor', vendor,
-           'product', product, 'alias', alias
-       )) AS matches,
-       count(*) OVER () AS total
-FROM coincidencias
-GROUP BY id, cve_id, descripcion, severidad, fecha_publicacion, cvss_score
-ORDER BY CASE UPPER(COALESCE(severidad, ''))
-             WHEN 'CRITICAL' THEN 4
-             WHEN 'HIGH' THEN 3
-             WHEN 'MEDIUM' THEN 2
-             WHEN 'LOW' THEN 1
-             ELSE 0
-         END DESC,
+SELECT cve_id, descripcion, severidad, fecha_publicacion, cvss_score, matches,
+       (SELECT count(*) FROM filtrados) AS total,
+       (SELECT count(*) FROM filtrados
+        WHERE UPPER(COALESCE(severidad, '')) = 'CRITICAL') AS criticas,
+       (SELECT count(*) FROM filtrados
+        WHERE UPPER(COALESCE(severidad, '')) = 'HIGH') AS altas
+FROM filtrados
+%s
+ORDER BY %s DESC,
          fecha_publicacion DESC NULLS LAST,
          cve_id ASC
-LIMIT 100`
+LIMIT $%d`
+
+const rankingSeveridadSQL = `CASE UPPER(COALESCE(severidad, ''))
+    WHEN 'CRITICAL' THEN 4
+    WHEN 'HIGH' THEN 3
+    WHEN 'MEDIUM' THEN 2
+    WHEN 'LOW' THEN 1
+    ELSE 0
+END`
 
 func (s *Store) Create(ctx context.Context, input watchlist.ItemInput) (watchlist.Item, error) {
 	preparado, err := watchlist.PrepararItem(input)
@@ -173,6 +189,125 @@ func (s *Store) List(ctx context.Context) ([]watchlist.Item, error) {
 	return items, nil
 }
 
+// DetalleCVE devuelve el CVE y explica sus matches con las reglas puras de
+// watchlist, para que el panel y el store no diverjan.
+func (s *Store) DetalleCVE(ctx context.Context, cveID string) (watchlist.CVEDetalle, error) {
+	cveID = strings.ToLower(strings.TrimSpace(cveID))
+	var detalle watchlist.CVEDetalle
+	var fecha sql.NullTime
+	var cvss sql.NullFloat64
+	err := s.db.QueryRow(ctx, `
+		SELECT cve_id, COALESCE(descripcion, ''), COALESCE(severidad, ''),
+		       fecha_publicacion, cvss_score, COALESCE(cvss_vector, '')
+		FROM cves WHERE cve_id = $1`, cveID).
+		Scan(&detalle.CVEID, &detalle.Descripcion, &detalle.Severidad,
+			&fecha, &cvss, &detalle.CVSSVector)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return watchlist.CVEDetalle{}, fmt.Errorf("%w: %s", watchlist.ErrNoEncontrado, cveID)
+	}
+	if err != nil {
+		return watchlist.CVEDetalle{}, fmt.Errorf("watchlist: detalle cve: %w", err)
+	}
+	if fecha.Valid {
+		detalle.Fecha = &fecha.Time
+	}
+	if cvss.Valid {
+		valor := cvss.Float64
+		detalle.CVSS = &valor
+	}
+
+	rows, err := s.db.Query(ctx, `
+		SELECT vendor, product, COALESCE(cpe, '')
+		FROM cve_products WHERE cve_id = $1
+		ORDER BY vendor, product`, cveID)
+	if err != nil {
+		return watchlist.CVEDetalle{}, fmt.Errorf("watchlist: productos del cve: %w", err)
+	}
+	for rows.Next() {
+		var producto watchlist.Producto
+		if err := rows.Scan(&producto.Vendor, &producto.Product, &producto.CPE); err != nil {
+			rows.Close()
+			return watchlist.CVEDetalle{}, fmt.Errorf("watchlist: leer producto: %w", err)
+		}
+		detalle.Productos = append(detalle.Productos, producto)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return watchlist.CVEDetalle{}, fmt.Errorf("watchlist: productos del cve: %w", err)
+	}
+	rows.Close()
+
+	items, err := s.List(ctx)
+	if err != nil {
+		return watchlist.CVEDetalle{}, err
+	}
+	matches := make([]watchlist.Match, 0)
+	for _, producto := range detalle.Productos {
+		for _, item := range items {
+			if match, ok := watchlist.Coincide(item, producto.Vendor, producto.Product); ok {
+				matches = append(matches, match)
+			}
+		}
+	}
+	detalle.Matches = watchlist.OrdenarMatches(matches)
+	return detalle, nil
+}
+
+func (s *Store) ContarMatchesEtiqueta(ctx context.Context, id string) (int, error) {
+	var total int
+	err := s.db.QueryRow(ctx, `
+		SELECT count(DISTINCT c.id)
+		FROM cves c
+		JOIN cve_products cp ON cp.cve_id = c.cve_id
+		JOIN watchlist_items w ON w.id::text = $1 AND (
+			(w.match_mode = 'exact' AND cp.vendor = w.vendor
+			    AND cp.product = w.product)
+			OR (w.match_mode = 'vendor' AND cp.vendor = w.vendor)
+			OR EXISTS (
+				SELECT 1 FROM watchlist_aliases a
+				WHERE a.watchlist_item_id = w.id
+				  AND a.alias IN (cp.vendor, cp.product)
+			)
+		)`, id).Scan(&total)
+	if err != nil {
+		return 0, fmt.Errorf("watchlist: contar matches: %w", err)
+	}
+	return total, nil
+}
+
+func (s *Store) ContarCVEsSinProducto(ctx context.Context) (int, error) {
+	var total int
+	err := s.db.QueryRow(ctx, `
+		SELECT count(*) FROM cves c
+		WHERE NOT EXISTS (
+			SELECT 1 FROM cve_products cp WHERE cp.cve_id = c.cve_id
+		)`).Scan(&total)
+	if err != nil {
+		return 0, fmt.Errorf("watchlist: contar cves sin producto: %w", err)
+	}
+	return total, nil
+}
+
+func (s *Store) UltimaSync(ctx context.Context) (*watchlist.SyncRun, error) {
+	var run watchlist.SyncRun
+	var fin sql.NullTime
+	err := s.db.QueryRow(ctx, `
+		SELECT started_at, finished_at, status, items, COALESCE(error, '')
+		FROM sync_runs WHERE kind = 'cves'
+		ORDER BY started_at DESC
+		LIMIT 1`).Scan(&run.StartedAt, &fin, &run.Status, &run.Items, &run.Error)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("watchlist: última sync: %w", err)
+	}
+	if fin.Valid {
+		run.FinishedAt = &fin.Time
+	}
+	return &run, nil
+}
+
 func (s *Store) Delete(ctx context.Context, id string) error {
 	tag, err := s.db.Exec(ctx,
 		`DELETE FROM watchlist_items WHERE id = $1::uuid`, id)
@@ -186,7 +321,62 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 }
 
 func (s *Store) Matches(ctx context.Context) (watchlist.MatchResult, error) {
-	rows, err := s.db.Query(ctx, matchesSQL)
+	return s.MatchesPanel(ctx, watchlist.PanelFilter{})
+}
+
+// MatchesPanel aplica filtros y un cursor propio del panel. El total se cuenta
+// sobre las filas filtradas, no sobre la página, y el cursor conserva el orden
+// completo para no omitir CVEs entre páginas.
+func (s *Store) MatchesPanel(ctx context.Context, filter watchlist.PanelFilter) (watchlist.MatchResult, error) {
+	filter = watchlist.PrepararPanelFilter(filter)
+
+	args := make([]any, 0, 8)
+	filtros := []string{"1 = 1"}
+	if filter.Severidad != "" {
+		args = append(args, filter.Severidad)
+		filtros = append(filtros,
+			fmt.Sprintf("UPPER(COALESCE(severidad, '')) = $%d", len(args)))
+	}
+	if filter.Desde != nil {
+		args = append(args, *filter.Desde)
+		filtros = append(filtros,
+			fmt.Sprintf("fecha_publicacion >= $%d", len(args)))
+	}
+	if filter.Hasta != nil {
+		args = append(args, *filter.Hasta)
+		filtros = append(filtros,
+			fmt.Sprintf("fecha_publicacion <= $%d", len(args)))
+	}
+
+	pagina := ""
+	if cursor := filter.Cursor; cursor != nil {
+		if cursor.Fecha == nil {
+			args = append(args, cursor.Rank, cursor.CVEID)
+			pagina = fmt.Sprintf(`WHERE %s = $%d
+				AND fecha_publicacion IS NULL
+				AND cve_id > $%d`, rankingSeveridadSQL, len(args)-1, len(args))
+		} else {
+			args = append(args, cursor.Rank, *cursor.Fecha, *cursor.Fecha, cursor.CVEID)
+			pagina = fmt.Sprintf(`WHERE %s < $%d
+				OR (%s = $%d AND (
+					fecha_publicacion < $%d
+					OR fecha_publicacion IS NULL
+					OR (fecha_publicacion = $%d AND cve_id > $%d)
+				))`,
+				rankingSeveridadSQL, len(args)-3,
+				rankingSeveridadSQL, len(args)-3,
+				len(args)-2, len(args)-1, len(args))
+		}
+	}
+
+	args = append(args, filter.Limite)
+	query := fmt.Sprintf(coincidenciasSQL,
+		"WHERE "+strings.Join(filtros, " AND "),
+		pagina,
+		rankingSeveridadSQL,
+		len(args))
+
+	rows, err := s.db.Query(ctx, query, args...)
 	if err != nil {
 		return watchlist.MatchResult{}, fmt.Errorf("watchlist: matches: %w", err)
 	}
@@ -198,9 +388,9 @@ func (s *Store) Matches(ctx context.Context) (watchlist.MatchResult, error) {
 		var fecha sql.NullTime
 		var cvss sql.NullFloat64
 		var crudo []byte
-		var total int64
+		var total, criticas, altas int64
 		if err := rows.Scan(&item.CVEID, &item.Descripcion, &item.Severidad,
-			&fecha, &cvss, &crudo, &total); err != nil {
+			&fecha, &cvss, &crudo, &total, &criticas, &altas); err != nil {
 			return watchlist.MatchResult{}, fmt.Errorf("watchlist: leer match: %w", err)
 		}
 		if err := json.Unmarshal(crudo, &item.Matches); err != nil {
@@ -217,6 +407,8 @@ func (s *Store) Matches(ctx context.Context) (watchlist.MatchResult, error) {
 		}
 		resultado.Items = append(resultado.Items, item)
 		resultado.Total = int(total)
+		resultado.Criticas = int(criticas)
+		resultado.Altas = int(altas)
 	}
 	if err := rows.Err(); err != nil {
 		return watchlist.MatchResult{}, fmt.Errorf("watchlist: matches: %w", err)

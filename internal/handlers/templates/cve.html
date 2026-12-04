@@ -1,0 +1,43 @@
+{{define "content"}}
+<article class="detalle">
+  <p><a href="{{.VolverURL}}">← Volver al panel</a></p>
+  <h1 class="mono">{{.CVEID}}</h1>
+  <p class="meta">
+    <span class="sev {{.SeveridadClase}}">{{.SeveridadTexto}}</span>
+    <span class="mono">CVSS {{.CVSS}}</span>
+    <span class="mono">{{.Fecha}}</span>
+  </p>
+  {{if .CVSSVector}}<p class="mono vector">{{.CVSSVector}}</p>{{end}}
+
+  <h2>Por qué está en tu panel</h2>
+  {{if .Matches}}
+  <table>
+    <caption>Coincidencias con tu watchlist</caption>
+    <thead>
+      <tr><th scope="col">Etiqueta</th><th scope="col">Cómo coincidió</th><th scope="col">Coincidió con</th></tr>
+    </thead>
+    <tbody>
+      {{range .Matches}}
+      <tr><td>{{.Label}}</td><td>{{.ModoTexto}}</td><td class="mono">{{.CPE}}</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <p class="vacio">Este CVE no coincide con ninguna etiqueta de tu stack.</p>
+  {{end}}
+
+  <h2>Productos afectados</h2>
+  {{if .Productos}}
+  <ul class="productos">
+    {{range .Productos}}<li class="mono">{{.Vendor}}/{{.Product}}{{if .CPE}} · {{.CPE}}{{end}}</li>{{end}}
+  </ul>
+  {{if .ProductosExtra}}<p class="nota">y {{.ProductosExtra}} productos más.</p>{{end}}
+  {{else}}
+  <p class="vacio">Este CVE no tiene productos identificados.</p>
+  {{end}}
+
+  <h2>Descripción</h2>
+  <p class="descripcion">{{.Descripcion}}</p>
+  <p><a href="{{.NVDURL}}" rel="noopener">Ver en NVD</a></p>
+</article>
+{{end}}

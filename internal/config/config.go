@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/joho/godotenv"
 )
@@ -19,6 +20,8 @@ type Config struct {
 	ServerBind      string
 	APIKey          string
 	PanelEnabled    bool
+	PanelSince      *time.Time
+	Timezone        *time.Location
 	HNMaxItems      int
 	HNWorkers       int
 	HNRPS           float64
@@ -77,12 +80,19 @@ func LoadOptional() (*Config, error) {
 		errs = append(errs, err)
 	}
 
+	timezone, panelSince, err := cargarZonaYPanelSince()
+	if err != nil {
+		errs = append(errs, err)
+	}
+
 	cfg := &Config{
 		DatabaseURL:     getEnv("DATABASE_URL", ""),
 		ServerPort:      getEnv("SERVER_PORT", "8080"),
 		ServerBind:      getEnv("SERVER_BIND", ""),
 		APIKey:          getEnv("API_KEY", ""),
 		PanelEnabled:    panelEnabled,
+		PanelSince:      panelSince,
+		Timezone:        timezone,
 		HNMaxItems:      hnMaxItems,
 		HNWorkers:       hnWorkers,
 		HNRPS:           hnRPS,
@@ -155,6 +165,29 @@ func (c *Config) validate() error {
 	}
 
 	return errors.Join(errs...)
+}
+
+// cargarZonaYPanelSince resuelve TZ (default America/Santiago) y PANEL_SINCE.
+// PANEL_SINCE es una fecha sin hora; se interpreta al inicio del día en TZ.
+func cargarZonaYPanelSince() (*time.Location, *time.Time, error) {
+	tzName := strings.TrimSpace(getEnv("TZ", ""))
+	if tzName == "" {
+		tzName = "America/Santiago"
+	}
+	loc, err := time.LoadLocation(tzName)
+	if err != nil {
+		return time.UTC, nil, fmt.Errorf("config: TZ inválido (%q): usa una zona IANA como America/Santiago", tzName)
+	}
+
+	raw := strings.TrimSpace(getEnv("PANEL_SINCE", ""))
+	if raw == "" {
+		return loc, nil, nil
+	}
+	fecha, err := time.ParseInLocation("2006-01-02", raw, loc)
+	if err != nil {
+		return loc, nil, fmt.Errorf("config: PANEL_SINCE inválido (%q): usa el formato YYYY-MM-DD", raw)
+	}
+	return loc, &fecha, nil
 }
 
 func getEnv(key, fallback string) string {

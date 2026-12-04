@@ -121,10 +121,11 @@ func TestMatchesUnaFilaPorCVE(t *testing.T) {
 		{"label":"php","mode":"alias","vendor":"php","product":"php-fpm","alias":"php-fpm"}
 	]`)
 	mock.ExpectQuery(regexp.QuoteMeta("WITH coincidencias")).
+		WithArgs(100).
 		WillReturnRows(pgxmock.NewRows([]string{
 			"cve_id", "descripcion", "severidad", "fecha_publicacion",
-			"cvss_score", "matches", "total",
-		}).AddRow("CVE-2026-0001", "demo", "HIGH", nil, nil, matches, int64(1)))
+			"cvss_score", "matches", "total", "criticas", "altas",
+		}).AddRow("CVE-2026-0001", "demo", "HIGH", nil, nil, matches, int64(1), int64(0), int64(0)))
 
 	res, err := New(mock).Matches(context.Background())
 	if err != nil {
@@ -146,14 +147,15 @@ func TestMatchesOrdenYTotal(t *testing.T) {
 	fecha := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
 	cvss := 9.8
 	mock.ExpectQuery(regexp.QuoteMeta("WITH coincidencias")).
+		WithArgs(100).
 		WillReturnRows(pgxmock.NewRows([]string{
 			"cve_id", "descripcion", "severidad", "fecha_publicacion",
-			"cvss_score", "matches", "total",
+			"cvss_score", "matches", "total", "criticas", "altas",
 		}).
 			AddRow("CVE-2026-0001", "crítica", "CRITICAL", fecha, cvss,
-				[]byte(`[{"label":"php","mode":"exact","vendor":"php","product":"php"}]`), int64(2)).
+				[]byte(`[{"label":"php","mode":"exact","vendor":"php","product":"php"}]`), int64(2), int64(1), int64(0)).
 			AddRow("CVE-2026-0002", "alta", "HIGH", nil, nil,
-				[]byte(`[{"label":"php","mode":"exact","vendor":"php","product":"php"}]`), int64(2)))
+				[]byte(`[{"label":"php","mode":"exact","vendor":"php","product":"php"}]`), int64(2), int64(1), int64(0)))
 
 	res, err := New(mock).Matches(context.Background())
 	if err != nil {
@@ -170,9 +172,10 @@ func TestMatchesOrdenYTotal(t *testing.T) {
 func TestMatchesSinResultados(t *testing.T) {
 	mock := nuevoMock(t)
 	mock.ExpectQuery(regexp.QuoteMeta("WITH coincidencias")).
+		WithArgs(100).
 		WillReturnRows(pgxmock.NewRows([]string{
 			"cve_id", "descripcion", "severidad", "fecha_publicacion",
-			"cvss_score", "matches", "total",
+			"cvss_score", "matches", "total", "criticas", "altas",
 		}))
 
 	res, err := New(mock).Matches(context.Background())

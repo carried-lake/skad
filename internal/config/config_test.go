@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func setBaseEnv(t *testing.T) {
@@ -23,6 +24,8 @@ func setBaseEnv(t *testing.T) {
 		"LOG_LEVEL":         "info",
 		"LOG_DIR":           "logs",
 		"PANEL_ENABLED":     "false",
+		"PANEL_SINCE":       "",
+		"TZ":                "",
 	}
 	for key, value := range values {
 		t.Setenv(key, value)
@@ -160,6 +163,65 @@ func TestLoadRechazaPanelEnabledInvalido(t *testing.T) {
 	_, err := Load()
 	if err == nil || !strings.Contains(err.Error(), "PANEL_ENABLED") {
 		t.Fatalf("error = %v, quiero que mencione PANEL_ENABLED", err)
+	}
+}
+
+func TestLoadPanelSinceInvalido(t *testing.T) {
+	setBaseEnv(t)
+	t.Setenv("PANEL_ENABLED", "true")
+	t.Setenv("PANEL_SINCE", "ayer")
+
+	_, err := Load()
+	if err == nil || !strings.Contains(err.Error(), "PANEL_SINCE") {
+		t.Fatalf("error = %v, quiero que mencione PANEL_SINCE", err)
+	}
+}
+
+func TestLoadTimezoneInvalida(t *testing.T) {
+	setBaseEnv(t)
+	t.Setenv("TZ", "America/NoExiste")
+
+	_, err := Load()
+	if err == nil || !strings.Contains(err.Error(), "TZ") {
+		t.Fatalf("error = %v, quiero que mencione TZ", err)
+	}
+}
+
+func TestLoadPanelConfigValida(t *testing.T) {
+	setBaseEnv(t)
+	t.Setenv("PANEL_ENABLED", "true")
+	t.Setenv("SERVER_BIND", "127.0.0.1")
+	t.Setenv("PANEL_SINCE", "2026-11-01")
+	t.Setenv("TZ", "America/Santiago")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.Timezone == nil || cfg.Timezone.String() != "America/Santiago" {
+		t.Fatalf("Timezone = %v, esperado America/Santiago", cfg.Timezone)
+	}
+	if cfg.PanelSince == nil {
+		t.Fatal("PanelSince = nil, esperado 2026-11-01")
+	}
+	esperado := time.Date(2026, 11, 1, 0, 0, 0, 0, cfg.Timezone)
+	if !cfg.PanelSince.Equal(esperado) {
+		t.Fatalf("PanelSince = %v, esperado %v", cfg.PanelSince, esperado)
+	}
+}
+
+func TestLoadTimezonePorDefecto(t *testing.T) {
+	setBaseEnv(t)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.Timezone == nil || cfg.Timezone.String() != "America/Santiago" {
+		t.Fatalf("Timezone = %v, esperado America/Santiago", cfg.Timezone)
+	}
+	if cfg.PanelSince != nil {
+		t.Fatalf("PanelSince = %v, esperado nil", cfg.PanelSince)
 	}
 }
 

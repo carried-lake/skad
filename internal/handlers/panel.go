@@ -1,0 +1,622 @@
+package handlers
+
+import (
+	"context"
+	"embed"
+	"errors"
+	"fmt"
+	"html/template"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/fabian/api-noticias-y-cves/internal/watchlist"
+)
+
+//go:embed templates/*.html
+var panelTemplatesFS embed.FS
+
+//go:embed static/panel.css
+var panelCSS []byte
+
+// PanelStore es el subconjunto del store que consume el panel.
+type PanelStore interface {
+	List(ctx context.Context) ([]watchlist.Item, error)
+	Create(ctx context.Context, input watchlist.ItemInput) (watchlist.Item, error)
+	Delete(ctx context.Context, id string) error
+	MatchesPanel(ctx context.Context, filter watchlist.PanelFilter) (watchlist.MatchResult, error)
+	DetalleCVE(ctx context.Context, cveID string) (watchlist.CVEDetalle, error)
+	ContarMatchesEtiqueta(ctx context.Context, id string) (int, error)
+	ContarCVEsSinProducto(ctx context.Context) (int, error)
+	UltimaSync(ctx context.Context) (*watchlist.SyncRun, error)
+}
+
+// PanelSyncer dispara una ingesta manual desde el panel.
+type PanelSyncer interface {
+	Run(ctx context.Context) (int, error)
+}
+
+type PanelHandler struct {
+	Store      PanelStore
+	Syncer     PanelSyncer
+	Timezone   *time.Location
+	PanelSince *time.Time
+
+	home    *template.Template
+	detail  *template.Template
+	confirm *template.Template
+}
+
+type panelFiltros struct {
+	Severidad string
+	Desde     string
+	Hasta     string
+}
+
+type panelForm struct {
+	Label    string
+	Vendor   string
+	Product  string
+	Aliases  string
+	ReturnTo string
+}
+
+type panelItemView struct {
+	ID        string
+	Label     string
+	Mode      string
+	ModeTexto string
+	Matches   int
+	BajaURL   string
+}
+
+type panelRow struct {
+	CVEID          string
+	Descripcion    string
+	Etiquetas      []string
+	EtiquetasTitle string
+	EtiquetasExtra int
+	SeveridadTexto string
+	SeveridadClase string
+	CVSS           string
+	Fecha          string
+	DetalleURL     string
+}
+
+type panelHomeView struct {
+	Title       string
+	Verdict     string
+	Total       int
+	Criticas    int
+	Altas       int
+	Ocultos     int
+	Rows        []panelRow
+	Filtros     panelFiltros
+	NextCursor  string
+	SinceLabel  string
+	DivisorEn   int
+	Watchlist   []panelItemView
+	Form        panelForm
+	FormErrors  map[string]string
+	Error       string
+	ErrorDetail string
+	Aviso       string
+	ReturnTo    string
+}
+
+type panelMatchView struct {
+	Label     string
+	ModoTexto string
+	CPE       string
+}
+
+type panelDetalleView struct {
+	Title          string
+	Error          string
+	ErrorDetail    string
+	Aviso          string
+	CVEID          string
+	Descripcion    string
+	SeveridadTexto string
+	SeveridadClase string
+	CVSS           string
+	CVSSVector     string
+	Fecha          string
+	NVDURL         string
+	VolverURL      string
+	Productos      []watchlist.Producto
+	ProductosExtra int
+	Matches        []panelMatchView
+}
+
+type panelBajaView struct {
+	Title       string
+	Error       string
+	ErrorDetail string
+	Aviso       string
+	Label       string
+	ID          string
+	Matches     int
+	ReturnTo    string
+}
+
+// PanelDesactivado responde 404 con la instrucción para activar el panel.
+func PanelDesactivado(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusNotFound)
+	fmt.Fprint(w, `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Panel desactivado</title></head><body><h1>El panel está desactivado</h1><p>Poné <code>PANEL_ENABLED=true</code> en tu .env y reiniciá.</p></body></html>`)
+}
+
+func NewPanelHandler(store PanelStore, syncer PanelSyncer, tz *time.Location, since *time.Time) *PanelHandler {
+	if tz == nil {
+		tz = time.UTC
+	}
+	funcs := template.FuncMap{"add": func(a, b int) int { return a + b }}
+	return &PanelHandler{
+		Store: store, Syncer: syncer, Timezone: tz, PanelSince: since,
+		home:    template.Must(template.New("panel").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/panel.html")),
+		detail:  template.Must(template.New("cve").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/cve.html")),
+		confirm: template.Must(template.New("baja").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/delete.html")),
+	}
+}
+
+func (h *PanelHandler) Home(w http.ResponseWriter, r *http.Request) {
+	filtro, _, err := h.parseFiltros(r)
+	if err != nil {
+		h.renderHome(w, r, nil, panelForm{ReturnTo: r.URL.RequestURI()}, map[string]string{}, "", "", "", http.StatusBadRequest, err)
+		return
+	}
+	h.renderHome(w, r, &filtro, panelForm{ReturnTo: r.URL.RequestURI()}, map[string]string{}, "", "", "", http.StatusOK, nil)
+}
+
+func (h *PanelHandler) CSS(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/css; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(panelCSS)
+}
+
+func (h *PanelHandler) CrearWatchlist(w http.ResponseWriter, r *http.Request) {
+	if !parseFormPanel(w, r) {
+		return
+	}
+	returnTo := rutaRetorno(r.FormValue("return_to"))
+	form := panelForm{
+		Label: r.FormValue("label"), Vendor: r.FormValue("vendor"),
+		Product: r.FormValue("product"), Aliases: r.FormValue("aliases"),
+		ReturnTo: returnTo,
+	}
+
+	_, err := h.Store.Create(r.Context(), watchlist.ItemInput{
+		Label: form.Label, Vendor: form.Vendor, Product: form.Product, Aliases: form.Aliases,
+	})
+	switch {
+	case err == nil:
+		http.Redirect(w, r, returnTo, http.StatusSeeOther)
+	case errors.Is(err, watchlist.ErrValidacion), errors.Is(err, watchlist.ErrEtiquetaDuplicada):
+		errores := map[string]string{"label": "Revisá la etiqueta y los datos del ítem"}
+		if errors.Is(err, watchlist.ErrEtiquetaDuplicada) {
+			errores["label"] = "Ya tenés una etiqueta con ese nombre"
+		}
+		h.renderHome(w, r, nil, form, errores, "No se pudo agregar la etiqueta", err.Error(), "", http.StatusUnprocessableEntity, nil)
+	default:
+		h.renderHome(w, r, nil, form, map[string]string{}, "No se pudo guardar en la base", err.Error(), "", http.StatusInternalServerError, nil)
+	}
+}
+
+func (h *PanelHandler) ConfirmarBaja(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	items, err := h.Store.List(r.Context())
+	if err != nil {
+		h.renderHome(w, r, nil, panelForm{ReturnTo: "/"}, map[string]string{}, "No se pudo leer la base de datos", err.Error(), "", http.StatusInternalServerError, nil)
+		return
+	}
+	label := ""
+	for _, item := range items {
+		if item.ID == id {
+			label = item.Label
+			break
+		}
+	}
+	if label == "" {
+		http.NotFound(w, r)
+		return
+	}
+	matches, err := h.Store.ContarMatchesEtiqueta(r.Context(), id)
+	if err != nil {
+		h.renderHome(w, r, nil, panelForm{ReturnTo: "/"}, map[string]string{}, "No se pudo contar los matches", err.Error(), "", http.StatusInternalServerError, nil)
+		return
+	}
+	vista := panelBajaView{
+		Title: "Quitar " + label, Label: label, ID: id, Matches: matches,
+		ReturnTo: rutaRetorno(r.URL.Query().Get("return_to")),
+	}
+	h.render(w, h.confirm, "layout", vista, http.StatusOK)
+}
+
+func (h *PanelHandler) BorrarWatchlist(w http.ResponseWriter, r *http.Request) {
+	if !parseFormPanel(w, r) {
+		return
+	}
+	returnTo := rutaRetorno(r.FormValue("return_to"))
+	err := h.Store.Delete(r.Context(), strings.TrimSpace(r.PathValue("id")))
+	if errors.Is(err, watchlist.ErrNoEncontrado) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		h.renderHome(w, r, nil, panelForm{ReturnTo: returnTo}, map[string]string{}, "No se pudo quitar la etiqueta", err.Error(), "", http.StatusInternalServerError, nil)
+		return
+	}
+	http.Redirect(w, r, returnTo, http.StatusSeeOther)
+}
+
+func (h *PanelHandler) Detalle(w http.ResponseWriter, r *http.Request) {
+	detalle, err := h.Store.DetalleCVE(r.Context(), r.PathValue("cve_id"))
+	if errors.Is(err, watchlist.ErrNoEncontrado) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		vista := panelDetalleView{
+			Title: "Error", Error: "No se pudo leer el CVE", ErrorDetail: err.Error(),
+			VolverURL: rutaRetorno(r.URL.Query().Get("return_to")),
+		}
+		h.render(w, h.detail, "layout", vista, http.StatusInternalServerError)
+		return
+	}
+
+	productos := detalle.Productos
+	extra := 0
+	if len(productos) > 10 {
+		extra = len(productos) - 10
+		productos = productos[:10]
+	}
+	matches := make([]panelMatchView, 0, len(detalle.Matches))
+	for _, match := range detalle.Matches {
+		matches = append(matches, panelMatchView{
+			Label: match.Label, ModoTexto: modoMatchTexto(match.Mode),
+			CPE: strings.TrimSuffix(match.Vendor+"/"+match.Product, "/"),
+		})
+	}
+	vista := panelDetalleView{
+		Title: detalle.CVEID, CVEID: detalle.CVEID, Descripcion: detalle.Descripcion,
+		SeveridadTexto: severidadTexto(detalle.Severidad), SeveridadClase: severidadClase(detalle.Severidad),
+		CVSS: formatoCVSS(detalle.CVSS), CVSSVector: detalle.CVSSVector,
+		Fecha:     h.formatoFecha(detalle.Fecha),
+		NVDURL:    "https://nvd.nist.gov/vuln/detail/" + url.PathEscape(detalle.CVEID),
+		VolverURL: rutaRetorno(r.URL.Query().Get("return_to")),
+		Productos: productos, ProductosExtra: extra, Matches: matches,
+	}
+	h.render(w, h.detail, "layout", vista, http.StatusOK)
+}
+
+func (h *PanelHandler) Sync(w http.ResponseWriter, r *http.Request) {
+	if !parseFormPanel(w, r) {
+		return
+	}
+	returnTo := rutaRetorno(r.FormValue("return_to"))
+	if h.Syncer == nil {
+		h.renderHome(w, r, nil, panelForm{ReturnTo: returnTo}, map[string]string{}, "La sync no está disponible", "", "", http.StatusServiceUnavailable, nil)
+		return
+	}
+	_, err := h.Syncer.Run(r.Context())
+	switch {
+	case err == nil:
+		http.Redirect(w, r, returnTo, http.StatusSeeOther)
+	case errors.Is(err, ErrSyncEnCurso):
+		h.renderHome(w, r, nil, panelForm{ReturnTo: returnTo}, map[string]string{}, "", "", "Ya hay una sincronización de CVEs en curso", http.StatusConflict, nil)
+	default:
+		h.renderHome(w, r, nil, panelForm{ReturnTo: returnTo}, map[string]string{}, "La sync falló", err.Error(), "", http.StatusBadGateway, nil)
+	}
+}
+
+func (h *PanelHandler) renderHome(w http.ResponseWriter, r *http.Request, filtro *watchlist.PanelFilter, form panelForm,
+	formErrors map[string]string, errorMsg, errorDetail, aviso string, status int, filtroErr error) {
+	if filtroErr != nil {
+		vista := panelHomeView{
+			Title: "Panel de CVEs", Form: form, FormErrors: formErrors,
+			ReturnTo: form.ReturnTo, Error: filtroErr.Error(),
+		}
+		h.render(w, h.home, "layout", vista, status)
+		return
+	}
+	if filtro == nil {
+		filtro = &watchlist.PanelFilter{}
+	}
+	vista, err := h.construirHome(r.Context(), *filtro, r.URL.RequestURI(), form, formErrors)
+	if err != nil {
+		errorMsg, errorDetail, status = "No pude leer la base de datos. Revisá que Postgres esté arriba y recargá.", err.Error(), http.StatusInternalServerError
+		vista = panelHomeView{
+			Title: "Panel de CVEs", Form: form, FormErrors: formErrors,
+			ReturnTo: form.ReturnTo,
+		}
+	}
+	vista.Error, vista.ErrorDetail, vista.Aviso = errorMsg, errorDetail, aviso
+	h.render(w, h.home, "layout", vista, status)
+}
+
+func (h *PanelHandler) construirHome(ctx context.Context, filtro watchlist.PanelFilter, returnTo string,
+	form panelForm, formErrors map[string]string) (panelHomeView, error) {
+	filtro = watchlist.PrepararPanelFilter(filtro)
+
+	items, err := h.Store.List(ctx)
+	if err != nil {
+		return panelHomeView{}, err
+	}
+	matches, err := h.Store.MatchesPanel(ctx, filtro)
+	if err != nil {
+		return panelHomeView{}, err
+	}
+	ocultos, err := h.Store.ContarCVEsSinProducto(ctx)
+	if err != nil {
+		return panelHomeView{}, err
+	}
+	ultima, err := h.Store.UltimaSync(ctx)
+	if err != nil {
+		return panelHomeView{}, err
+	}
+
+	watchlistView := make([]panelItemView, 0, len(items))
+	for _, item := range items {
+		total, err := h.Store.ContarMatchesEtiqueta(ctx, item.ID)
+		if err != nil {
+			return panelHomeView{}, err
+		}
+		watchlistView = append(watchlistView, panelItemView{
+			ID: item.ID, Label: item.Label, Mode: item.Mode,
+			ModeTexto: modoMatchTexto(item.Mode), Matches: total,
+			BajaURL: "/watchlist/" + url.PathEscape(item.ID) + "/delete?return_to=" + url.QueryEscape(returnTo),
+		})
+	}
+
+	vista := panelHomeView{
+		Title: "Panel de CVEs", Total: matches.Total, Criticas: matches.Criticas,
+		Altas: matches.Altas, Ocultos: ocultos,
+		Filtros: panelFiltros{
+			Severidad: filtro.Severidad,
+			Desde:     h.formatoParamFecha(filtro.Desde),
+			Hasta:     h.formatoParamFecha(filtro.Hasta),
+		},
+		NextCursor: siguienteCursorPanel(matches.Items, matches.Total, filtro.Limite),
+		Watchlist:  watchlistView,
+		Form:       form, FormErrors: formErrors, ReturnTo: returnTo,
+	}
+	if h.PanelSince != nil {
+		vista.SinceLabel = h.PanelSince.In(h.Timezone).Format("2006-01-02")
+	}
+
+	rows := make([]panelRow, 0, len(matches.Items))
+	for i, item := range matches.Items {
+		etiquetas := item.Labels
+		extra := 0
+		if len(etiquetas) > 3 {
+			extra = len(etiquetas) - 3
+			etiquetas = etiquetas[:3]
+		}
+		if vista.SinceLabel != "" && vista.DivisorEn == 0 &&
+			(item.Fecha == nil || item.Fecha.Before(*h.PanelSince)) {
+			vista.DivisorEn = i + 1
+		}
+		rows = append(rows, panelRow{
+			CVEID: item.CVEID, Descripcion: item.Descripcion,
+			Etiquetas: etiquetas, EtiquetasTitle: strings.Join(item.Labels, ", "),
+			EtiquetasExtra: extra,
+			SeveridadTexto: severidadTexto(item.Severidad), SeveridadClase: severidadClase(item.Severidad),
+			CVSS:  formatoCVSS(item.CVSS),
+			Fecha: h.formatoFecha(item.Fecha),
+			DetalleURL: "/cves/" + url.PathEscape(item.CVEID) +
+				"?return_to=" + url.QueryEscape(returnTo),
+		})
+	}
+	vista.Rows = rows
+	vista.Verdict = veredicto(matches, ultima, h.Timezone)
+	return vista, nil
+}
+
+func (h *PanelHandler) parseFiltros(r *http.Request) (watchlist.PanelFilter, panelFiltros, error) {
+	q := r.URL.Query()
+	vista := panelFiltros{
+		Severidad: strings.ToUpper(strings.TrimSpace(q.Get("severidad"))),
+		Desde:     strings.TrimSpace(q.Get("desde")),
+		Hasta:     strings.TrimSpace(q.Get("hasta")),
+	}
+	if vista.Severidad != "" && watchlist.RangoSeveridad(vista.Severidad) == 0 {
+		return watchlist.PanelFilter{}, vista,
+			fmt.Errorf("severidad inválida (%q): usa CRITICAL, HIGH, MEDIUM o LOW", vista.Severidad)
+	}
+
+	desde, err := h.parseFechaPanel(vista.Desde, false)
+	if err != nil {
+		return watchlist.PanelFilter{}, vista, fmt.Errorf("desde inválido (%q): %w", vista.Desde, err)
+	}
+	hasta, err := h.parseFechaPanel(vista.Hasta, true)
+	if err != nil {
+		return watchlist.PanelFilter{}, vista, fmt.Errorf("hasta inválido (%q): %w", vista.Hasta, err)
+	}
+	cursor, err := watchlist.DecodificarCursorPanel(q.Get("cursor"))
+	if err != nil {
+		return watchlist.PanelFilter{}, vista, fmt.Errorf("cursor inválido: %w", err)
+	}
+	return watchlist.PanelFilter{
+		Severidad: vista.Severidad, Desde: desde, Hasta: hasta, Cursor: cursor,
+		Limite: watchlist.LimitePanel,
+	}, vista, nil
+}
+
+// parseFechaPanel interpreta fechas de filtro. Una fecha sin hora cubre el día
+// completo en la zona del panel; el resto se respeta como instante.
+func (h *PanelHandler) parseFechaPanel(raw string, hasta bool) (*time.Time, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	t, err := parseFecha(raw)
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) == len("2006-01-02") {
+		local := t.In(h.Timezone)
+		anio, mes, dia := local.Date()
+		if hasta {
+			local = time.Date(anio, mes, dia, 23, 59, 59, 999999999, h.Timezone)
+		} else {
+			local = time.Date(anio, mes, dia, 0, 0, 0, 0, h.Timezone)
+		}
+		t = local
+	}
+	utc := t.UTC()
+	return &utc, nil
+}
+
+func (h *PanelHandler) formatoFecha(fecha *time.Time) string {
+	if fecha == nil {
+		return "sin fecha"
+	}
+	return fecha.In(h.Timezone).Format("2006-01-02")
+}
+
+func (h *PanelHandler) formatoParamFecha(fecha *time.Time) string {
+	if fecha == nil {
+		return ""
+	}
+	return fecha.In(h.Timezone).Format("2006-01-02")
+}
+
+func parseFormPanel(w http.ResponseWriter, r *http.Request) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	if err := r.ParseForm(); err != nil {
+		var grande *http.MaxBytesError
+		if errors.As(err, &grande) {
+			http.Error(w, "Formulario demasiado grande", http.StatusRequestEntityTooLarge)
+			return false
+		}
+		http.Error(w, "Formulario inválido", http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+func (h *PanelHandler) render(w http.ResponseWriter, tmpl *template.Template, nombre string, data any, status int) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	if err := tmpl.ExecuteTemplate(w, nombre, data); err != nil {
+		slog.Error("panel: render", "error", err)
+	}
+}
+
+func siguienteCursorPanel(items []watchlist.CVEMatch, total, limite int) string {
+	if len(items) == 0 || len(items) < limite || len(items) >= total {
+		return ""
+	}
+	ultima := items[len(items)-1]
+	return watchlist.CodificarCursorPanel(watchlist.PanelCursor{
+		Rank: watchlist.RangoSeveridad(ultima.Severidad), Fecha: ultima.Fecha,
+		FechaNula: ultima.Fecha == nil, CVEID: ultima.CVEID,
+	})
+}
+
+func veredicto(matches watchlist.MatchResult, ultima *watchlist.SyncRun, tz *time.Location) string {
+	partes := []string{}
+	if matches.Total == 0 {
+		partes = append(partes, "No hay CVEs que coincidan")
+	} else {
+		partes = append(partes, fmt.Sprintf("%d CVEs · %d críticas · %d altas",
+			matches.Total, matches.Criticas, matches.Altas))
+	}
+	ahora := time.Now()
+	switch {
+	case ultima == nil:
+		partes = append(partes, "Nunca se sincronizó")
+	case ultima.FinishedAt == nil && time.Since(ultima.StartedAt) < time.Hour:
+		partes = append(partes, "Sync en curso")
+	case ultima.FinishedAt == nil:
+		partes = append(partes, "La última sync quedó incompleta "+edadRelativa(ahora.Sub(ultima.StartedAt), tz))
+	case ultima.Status == "ok":
+		partes = append(partes, fmt.Sprintf("Última sync %s · %d CVEs",
+			edadRelativa(ahora.Sub(ultima.StartedAt), tz), ultima.Items))
+	default:
+		partes = append(partes, "La última sync falló "+edadRelativa(ahora.Sub(ultima.StartedAt), tz))
+	}
+	return strings.Join(partes, " · ")
+}
+
+func edadRelativa(d time.Duration, _ *time.Location) string {
+	if d < time.Minute {
+		return "hace 0 min"
+	}
+	if d < time.Hour {
+		return fmt.Sprintf("hace %d min", int(d.Minutes()))
+	}
+	if d < 24*time.Hour {
+		return fmt.Sprintf("hace %d h", int(d.Hours()))
+	}
+	return fmt.Sprintf("hace %d días", int(d.Hours()/24))
+}
+
+func severidadTexto(severidad string) string {
+	switch strings.ToUpper(strings.TrimSpace(severidad)) {
+	case "CRITICAL":
+		return "CRÍTICA"
+	case "HIGH":
+		return "ALTA"
+	case "MEDIUM":
+		return "MEDIA"
+	case "LOW":
+		return "BAJA"
+	default:
+		return "SIN DATOS"
+	}
+}
+
+func severidadClase(severidad string) string {
+	switch strings.ToUpper(strings.TrimSpace(severidad)) {
+	case "CRITICAL":
+		return "sev-critical"
+	case "HIGH":
+		return "sev-high"
+	case "MEDIUM":
+		return "sev-medium"
+	case "LOW":
+		return "sev-low"
+	default:
+		return "sev-none"
+	}
+}
+
+func modoMatchTexto(modo string) string {
+	switch modo {
+	case watchlist.ModoExact:
+		return "coincidencia exacta"
+	case watchlist.ModoVendor:
+		return "todo el vendor"
+	case watchlist.ModoAlias:
+		return "por alias"
+	default:
+		return modo
+	}
+}
+
+func formatoCVSS(score *float64) string {
+	if score == nil {
+		return "—"
+	}
+	return fmt.Sprintf("%.1f", *score)
+}
+
+// rutaRetorno acepta solo rutas relativas del mismo origen. Cualquier intento
+// de open redirect cae en "/".
+func rutaRetorno(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") ||
+		strings.Contains(raw, "\\") {
+		return "/"
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.IsAbs() || u.Host != "" {
+		return "/"
+	}
+	return u.RequestURI()
+}

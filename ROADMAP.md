@@ -79,16 +79,18 @@ estudiar tres proyectos de referencia:
   de severidad, línea de ocultos, detalle por fuente y vista de novedades.
 - C7 cerrado: las CVEs alertadas por el CSIRT Nacional se marcan con `CL` y
   suben a "Actuar ahora" cuando además están expuestas.
-- F2 parcial: `internal/watchlist` resuelve el store normalizado y el matching
+- F2 cerrado: `internal/watchlist` resuelve el store normalizado y el matching
   `exact`/`vendor`/`alias`, con seed de PHP, Apache y PostgreSQL. La
-  alimentación de la watchlist desde el escaneo queda para F3.
-- Sin panel HTML ni auth.
+  alimentación automática de la watchlist desde el escaneo queda pendiente.
+- F3 cerrado: panel server-rendered en loopback con alta/baja de watchlist,
+  filtros, detalle, paginación por cursor propio y frescura desde `sync_runs`.
+  Sin auth todavía (F4).
 - Límites que siguen abiertos: el catálogo offline de `--fixtures` es una foto
   fija del Debian Security Tracker y solo para Debian trixie; la detección real
   depende de Trivy y de su base; las noticias de Hacker News no están ligadas a
   ningún CVE; no hay comprobación de firewall/NAT/IP pública. El ámbito `todas`
-  es una señal, no una prueba de exposición a internet. C7 está cerrado y F2
-  tiene store y matching; F3 y C8 siguen después.
+  es una señal, no una prueba de exposición a internet. C7, F2 y F3 están
+  cerrados; F4 (auth) y C8 (SIEM) siguen después.
 
 ## Principios
 

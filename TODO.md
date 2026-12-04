@@ -890,7 +890,7 @@ Va después de C7 (ver Secuenciación en `ROADMAP.md`).
   `TestLoadRechazaPanelEnabledInvalido`. Prueba real: `PANEL_ENABLED=true
   SERVER_BIND=''` sale con código 1 y un mensaje accionable.
 
-### [ ] Montar las rutas del panel
+### [x] Montar las rutas del panel
 
 - **Archivos:** `cmd/server/main.go`, `internal/handlers/panel.go`.
 - **Fix:** con `PANEL_ENABLED=false` no registrar rutas de panel; con `true`,
@@ -898,39 +898,79 @@ Va después de C7 (ver Secuenciación en `ROADMAP.md`).
 - **Aceptación:** `PANEL_ENABLED=false` responde 404 en `/watchlist` y
   `/cves/{id}`, y `/` muestra la página de panel desactivado; `true` monta las
   rutas sin duplicar registros.
+- **Hecho 2026-12-04:** `registrarPanel` monta `GET /{$}`, `POST /watchlist`,
+  `GET|POST /watchlist/{id}/delete`, `GET /cves/{cve_id}`,
+  `POST /panel/sync` y `GET /static/panel.css` solo con el flag activo; apagado,
+  un catch-all responde 404 con la instrucción `PANEL_ENABLED=true`. Evidencia:
+  `TestPanelDesactivadoResponde404` (cuatro rutas) y
+  `TestPanelActivoMontaRutas` (patrón de cada ruta), más `TestPanelDesactivado`
+  en handlers; `go test ./cmd/server ./internal/handlers` verde.
 
-### [ ] Handler del panel
+### [x] Handler del panel
 
 - **Archivo:** `internal/handlers/panel.go`.
 - **Contenido:** `GET /`, `POST /watchlist`, `POST /watchlist/{id}/delete`,
   `GET /cves/{cve_id}`.
 - **Aceptación:** tests `httptest` con store falso; alta y baja cambian el HTML;
   detalle 404 si el CVE no existe.
+- **Hecho 2026-12-04:** `PanelHandler` depende de una interfaz `PanelStore` y
+  de `PanelSyncer`; `fakePanelStore` cubre home, alta, baja, filtros, detalle,
+  sync, CSS y errores. El alta responde 303 y los errores de validación 422 con
+  los valores tipeados; `return_to` rechaza open redirects. Evidencia:
+  `TestPanelHomeListaWatchlistYMatches`, `TestPanelAltaRedirigeYNormaliza`,
+  `TestPanelAltaDuplicadaConservaValores`, `TestReturnToRechazaOpenRedirect`,
+  `TestPanelBajaConfirmacionYBaja`, `TestPanelBajaInexistente`,
+  `TestPanelDetalleYMolde` y `TestPanelDetalleInexistente`; también
+  `TestPanelSyncYEnCurso` (303 y 409).
 
-### [ ] Templates del panel
+### [x] Templates del panel
 
-- **Archivos:** `templates/panel.html`, `templates/cve.html`,
-  `templates/layout.html`, `static/panel.css`.
+- **Archivos:** `internal/handlers/templates/panel.html`,
+  `internal/handlers/templates/cve.html`,
+  `internal/handlers/templates/layout.html`,
+  `internal/handlers/templates/delete.html` y
+  `internal/handlers/static/panel.css`.
 - **Contenido:** dos columnas, filtros, tabla, estados vacíos y error. Sin JS. El
   CSS va embebido con `//go:embed` y es el único lugar con estilos.
 - **Aceptación:** HTML válido, labels accesibles, severidad no depende solo del
   color (palabra en español + peso + fondo, con `SIN DATOS` para nulos).
+- **Hecho 2026-12-04:** layout con `header`/`main`/`h1`, formularios con labels
+  visibles, tabla con `caption` y `th scope="col"`, banner con `role="alert"` y
+  campos inválidos con `aria-invalid`. La severidad se traduce a `CRÍTICA`,
+  `ALTA`, `MEDIA`, `BAJA` o `SIN DATOS` con peso y fondo por clase. Los assets
+  viven dentro del paquete para que `//go:embed` los alcance; se sirven con
+  `Cache-Control: no-store`. Evidencia: `TestPanelVacioYAccesibilidad`,
+  `TestPanelSeveridadNulaMuestraSinDatos` y `TestPanelCSS`.
 
-### [ ] Filtros y paginación del panel
+### [x] Filtros y paginación del panel
 
-- **Archivo:** `internal/handlers/panel.go`.
-- **Contenido:** severidad, desde, hasta y límite 100, más `Ver más` por fecha
-  (`hasta = fecha de la última fila`). No usar el cursor de
-  `internal/handlers/pagination.go`: el orden empieza por severidad y no es expresable
-  como keyset.
+- **Archivo:** `internal/handlers/panel.go` e
+  `internal/watchlist/postgres/store.go`.
+- **Contenido:** severidad, desde, hasta y límite 100, más `Ver más` con un
+  cursor propio del panel. No usa el cursor de
+  `internal/handlers/pagination.go` ni `hasta` para paginar: el orden empieza por
+  severidad, fecha y `cve_id`, y `hasta` es solo filtro.
 - **Aceptación:** filtros combinados devuelven el subconjunto correcto; el panel
-  no trae más de 100 filas.
+  no trae más de 100 filas; dos páginas no repiten ni omiten CVEs.
+- **Hecho 2026-12-04:** `PanelFilter` y `PanelCursor` viven en
+  `internal/watchlist`; `MatchesPanel` aplica `AND`, cuenta el total sobre las
+  filas filtradas y continúa con `(ranking, fecha, cve_id)`. La fecha sin hora
+  cubre el día en `TZ`. Evidencia: `TestPanelFiltrosYFechaInvalida`,
+  `TestPanelPaginacionMuestraCursor`, `TestMatchesPanelFiltrosYArgs`,
+  `TestMatchesPanelCursorConFecha`, `TestMatchesPanelCursorSinFecha` y sobre
+  Postgres real `TestIntegracionPanelPaginacionSinOmitir` (100 CRITICAL + 50 HIGH
+  posteriores: 150 distintas, 0 repetidas, la página 2 trae las 50 HIGH).
 
-### [ ] Performance del panel
+### [x] Performance del panel
 
 - **Fix:** medir con 1.000 CVEs y 20 etiquetas; `EXPLAIN ANALYZE` del join;
   agregar índices si faltan.
 - **Aceptación:** respuesta menor a 1 segundo en local.
+- **Hecho 2026-12-04:** con 1.000 CVEs y 20 etiquetas, `EXPLAIN (ANALYZE,
+  BUFFERS)` de la consulta principal dio 45 ms (Index Only Scan sobre
+  `watchlist_aliases`, top-N sort de 1.000 filas); no hizo falta migración ni
+  índice nuevo. `TestIntegracionPanelPerformance` midió el handler completo en
+  95–418 ms según caché, por debajo de 1 s. El panel trae 100 filas por página.
 
 ## F4: endurecer y desplegar
 
@@ -958,6 +998,11 @@ Va después de C7 (ver Secuenciación en `ROADMAP.md`).
 
 ## Hecho
 
+- [x] F3 de panel local cerrado (5 ítems): rutas condicionadas por
+  `PANEL_ENABLED`, handler con store falso, templates y CSS embebidos, filtros
+  con paginación por cursor propio y performance verificada con 1.000 CVEs y 20
+  etiquetas, con evidencia en cada entrada. El cambio OpenSpec es
+  `add-local-panel`.
 - [x] Track C: C0 (estructura, SQLite), C1 (ámbito de escucha), C2
   (detección con Trivy), C3 (KEV/EPSS), C4 (exposición del host), C5
   (historial y diff), C6 (TUI priorizada y filtro de severidad) y C7 (alertas

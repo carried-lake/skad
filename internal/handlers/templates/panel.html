@@ -1,0 +1,103 @@
+{{define "content"}}
+<section class="verdict">
+  <h1>Panel de CVEs</h1>
+  <p id="verdict">{{.Verdict}}</p>
+  <form class="filtros" method="get" action="/">
+    <label for="severidad">Severidad</label>
+    <select id="severidad" name="severidad">
+      <option value="" {{if eq .Filtros.Severidad ""}}selected{{end}}>Todas</option>
+      <option value="CRITICAL" {{if eq .Filtros.Severidad "CRITICAL"}}selected{{end}}>Crítica</option>
+      <option value="HIGH" {{if eq .Filtros.Severidad "HIGH"}}selected{{end}}>Alta</option>
+      <option value="MEDIUM" {{if eq .Filtros.Severidad "MEDIUM"}}selected{{end}}>Media</option>
+      <option value="LOW" {{if eq .Filtros.Severidad "LOW"}}selected{{end}}>Baja</option>
+    </select>
+    <label for="desde">Desde</label>
+    <input id="desde" name="desde" type="date" value="{{.Filtros.Desde}}">
+    <label for="hasta">Hasta</label>
+    <input id="hasta" name="hasta" type="date" value="{{.Filtros.Hasta}}">
+    <button type="submit">Filtrar</button>
+  </form>
+</section>
+
+<div class="columnas">
+  <aside class="stack">
+    <h2>Tu stack</h2>
+    {{if .Watchlist}}
+    <ul class="watchlist">
+      {{range .Watchlist}}
+      <li>
+        <span class="etiqueta">{{.Label}}</span>
+        <span class="modo">{{.ModeTexto}}</span>
+        <span class="conteo">{{.Matches}} CVEs</span>
+        <a href="{{.BajaURL}}">Quitar</a>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}
+    <p class="vacio">Agregá PHP, Apache o PostgreSQL para empezar.</p>
+    {{end}}
+
+    <form class="alta" method="post" action="/watchlist">
+      <input type="hidden" name="return_to" value="{{.ReturnTo}}">
+      <label for="label">Etiqueta</label>
+      <input id="label" name="label" value="{{.Form.Label}}" required aria-invalid="{{if .FormErrors.label}}true{{else}}false{{end}}" {{if .FormErrors.label}}aria-describedby="error-label"{{end}}>
+      {{if .FormErrors.label}}<p class="campo-error" id="error-label">{{.FormErrors.label}}</p>{{end}}
+      <label for="vendor">Vendor</label>
+      <input id="vendor" name="vendor" value="{{.Form.Vendor}}">
+      <label for="product">Product</label>
+      <input id="product" name="product" value="{{.Form.Product}}">
+      <label for="aliases">Aliases (separados por coma)</label>
+      <input id="aliases" name="aliases" value="{{.Form.Aliases}}">
+      <button type="submit">Agregar</button>
+    </form>
+
+    <form method="post" action="/panel/sync">
+      <input type="hidden" name="return_to" value="{{.ReturnTo}}">
+      <button type="submit">Sincronizar ahora</button>
+    </form>
+  </aside>
+
+  <section class="resultados">
+    <h2>CVEs que te afectan</h2>
+    {{if .Rows}}
+    <table>
+      <caption>Mostrando {{len .Rows}} de {{.Total}} CVEs</caption>
+      <thead>
+        <tr>
+          <th scope="col">CVE</th>
+          <th scope="col">Etiquetas</th>
+          <th scope="col">Severidad</th>
+          <th scope="col">CVSS</th>
+          <th scope="col">Fecha</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range $i, $fila := .Rows}}
+        {{if and $.SinceLabel (eq $.DivisorEn (add $i 1))}}
+        <tr class="divisor"><td colspan="5">Nuevas desde el {{$.SinceLabel}}</td></tr>
+        {{end}}
+        <tr>
+          <td class="mono"><a href="{{$fila.DetalleURL}}">{{$fila.CVEID}}</a></td>
+          <td class="etiquetas" title="{{$fila.EtiquetasTitle}}">
+            {{range $fila.Etiquetas}}<span class="chip">{{.}}</span>{{end}}
+            {{if $fila.EtiquetasExtra}}<span class="chip mas">+{{$fila.EtiquetasExtra}}</span>{{end}}
+          </td>
+          <td><span class="sev {{$fila.SeveridadClase}}">{{$fila.SeveridadTexto}}</span></td>
+          <td class="mono">{{$fila.CVSS}}</td>
+          <td class="mono">{{$fila.Fecha}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+    {{if .NextCursor}}
+    <p class="ver-mas">
+      <a href="/?severidad={{.Filtros.Severidad | urlquery}}&amp;desde={{.Filtros.Desde | urlquery}}&amp;hasta={{.Filtros.Hasta | urlquery}}&amp;cursor={{.NextCursor | urlquery}}">Ver más</a>
+    </p>
+    {{end}}
+    {{else}}
+    <p class="vacio">No hay CVEs que matcheen tu stack. Revisá tus etiquetas.</p>
+    {{end}}
+    {{if .Ocultos}}<p class="nota">{{.Ocultos}} CVEs no tienen datos de producto y no pueden matchear.</p>{{end}}
+  </section>
+</div>
+{{end}}

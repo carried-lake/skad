@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	// Embebe la base de zonas IANA para imágenes mínimas sin /usr/share/zoneinfo.
+	_ "time/tzdata"
 
 	"github.com/fabian/api-noticias-y-cves/internal/config"
 	"github.com/fabian/api-noticias-y-cves/internal/hackernews"
@@ -19,6 +21,7 @@ import (
 	"github.com/fabian/api-noticias-y-cves/internal/log"
 	"github.com/fabian/api-noticias-y-cves/internal/nvd"
 	"github.com/fabian/api-noticias-y-cves/internal/supabase"
+	"github.com/fabian/api-noticias-y-cves/internal/watchlist/postgres"
 )
 
 func main() {
@@ -139,6 +142,12 @@ func runServer() int {
 
 	mux.Handle("/health", &handlers.HealthHandler{Pool: pool})
 
+	var panel *handlers.PanelHandler
+	if cfg.PanelEnabled {
+		panel = handlers.NewPanelHandler(postgres.New(pool), cveSyncHandler, cfg.Timezone, cfg.PanelSince)
+	}
+	registrarPanel(mux, cfg.PanelEnabled, panel)
+
 	addr := cfg.ServerBind + ":" + cfg.ServerPort
 	server := newHTTPServer(addr, logRequests(mux))
 
@@ -210,6 +219,22 @@ func runServer() int {
 	}
 
 	return codigo
+}
+
+// registrarPanel monta las rutas del panel solo cuando está activo. Apagado,
+// cualquier ruta no-API cae en la página de panel desactivado con 404.
+func registrarPanel(mux *http.ServeMux, enabled bool, panel *handlers.PanelHandler) {
+	if !enabled || panel == nil {
+		mux.HandleFunc("/", handlers.PanelDesactivado)
+		return
+	}
+	mux.HandleFunc("GET /{$}", panel.Home)
+	mux.HandleFunc("POST /watchlist", panel.CrearWatchlist)
+	mux.HandleFunc("GET /watchlist/{id}/delete", panel.ConfirmarBaja)
+	mux.HandleFunc("POST /watchlist/{id}/delete", panel.BorrarWatchlist)
+	mux.HandleFunc("GET /cves/{cve_id}", panel.Detalle)
+	mux.HandleFunc("POST /panel/sync", panel.Sync)
+	mux.HandleFunc("GET /static/panel.css", panel.CSS)
 }
 
 // parseDrainTimeout valida SHUTDOWN_TIMEOUT. Un valor vacío usa el default;

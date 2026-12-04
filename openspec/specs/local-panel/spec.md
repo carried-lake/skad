@@ -1,0 +1,217 @@
+# local-panel Specification
+
+## Purpose
+Panel web server-rendered en loopback para ver qué CVEs afectan la watchlist y
+gestionar las etiquetas sin SQL, con filtros, detalle y frescura de la última
+sincronización.
+
+## Requirements
+
+### Requirement: Panel condicionado por configuración
+
+Las rutas del panel SHALL registrarse solo cuando `PANEL_ENABLED=true`. Con el
+panel desactivado, `/` SHALL responder 404 con una página que explique cómo
+activarlo, y `/watchlist` y `/cves/{cve_id}` SHALL responder 404.
+
+#### Scenario: Panel desactivado
+
+- **WHEN** se pide `/` con `PANEL_ENABLED=false`
+- **THEN** la respuesta es 404 con el texto que indica poner
+  `PANEL_ENABLED=true`
+- **AND** `/watchlist` y `/cves/CVE-2024-1` responden 404
+
+#### Scenario: Panel activo en loopback
+
+- **WHEN** `PANEL_ENABLED=true` y `SERVER_BIND=127.0.0.1`
+- **THEN** `/` responde 200 con el panel
+- **AND** los endpoints de `/api/*` y `/health` siguen respondiendo igual
+
+### Requirement: Página principal del panel
+
+`GET /` SHALL mostrar el veredicto, el formulario de alta, la watchlist y la
+tabla de CVEs que matchean, en una sola página HTML sin JavaScript. La tabla
+SHALL ordenarse por severidad descendente, fecha descendente con nulos al final
+y `cve_id` ascendente, y SHALL tener como máximo 100 filas.
+
+#### Scenario: Watchlist con matches
+
+- **WHEN** existe al menos una etiqueta y una CVE que matchea
+- **THEN** la tabla muestra CVE, etiquetas, severidad, CVSS y fecha
+- **AND** una CVE con varios productos aparece una sola vez con todas sus
+  etiquetas
+
+#### Scenario: Panel vacío
+
+- **WHEN** la watchlist no tiene ítems
+- **THEN** la página invita a agregar PHP, Apache o PostgreSQL
+- **AND** el formulario de alta sigue visible
+
+#### Scenario: Error de base
+
+- **WHEN** el store falla al listar la watchlist o los matches
+- **THEN** la página muestra una frase en español y el detalle técnico dentro de
+  un elemento expandible
+- **AND** responde 500
+
+### Requirement: Filtros de severidad y fechas
+
+El panel SHALL aceptar `severidad`, `desde` y `hasta` en la query string. Los
+filtros SHALL combinarse, aplicarse a la tabla y al veredicto, y repetirse en la
+página para que el usuario vea el alcance activo. Un valor inválido SHALL
+mostrar un error de validación sin ejecutar la consulta.
+
+#### Scenario: Filtros combinados
+
+- **WHEN** se pide `/?severidad=HIGH&desde=2026-01-01&hasta=2026-12-31`
+- **THEN** la tabla solo muestra CVEs altas publicadas en ese rango
+- **AND** la página conserva los tres valores en los controles
+
+#### Scenario: Fecha inválida
+
+- **WHEN** se pide `/?desde=ayer`
+- **THEN** la página muestra un error que nombra `desde`
+- **AND** no se consultan matches
+
+### Requirement: Alta de etiquetas desde el formulario
+
+`POST /watchlist` SHALL crear un ítem con `label`, `vendor`, `product` y
+`aliases` separados por coma. El texto SHALL normalizarse antes de guardarse y
+el modo de matching SHALL derivarse de los datos. El alta exitosa SHALL
+responder 303 a `return_to`.
+
+#### Scenario: Alta válida
+
+- **WHEN** se envía `label=Apache HTTP Server`, `vendor=apache` y
+  `product=http_server`
+- **THEN** la watchlist muestra `apache http server`
+- **AND** la respuesta es 303 a la ruta de origen
+
+#### Scenario: Etiqueta duplicada
+
+- **WHEN** se intenta crear una etiqueta que ya existe
+- **THEN** la página muestra el conflicto junto al campo
+- **AND** conserva los valores enviados
+- **AND** no se escribe un segundo ítem
+
+#### Scenario: `return_to` externo
+
+- **WHEN** el campo `return_to` apunta a otro origen o no es una ruta relativa
+- **THEN** la respuesta redirige a `/`
+- **AND** no se produce un open redirect
+
+### Requirement: Baja de etiquetas con confirmación
+
+`GET /watchlist/{id}/delete` SHALL mostrar una confirmación con la etiqueta y el
+número de CVEs que dejarían de matchear. `POST /watchlist/{id}/delete` SHALL
+borrar el ítem y responder 303 a `return_to`. Un id inexistente SHALL responder
+404.
+
+#### Scenario: Confirmación de baja
+
+- **WHEN** se abre la baja de una etiqueta con 12 matches
+- **THEN** la página pregunta si se quiere quitar y menciona 12 CVEs
+- **AND** el botón destructivo no recibe foco automático
+
+#### Scenario: Baja confirmada
+
+- **WHEN** se confirma la baja de una etiqueta existente
+- **THEN** el ítem y sus aliases desaparecen de la watchlist
+- **AND** sus matches dejan de aparecer en la tabla
+- **AND** la respuesta es 303
+
+#### Scenario: Baja inexistente
+
+- **WHEN** se confirma la baja de un id que no existe
+- **THEN** la respuesta es 404
+
+### Requirement: Paginación de la tabla
+
+Cuando haya más de 100 matches, el panel SHALL mostrar 100 filas, el contador
+`Mostrando 100 de N` con el total real y un enlace `Ver más` que continúe
+desde la última fila visible. La paginación SHALL preservar el orden completo
+(severidad, fecha y CVE) sin repetir ni omitir filas, y SHALL usar un cursor
+propio del panel, no el de la API.
+
+#### Scenario: Más de 100 matches
+
+- **WHEN** hay 150 CVEs que matchean sin filtros
+- **THEN** la tabla muestra 100 filas y `Mostrando 100 de 150`
+- **AND** `Ver más` pide la página siguiente con el cursor de la fila 100
+- **AND** la segunda página no repite ni omite ninguna CVE
+
+#### Scenario: Última página
+
+- **WHEN** la página siguiente ya no tiene más filas
+- **THEN** el enlace `Ver más` no aparece
+- **AND** el contador coincide con el total
+
+### Requirement: Detalle de CVE
+
+`GET /cves/{cve_id}` SHALL buscar el identificador en minúsculas y mostrar
+severidad, CVSS, fecha, productos, descripción completa, enlace a NVD y los
+matches con etiqueta, modo y CPE. Un identificador inexistente SHALL responder
+404. El enlace de vuelta SHALL conservar la query string de origen.
+
+#### Scenario: Detalle con match
+
+- **WHEN** se pide un CVE que coincide por alias
+- **THEN** la página muestra `por alias`, la etiqueta y el CPE que coincidió
+- **AND** "Volver al panel" conserva los filtros de la URL de origen
+
+#### Scenario: CVE inexistente
+
+- **WHEN** se pide `/cves/CVE-0000-0000`
+- **THEN** la respuesta es 404
+
+### Requirement: Frescura y sync manual
+
+El panel SHALL mostrar la última corrida de sincronización de CVEs registrada en
+`sync_runs` y SHALL distinguir nunca sincronizado, última corrida correcta y
+última corrida fallida. `POST /panel/sync` SHALL disparar una ingesta manual,
+registrar su resultado en `sync_runs` y no duplicar una ingesta ya en curso.
+
+#### Scenario: Sin sincronizaciones
+
+- **WHEN** `sync_runs` no tiene filas de tipo `cves`
+- **THEN** el veredicto dice `Nunca se sincronizó`
+
+#### Scenario: Última corrida correcta
+
+- **WHEN** la última corrida terminó con estado `ok`
+- **THEN** el veredicto muestra hace cuánto fue y cuántos ítems procesó
+
+#### Scenario: Sync simultánea
+
+- **WHEN** ya hay una ingesta de CVEs en curso y se envía `POST /panel/sync`
+- **THEN** el panel informa que la sync ya está corriendo
+- **AND** no se lanza una segunda ingesta
+
+### Requirement: Codificación accesible de severidad y estados
+
+La severidad SHALL mostrarse como palabra en español (`CRÍTICA`, `ALTA`,
+`MEDIA`, `BAJA` o `SIN DATOS`) además del color, y la página SHALL incluir
+landmarks, `h1`, labels visibles, foco visible y mensajes de error con
+`role="alert"`.
+
+#### Scenario: Severidad nula
+
+- **WHEN** una CVE no tiene severidad
+- **THEN** la celda muestra `SIN DATOS`
+- **AND** el color no es el único indicador del nivel
+
+#### Scenario: Formulario inválido
+
+- **WHEN** el alta falla por validación
+- **THEN** el resumen de error tiene `role="alert"`
+- **AND** cada campo inválido tiene `aria-invalid` y `aria-describedby`
+
+### Requirement: Performance del panel
+
+El panel SHALL responder en menos de 1 segundo en local con 1.000 CVEs y 20
+etiquetas, sin traer más de 100 filas por página.
+
+#### Scenario: Carga con datos representativos
+
+- **WHEN** hay 1.000 CVEs y 20 etiquetas que matchean
+- **THEN** `GET /` responde en menos de 1 segundo
+- **AND** el HTML no contiene más de 100 filas de CVEs

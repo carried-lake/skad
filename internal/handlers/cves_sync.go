@@ -13,6 +13,7 @@ import (
 
 	"github.com/fabian/api-noticias-y-cves/internal/nvd"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // cveSyncDB es el subconjunto del pool que necesita el sync de CVEs. Permite
@@ -20,6 +21,8 @@ import (
 type cveSyncDB interface {
 	Begin(ctx context.Context) (pgx.Tx, error)
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 }
 
 // cveSource es el subconjunto del cliente NVD que usa el sync.
@@ -73,6 +76,13 @@ func (h *CVESyncHandler) Run(ctx context.Context) (int, error) {
 		ctx = context.Background()
 	}
 
+	runID := h.iniciarSyncRun(ctx)
+	sincronizados, err := h.ejecutarSync(ctx)
+	h.finalizarSyncRun(ctx, runID, sincronizados, err)
+	return sincronizados, err
+}
+
+func (h *CVESyncHandler) ejecutarSync(ctx context.Context) (int, error) {
 	days := h.Days
 	if days <= 0 {
 		days = 7
@@ -85,6 +95,43 @@ func (h *CVESyncHandler) Run(ctx context.Context) (int, error) {
 	}
 
 	return h.persist(ctx, cves)
+}
+
+// iniciarSyncRun deja una fila en sync_runs. Si la escritura falla, el sync
+// sigue: la frescura del panel es secundaria frente a la ingesta.
+func (h *CVESyncHandler) iniciarSyncRun(ctx context.Context) int64 {
+	if h.Pool == nil {
+		return 0
+	}
+	var id int64
+	err := h.Pool.QueryRow(ctx, `
+		INSERT INTO sync_runs (kind, started_at, status, error)
+		VALUES ('cves', now(), 'error', 'en curso')
+		RETURNING id`).Scan(&id)
+	if err != nil {
+		slog.Warn("sync cves: no se pudo registrar el inicio", "error", err)
+		return 0
+	}
+	return id
+}
+
+func (h *CVESyncHandler) finalizarSyncRun(ctx context.Context, id int64, items int, syncErr error) {
+	if h.Pool == nil || id == 0 {
+		return
+	}
+	estado, mensaje := "ok", ""
+	if syncErr != nil {
+		estado, mensaje = "error", syncErr.Error()
+	}
+	// El cierre se registra aunque el sync se haya cancelado por apagado.
+	ctxCierre, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if _, err := h.Pool.Exec(ctxCierre, `
+		UPDATE sync_runs
+		SET finished_at = now(), status = $2, items = $3, error = NULLIF($4, '')
+		WHERE id = $1`, id, estado, items, mensaje); err != nil {
+		slog.Warn("sync cves: no se pudo registrar el cierre", "error", err)
+	}
 }
 
 // persist guarda los CVEs por lotes. Cada lote es atómico: si una fila falla,

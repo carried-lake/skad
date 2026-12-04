@@ -1,0 +1,25 @@
+{{define "layout"}}<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} · Panel CVEs</title>
+  <link rel="stylesheet" href="/static/panel.css">
+</head>
+<body>
+  <header class="top">
+    <a href="/">Panel de CVEs</a>
+  </header>
+  <main>
+    {{if .Error}}
+    <div class="banner" role="alert">
+      <p>{{.Error}}</p>
+      {{if .ErrorDetail}}<details><summary>Detalle técnico</summary><pre>{{.ErrorDetail}}</pre></details>{{end}}
+      <p><a href="/">Recargar</a></p>
+    </div>
+    {{end}}
+    {{if .Aviso}}<p class="aviso" role="status">{{.Aviso}}</p>{{end}}
+    {{template "content" .}}
+  </main>
+</body>
+</html>{{end}}

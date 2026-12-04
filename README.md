@@ -84,7 +84,9 @@ entorno del proceso. Las variables de entorno tienen prioridad sobre `.env`.
 | `SERVER_PORT` | `8080` | Puerto HTTP. |
 | `SERVER_BIND` | vacío (todas las interfaces) | Interfaz de escucha. `.env.example` usa `127.0.0.1`; vacío escucha en todas. |
 | `API_KEY` | vacío | Token Bearer para `POST`. Si está vacío, los `POST` responden `503`. |
-| `PANEL_ENABLED` | `false` | Valida la configuración del panel local; las rutas llegan en F3. Si es `true`, `SERVER_BIND` debe ser loopback. |
+| `PANEL_ENABLED` | `false` | Activa el panel local. Si es `true`, `SERVER_BIND` debe ser loopback. |
+| `PANEL_SINCE` | vacío | Fecha `YYYY-MM-DD` para la fila divisoria "Nuevas desde…". Vacío desactiva la divisoria. |
+| `TZ` | `America/Santiago` | Zona horaria con la que el panel muestra y filtra fechas. Una zona IANA inválida impide arrancar. |
 | `SHUTDOWN_TIMEOUT` | `10s` | Presupuesto máximo para drenar HTTP y syncs al recibir SIGTERM/SIGINT. Un valor inválido o no positivo impide arrancar. |
 | `HN_MAX_ITEMS` | `50` | Noticias máximas por categoría en cada sync. |
 | `HN_WORKERS` | `8` | Workers concurrentes del sync de HN. |
@@ -99,11 +101,11 @@ entorno del proceso. Las variables de entorno tienen prioridad sobre `.env`.
 | `TRIVY_CACHE_DIR` | `~/.cache/trivy` | Caché de la base de Trivy para `inventory` y `tui`. La fecha de la base se muestra como snapshot. |
 
 Al arrancar la API, `config.Load` valida `DATABASE_URL`, `SERVER_PORT`,
-`HN_MAX_ITEMS`, `HN_WORKERS`, `HN_RPS`, `CVE_SYNC_DAYS` y las duraciones de los
-schedulers. Un valor inválido impide arrancar con un error que nombra la
-variable; no se reemplaza en silencio por el default. Los comandos de demo usan
-`config.LoadOptional`, que no exige `DATABASE_URL` pero también rechaza valores
-con formato inválido.
+`HN_MAX_ITEMS`, `HN_WORKERS`, `HN_RPS`, `CVE_SYNC_DAYS`, `PANEL_SINCE`, `TZ` y
+las duraciones de los schedulers. Un valor inválido impide arrancar con un
+error que nombra la variable; no se reemplaza en silencio por el default. Los
+comandos de demo usan `config.LoadOptional`, que no exige `DATABASE_URL` pero
+también rechaza valores con formato inválido.
 
 `PANEL_ENABLED=true` exige que `SERVER_BIND` sea loopback (`127.0.0.1`, `::1` o
 `localhost`). Con bind vacío o en `0.0.0.0` el arranque falla: el panel no tiene
@@ -309,8 +311,8 @@ DATABASE_URL=... go run ./cmd/server backfill-cves --limit 100
 
 Cada corrida imprime `CVEs enriquecidas: N`. Si alguna consulta o escritura
 falla, la fila queda sin cambios, el error se registra y el comando termina con
-código 1 después de procesar el resto. La tabla `sync_runs` se crea en `000005`
-para la frescura del panel de F3; en P2 todavía no se escriben filas.
+código 1 después de procesar el resto. Cada corrida del sync de CVEs deja una fila en
+`sync_runs` (estado, ítems y error) que el panel usa para mostrar la frescura.
 
 ## API
 
@@ -486,6 +488,47 @@ El sync de CVEs puede tardar minutos la primera vez: NVD devuelve hasta 2000
 resultados por página y el cliente respeta el rate limit. Un segundo `POST`
 mientras corre devuelve `409`.
 
+## Panel local
+
+El panel web llega **apagado**. Para verlo, editá `.env` y reiniciá:
+
+```bash
+PANEL_ENABLED=true
+SERVER_BIND=127.0.0.1
+TZ=America/Santiago
+# opcional: fila divisoria "Nuevas desde…"
+PANEL_SINCE=2026-11-01
+```
+
+`PANEL_ENABLED=true` exige loopback: con `SERVER_BIND` vacío o `0.0.0.0` el
+arranque falla. El panel **no tiene auth**; no lo expongas a la red hasta F4.
+
+Rutas (solo con el panel activo):
+
+| Método | Ruta | Qué hace |
+| --- | --- | --- |
+| `GET` | `/` | Veredicto, watchlist, alta y tabla de CVEs. |
+| `POST` | `/watchlist` | Alta de etiqueta; responde `303` a `return_to`. |
+| `GET` | `/watchlist/{id}/delete` | Confirmación con el conteo de CVEs afectadas. |
+| `POST` | `/watchlist/{id}/delete` | Baja y `303` a `return_to`. |
+| `GET` | `/cves/{cve_id}` | Detalle con CVSS, productos y explicación del match. |
+| `POST` | `/panel/sync` | Sync manual de CVEs; hereda el `409` si ya hay una en curso. |
+| `GET` | `/static/panel.css` | Hoja de estilos embebida (`no-store`). |
+
+Filtros de `GET /`: `?severidad=CRITICAL|HIGH|MEDIUM|LOW`, `?desde=YYYY-MM-DD`
+y `?hasta=YYYY-MM-DD`. Se combinan con `AND` y se aplican al veredicto y a la
+tabla. Una fecha sin hora cubre el día completo en `TZ`.
+
+La tabla muestra como máximo **100 filas** con `Mostrando N de M`. Cuando hay
+más, `Ver más` usa un cursor propio con el ranking de severidad, la fecha y el
+`cve_id`: no usa `hasta`, para no omitir CVEs de severidad menor publicadas
+después. La frescura sale de `sync_runs` (`Nunca se sincronizó`, última sync
+correcta o última fallida). Con `PANEL_SINCE` aparece una fila divisoria de
+novedades; el estado de lectura no se guarda.
+
+Con el panel apagado, `/` y cualquier ruta no-API responden `404` con la página
+que explica cómo activarlo. Los endpoints de `/api/*` y `/health` no cambian.
+
 ## Tests y checks
 
 No hace falta base de datos: los handlers usan `pgxmock` y clientes falsos.
@@ -500,9 +543,10 @@ go build ./cmd/tui ./cmd/server
 
 ### Integración opcional con Postgres
 
-Los tests de integración validan el SQL real del upsert y del backfill. Se
-saltan si `TEST_DATABASE_URL` no está definida; apuntala a una base descartable
-con las migraciones aplicadas:
+Los tests de integración validan el SQL real del upsert, del backfill, de la
+paginación del panel y su performance con 1.000 CVEs. Se saltan si
+`TEST_DATABASE_URL` no está definida; apuntala a una base descartable con las
+migraciones aplicadas:
 
 ```bash
 TEST_DATABASE_URL='postgresql://postgres:postgres@127.0.0.1:5432/cvetest?sslmode=disable' \
@@ -630,11 +674,12 @@ La línea de ocultos de la TUI y esos conteos salen de la misma función
 
 ## Límites conocidos
 
-- **Watchlist sin UI.** El store y el matching (`internal/watchlist`) existen
-  desde F2; el panel HTML, sus filtros y la edición desde el navegador llegan en
-  F3. Las alertas siguen en F5.
-- **`sync_runs` sin escritor.** La tabla se crea en `000005`; las corridas se
-  registrarán cuando el panel necesite mostrar frescura (F3).
+- **Panel sin auth.** F3 agrega el panel server-rendered en loopback, con alta y
+  baja de watchlist, filtros, detalle y frescura. Login, CSRF y exposición fuera
+  de localhost quedan para F4; las alertas para F5.
+- **Paginación del panel por cursor propio.** No reutiliza el keyset de la API
+  porque el orden empieza por severidad; el cursor combina ranking, fecha y
+  `cve_id`.
 - **Sync exclusivo por proceso.** El mutex evita dos syncs en la misma
   instancia, pero no coordina varias instancias contra la misma base.
 - **NVD cubre una ventana.** Cada sync pide `CVE_SYNC_DAYS` días; las CVEs
