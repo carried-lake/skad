@@ -218,7 +218,7 @@ func TestMappingLookups(t *testing.T) {
 }
 
 func TestDemoMappingCargaPuertos(t *testing.T) {
-	mapping, err := LoadMapping("../demo/mapping.json")
+	mapping, err := LoadMapping("../../demo/mapping.json")
 	if err != nil {
 		t.Fatalf("LoadMapping demo: %v", err)
 	}

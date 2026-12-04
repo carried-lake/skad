@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/models"
+	"github.com/fabian/api-noticias-y-cves/internal/models"
 	"github.com/pashagolub/pgxmock/v4"
 )
 

@@ -1,0 +1,66 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+
+	"github.com/fabian/api-noticias-y-cves/internal/config"
+	"github.com/fabian/api-noticias-y-cves/internal/inventory"
+	"github.com/fabian/api-noticias-y-cves/internal/log"
+	"github.com/fabian/api-noticias-y-cves/internal/tui"
+)
+
+func runTUI(args []string) int {
+	fs := flag.NewFlagSet("tui", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	fixtures, mappingPath, catalogPath := demoOptions(fs)
+	noColor := fs.Bool("no-color", false, "desactivar colores (también NO_COLOR=1)")
+
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+
+	cfg, err := config.LoadOptional()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+
+	closeLog, err := log.InitFile(cfg.LogLevel, filepath.Join(cfg.LogDir, "tui.log"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+	defer closeLog()
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	hostname, _ := os.Hostname()
+	model := tui.NewModel(ctx, tui.Options{
+		Inventory: inventory.Options{
+			MappingPath: *mappingPath,
+			CatalogPath: *catalogPath,
+			DatabaseURL: cfg.DatabaseURL,
+			Fixtures:    *fixtures,
+		},
+		Hostname: hostname,
+		NoColor:  *noColor,
+	})
+	defer model.Close()
+
+	slog.Info("TUI preparada", "hostname", hostname, "fixtures", *fixtures)
+	if err := tui.Run(model); err != nil {
+		slog.Error("TUI terminó con error", "error", err)
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+	slog.Info("TUI finalizada")
+	return 0
+}

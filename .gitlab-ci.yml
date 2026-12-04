@@ -33,7 +33,7 @@ checks:
         echo "$unformatted"
         exit 1
       fi
-    - go build ./...
+    - go build ./cmd/tui ./cmd/server
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

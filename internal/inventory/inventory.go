@@ -8,8 +8,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/fabian/api-noticias-y-cves/catalog"
-	"github.com/fabian/api-noticias-y-cves/discovery"
+	"github.com/fabian/api-noticias-y-cves/internal/catalog"
+	"github.com/fabian/api-noticias-y-cves/internal/discovery"
 )
 
 // Rutas por defecto de los artefactos de la demo.

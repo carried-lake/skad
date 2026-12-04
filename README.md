@@ -30,7 +30,7 @@ cp .env.example .env
 sqlx migrate run
 
 # 3. Arrancar la API
-go run .
+go run ./cmd/server
 
 # 4. Comprobar que responde
 curl http://127.0.0.1:8080/health
@@ -145,19 +145,19 @@ Notas:
 
 ```bash
 # API + schedulers (comando por defecto)
-go run .
+go run ./cmd/server
 
-# Binario
-go build -o api .
+# Binario del servidor
+go build -o api ./cmd/server
 ./api
 
 # Comandos de demo sin base de datos
-go run . inventory --fixtures
-go run . tui --fixtures
-go run . help
+go run ./cmd/tui inventory --fixtures
+go run ./cmd/tui --fixtures
+go run ./cmd/tui help
 
 # Enriquecer CVEs viejas (requiere DATABASE_URL y usa NVD_API_KEY si existe)
-go run . backfill-cves --limit 100
+go run ./cmd/server backfill-cves --limit 100
 ```
 
 Schedulers:
@@ -182,7 +182,7 @@ Las CVEs guardadas antes de `000005` no tienen vendor/product. El comando
 rate limit y las enriquece sin tocar las que ya están completas:
 
 ```bash
-DATABASE_URL=... go run . backfill-cves --limit 100
+DATABASE_URL=... go run ./cmd/server backfill-cves --limit 100
 ```
 
 Cada corrida imprime `CVEs enriquecidas: N`. Si alguna consulta o escritura
@@ -410,17 +410,20 @@ El job se llama `checks`. Un archivo sin `gofmt` hace fallar el pipeline.
 ## Estructura
 
 ```
-main.go                 arranque, rutas, schedulers y apagado ordenado
-config/                 carga y defaults de variables de entorno
-handlers/               endpoints HTTP, auth, paginación, syncs
-hackernews/             cliente de Hacker News con rate limit
-nvd/                    cliente de NVD y mapeo de CVEs
-models/                 modelos JSON/DB
+cmd/server/             API, schedulers, rutas y backfill-cves
+cmd/tui/                TUI e inventario local
+internal/config/        carga y defaults de variables de entorno
+internal/handlers/      endpoints HTTP, auth, paginación, syncs
+internal/hackernews/    cliente de Hacker News con rate limit
+internal/nvd/           cliente de NVD y mapeo de CVEs
+internal/models/        modelos JSON/DB
+internal/supabase/      pool de pgx
+internal/log/           slog JSON con rotación diaria
+internal/inventory/     orquestación del inventario local (demo)
+internal/discovery/     descubrimiento de servicios (demo)
+internal/catalog/       catálogo de CVEs (demo)
+internal/tui/           interfaz de terminal (demo)
 migrations/             esquema sqlx (up/down)
-supabase/               pool de pgx
-lib/log/                slog JSON con rotación diaria
-inventory/, discovery/  inventario local de servicios (demo)
-catalog/, tui/          catálogo de CVEs y TUI (demo)
 docs/demo/              guion y documentación de la demo
 ```
 
@@ -429,8 +432,8 @@ docs/demo/              guion y documentación de la demo
 No necesita base de datos ni red:
 
 ```bash
-go run . tui --fixtures
-go run . inventory --fixtures
+go run ./cmd/tui --fixtures
+go run ./cmd/tui inventory --fixtures
 ```
 
 La demo descubre servicios `systemd` y contenedores, los cruza contra
