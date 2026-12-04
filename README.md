@@ -75,7 +75,7 @@ entorno del proceso. Las variables de entorno tienen prioridad sobre `.env`.
 
 | Variable | Default | Descripción |
 | --- | --- | --- |
-| `DATABASE_URL` | — | **Obligatoria** para `run`. Cadena de conexión de Postgres/Supabase. `tui` e `inventory` pueden funcionar sin ella usando fixtures. |
+| `DATABASE_URL` | — | **Obligatoria** para `run` y `backfill-cves`. Cadena de conexión de Postgres/Supabase. `tui` e `inventory` no la usan. |
 | `SERVER_PORT` | `8080` | Puerto HTTP. |
 | `SERVER_BIND` | vacío (todas las interfaces) | Interfaz de escucha. `.env.example` usa `127.0.0.1`; vacío escucha en todas. |
 | `API_KEY` | vacío | Token Bearer para `POST`. Si está vacío, los `POST` responden `503`. |

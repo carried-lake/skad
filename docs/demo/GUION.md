@@ -95,25 +95,18 @@ compras-mysql8  container  8.0.31              0    0
 En la TUI, el contenedor se presenta con `—` porque no hay catálogo para
 `mysql`; el JSON conserva `0/0` para que el contrato sea estable.
 
-## Contingencia: Postgres caído
+## Sin base de datos
 
-Si alguien pregunta qué pasa sin base de datos, arrancar con una URL que no
-responda:
-
-```bash
-DATABASE_URL='postgres://postgres:demo@127.0.0.1:5433/noticias?sslmode=disable' \
-  /tmp/opencode/inventario-demo tui
-```
-
-La cabecera conserva `16/39 relevantes · 0 afectan · 831 revisadas`, la línea
-de snapshot termina en `(fixtures)` y aparece un banner de una línea:
+La TUI no abre Postgres: usa `demo/catalog.json`. La cabecera conserva
+`16/39 relevantes · 0 afectan · 831 revisadas`, la línea de snapshot termina en
+`(fixtures)` y aparece un banner de una línea:
 
 ```text
-⚠ base de datos no disponible: …
+⚠ catálogo JSON (fixtures) · sin base de datos
 ```
 
-La TUI degrada a `demo/catalog.json`; no se queda en blanco. Con `--fixtures`
-se fuerza el JSON aunque `DATABASE_URL` esté definida.
+Si el catálogo no se puede leer, la TUI muestra el aviso y no se queda en
+blanco.
 
 ## Si falla algo
 

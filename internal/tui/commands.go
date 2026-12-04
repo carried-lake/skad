@@ -23,7 +23,7 @@ type errMsg struct {
 }
 
 // discoverCmd descubre servicios y carga el catálogo. Es el único punto que
-// abre Postgres o ejecuta systemctl/podman desde la TUI.
+// ejecuta systemctl/podman y lee el catálogo desde la TUI.
 func discoverCmd(ctx context.Context, opts inventory.Options) tea.Cmd {
 	return func() tea.Msg {
 		bundle, err := inventory.Load(ctx, opts)

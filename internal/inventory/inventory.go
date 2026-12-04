@@ -1,12 +1,10 @@
 // Package inventory orquesta la demo: descubre los servicios de la máquina,
-// carga el catálogo de CVEs (fixtures JSON o Postgres) y cruza ambos.
+// carga el catálogo JSON de CVEs y cruza ambos.
 package inventory
 
 import (
 	"context"
 	"fmt"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/fabian/api-noticias-y-cves/internal/catalog"
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
@@ -21,7 +19,6 @@ const (
 // Orígenes del catálogo cargado.
 const (
 	SourceFixtures = "fixtures"
-	SourcePostgres = "postgres"
 	SourceNone     = "none"
 )
 
@@ -29,8 +26,7 @@ const (
 type Options struct {
 	MappingPath string
 	CatalogPath string
-	DatabaseURL string
-	// Fixtures fuerza el catálogo JSON e ignora DatabaseURL.
+	// Fixtures fuerza el catálogo JSON y falla si no se puede cargar.
 	Fixtures bool
 	// Runner permite inyectar un descubrimiento falso en los tests.
 	Runner discovery.Runner
@@ -43,16 +39,10 @@ type Bundle struct {
 	Snapshot  string
 	Source    string
 	Warnings  []string
-
-	close func()
 }
 
-// Close libera el pool de Postgres si se abrió.
-func (b *Bundle) Close() {
-	if b != nil && b.close != nil {
-		b.close()
-	}
-}
+// Close se mantiene para la TUI; el catálogo JSON no retiene recursos.
+func (b *Bundle) Close() {}
 
 // Load descubre servicios y carga el catálogo. Un fallo del catálogo no
 // invalida el inventario: se degrada a SourceNone y queda como warning, para
@@ -93,27 +83,6 @@ func Load(ctx context.Context, opts Options) (*Bundle, error) {
 }
 
 func (b *Bundle) loadCatalog(ctx context.Context, opts Options) error {
-	if !opts.Fixtures && opts.DatabaseURL != "" {
-		pool, err := pgxpool.New(ctx, opts.DatabaseURL)
-		if err == nil {
-			store := catalog.NewPostgres(pool)
-			if err := store.Load(ctx); err == nil {
-				if counts, err := store.Counts(ctx); err == nil {
-					b.use(store, counts, SourcePostgres)
-					b.close = pool.Close
-					return nil
-				} else {
-					b.Warnings = append(b.Warnings, "catálogo en Postgres no disponible: "+err.Error())
-				}
-			} else {
-				b.Warnings = append(b.Warnings, "base de datos no disponible: "+err.Error())
-			}
-			pool.Close()
-		} else {
-			b.Warnings = append(b.Warnings, "base de datos no disponible: "+err.Error())
-		}
-	}
-
 	store := catalog.NewJSON(opts.CatalogPath)
 	if err := store.Load(ctx); err != nil {
 		if opts.Fixtures {

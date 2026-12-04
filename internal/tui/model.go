@@ -89,7 +89,7 @@ func (m Model) Init() tea.Cmd {
 	return discoverCmd(m.ctx, m.opts.Inventory)
 }
 
-// Close libera el pool de Postgres si la carga lo abrió. Es idempotente.
+// Close libera los recursos de la carga. Es idempotente.
 func (m Model) Close() {
 	if m.res == nil || m.res.bundle == nil {
 		return
