@@ -12,6 +12,7 @@ import (
 	"github.com/fabian/api-noticias-y-cves/internal/detect"
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
 	"github.com/fabian/api-noticias-y-cves/internal/enrich"
+	"github.com/fabian/api-noticias-y-cves/internal/exposure"
 	"github.com/fabian/api-noticias-y-cves/internal/store"
 )
 
@@ -42,6 +43,8 @@ type Options struct {
 	Saver Saver
 	// Enricher agrega KEV y EPSS; nil desactiva el enriquecimiento.
 	Enricher *enrich.Enricher
+	// Exposure revisa Telnet, SSH sin uso y servicios expuestos; nil lo desactiva.
+	Exposure *exposure.Options
 }
 
 // Saver es la parte de store.Store que usa el orquestador.
@@ -56,7 +59,24 @@ type Bundle struct {
 	Snapshot  string
 	Source    string
 	Sources   []store.Source
+	Findings  []exposure.Finding
 	Warnings  []string
+}
+
+// Output es el contrato de `inventory --json`: el inventario más los
+// hallazgos de exposición.
+type Output struct {
+	*discovery.Inventory
+	Findings []exposure.Finding `json:"findings"`
+}
+
+// Output arma la vista JSON sin mutar el inventario.
+func (b *Bundle) Output() Output {
+	findings := b.Findings
+	if findings == nil {
+		findings = []exposure.Finding{}
+	}
+	return Output{Inventory: b.Inventory, Findings: findings}
 }
 
 // Close se mantiene para la TUI; el catálogo JSON no retiene recursos.
@@ -107,6 +127,7 @@ func Load(ctx context.Context, opts Options) (*Bundle, error) {
 	}
 
 	bundle.enrich(ctx, opts.Enricher)
+	bundle.reviewExposure(ctx, opts.Exposure, runner)
 
 	if opts.Saver != nil {
 		if err := saveScan(ctx, opts.Saver, bundle); err != nil {
@@ -216,10 +237,40 @@ func saveScan(ctx context.Context, saver Saver, bundle *Bundle) error {
 	if _, err := saver.SaveScan(ctx, store.Scan{
 		ScannedAt: time.Now().UTC(),
 		Inventory: payload,
+		Findings:  storeFindings(bundle.Findings),
+		Sources:   append([]store.Source{}, bundle.Sources...),
 	}); err != nil {
 		return fmt.Errorf("inventory: guardar escaneo: %w", err)
 	}
 	return nil
+}
+
+func storeFindings(findings []exposure.Finding) []store.Finding {
+	out := make([]store.Finding, 0, len(findings))
+	for _, finding := range findings {
+		out = append(out, store.Finding{
+			Key:      finding.ID,
+			Kind:     finding.Kind,
+			Severity: finding.Severity,
+			Service:  finding.Service,
+			Evidence: finding.Evidence,
+		})
+	}
+	return out
+}
+
+// reviewExposure ejecuta las revisiones del host y degrada sus avisos.
+func (b *Bundle) reviewExposure(ctx context.Context, opts *exposure.Options, runner discovery.Runner) {
+	if opts == nil {
+		return
+	}
+	settings := *opts
+	if settings.Runner == nil {
+		settings.Runner = runner
+	}
+	findings, warnings := exposure.Review(ctx, b.Inventory, settings)
+	b.Findings = findings
+	b.Warnings = append(b.Warnings, warnings...)
 }
 
 func (b *Bundle) loadCatalog(ctx context.Context, opts Options) error {

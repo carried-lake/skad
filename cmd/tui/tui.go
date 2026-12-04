@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/fabian/api-noticias-y-cves/internal/config"
+	"github.com/fabian/api-noticias-y-cves/internal/exposure"
 	"github.com/fabian/api-noticias-y-cves/internal/inventory"
 	"github.com/fabian/api-noticias-y-cves/internal/log"
 	"github.com/fabian/api-noticias-y-cves/internal/tui"
@@ -57,6 +58,7 @@ func runTUI(args []string) int {
 			Fixtures:    *fixtures,
 			Saver:       local,
 			Enricher:    newEnricher(local, *fixtures),
+			Exposure:    &exposure.Options{},
 		},
 		Hostname: hostname,
 		NoColor:  *noColor,

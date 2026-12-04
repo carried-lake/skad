@@ -106,11 +106,30 @@ o test). Tests primero donde se indique.
 
 ## 5. Exposición del host (C4)
 
-- [ ] 5.1 Telnet en TCP 23 con severidad según ámbito; test por ámbito.
-- [ ] 5.2 Accesos SSH sin uso (umbral configurable, 2 años por defecto) con
+- [x] 5.1 Telnet en TCP 23 con severidad según ámbito; test por ámbito.
+  Evidencia 2026-12-04: `ReviewTelnet` reporta alta en `todas` y media en
+  `loopback`/`red`, con evidencia `ss: <direcciones>:23`; `TestReviewTelnetSeveridadPorAmbito`
+  cubre los tres ámbitos.
+- [x] 5.2 Accesos SSH sin uso (umbral configurable, 2 años por defecto) con
   `authorized_keys` y `lastlog`/`lastlog2`/`wtmp`; tests con fixtures de cada
   fuente y del caso "ninguna disponible".
-- [ ] 5.3 Servicios en todas las interfaces; test que excluye `loopback`.
+  Evidencia 2026-12-04: `ReviewSSH` lee `authorized_keys` (`HomeKeys`), prueba
+  `lastlog -b`, `lastlog2 -b` y `last -F` en ese orden y declara la fuente usada;
+  `TestReviewSSHUsaLastlog`, `TestReviewSSHFallbackLastlog2`,
+  `TestReviewSSHFallbackWtmp`, `TestReviewSSHNuncaConectado`,
+  `TestReviewSSHSinFuenteNoReporta`, `TestReviewSSHDeclaraPermisosFaltantes` y
+  `TestHomeKeysCuentaLlavesYOmiteComentarios` cubren las fuentes, el umbral y la
+  revisión incompleta. Sin fuente no reporta inactivos y deja un aviso.
+- [x] 5.3 Servicios en todas las interfaces; test que excluye `loopback`.
+  Evidencia 2026-12-04: `ReviewAllInterfaces` agrupa por producto, excluye TCP
+  23 (lo cubre Telnet) y los ámbitos `loopback`/`red`, y reporta puertos sin
+  servicio como `tcp/<puerto>`; `TestReviewAllInterfacesExcluyeLoopbackYTelnet`,
+  `TestReviewAllInterfacesPuertoSinServicio`,
+  `TestReviewAllInterfacesAgrupaPorProducto` y
+  `TestReviewAllInterfacesDedupeEvidencia` lo verifican. `inventory --json`
+  agrega `findings` (`TestOutputIncluyeHallazgosDeExposicion`) y la TUI los
+  muestra junto a los CVEs (`TestDetalleMuestraHallazgosDeExposicion`,
+  `TestHeaderCuentaHallazgosDeExposicion`).
 
 ## 6. Historial y diff (C5)
 

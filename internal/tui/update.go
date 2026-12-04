@@ -5,6 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/fabian/api-noticias-y-cves/internal/exposure"
 	"github.com/fabian/api-noticias-y-cves/internal/inventory"
 	"github.com/fabian/api-noticias-y-cves/internal/store"
 )
@@ -50,6 +51,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // withInventory incorpora un bundle recién cargado y deja la vista lista.
 func (m Model) withInventory(bundle *inventory.Bundle) Model {
 	m.services = bundle.Inventory.All
+	m.findings = append([]exposure.Finding{}, bundle.Findings...)
 	m.totals = bundle.Inventory.Totals
 	m.snapshot = bundle.Snapshot
 	m.source = bundle.Source

@@ -8,11 +8,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fabian/api-noticias-y-cves/internal/catalog"
 	"github.com/fabian/api-noticias-y-cves/internal/detect"
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
 	"github.com/fabian/api-noticias-y-cves/internal/enrich"
+	"github.com/fabian/api-noticias-y-cves/internal/exposure"
 	"github.com/fabian/api-noticias-y-cves/internal/store"
 )
 
@@ -540,5 +542,108 @@ ExecStart={ path=/usr/sbin/apache2 ; argv[]=/usr/sbin/apache2 -k start ; }
 	}
 	if !found {
 		t.Fatalf("falta el warning de Trivy: %v", bundle.Warnings)
+	}
+}
+
+func TestOutputIncluyeHallazgosDeExposicion(t *testing.T) {
+	bundle := &Bundle{
+		Inventory: &discovery.Inventory{
+			Snapshot: "2026-12-04",
+			Services: []discovery.Service{},
+			Totals:   discovery.Totals{},
+		},
+		Findings: []exposure.Finding{{
+			ID: "exposure:telnet:tcp/23", Kind: exposure.KindTelnet,
+			Severity: exposure.SeverityAlta, Service: "tcp/23", Evidence: "ss: 0.0.0.0:23 (todas)",
+		}},
+	}
+
+	raw, err := json.Marshal(bundle.Output())
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	for _, key := range []string{"snapshot", "services", "totals", "findings"} {
+		if _, ok := top[key]; !ok {
+			t.Fatalf("falta %q: %s", key, raw)
+		}
+	}
+	var findings []exposure.Finding
+	if err := json.Unmarshal(top["findings"], &findings); err != nil {
+		t.Fatalf("findings: %v", err)
+	}
+	if len(findings) != 1 || findings[0].Severity != exposure.SeverityAlta {
+		t.Fatalf("findings = %+v", findings)
+	}
+}
+
+func TestOutputSinHallazgosEsListaVacia(t *testing.T) {
+	bundle := &Bundle{Inventory: &discovery.Inventory{Services: []discovery.Service{}}}
+	raw, err := json.Marshal(bundle.Output())
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if !strings.Contains(string(raw), `"findings":[]`) {
+		t.Fatalf("findings debe ser lista vacía: %s", raw)
+	}
+}
+
+func TestLoadEjecutaRevisionesDeExposicion(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(root, "bob")
+	if err := os.MkdirAll(filepath.Join(home, ".ssh"), 0o700); err != nil {
+		t.Fatalf("crear home: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".ssh", "authorized_keys"),
+		[]byte("ssh-ed25519 AAAAB3Nza bob@demo\n"), 0o600); err != nil {
+		t.Fatalf("escribir authorized_keys: %v", err)
+	}
+
+	runner := &fakeRunner{outputs: map[string][]byte{
+		"systemctl list-units": []byte(`[{"unit":"apache2.service","description":"Apache"}]`),
+		"systemctl show": []byte(`Id=apache2.service
+ExecStart={ path=/usr/sbin/apache2 ; argv[]=/usr/sbin/apache2 -k start ; }
+
+`),
+		"dpkg-query -W": []byte("apache2\tapache2\t2.4.66-1\n"),
+		"dpkg-query -S": []byte("apache2: /usr/sbin/apache2\n"),
+		"ss -ltnH": []byte("LISTEN 0 511 0.0.0.0:80 0.0.0.0:*\n" +
+			"LISTEN 0 511 0.0.0.0:23 0.0.0.0:*\n"),
+		"podman ps":  []byte(`[]`),
+		"lastlog -b": []byte("Username Port From Latest\nbob pts/0 Mon Jan  2 08:30:00 +0000 2020\n"),
+	}}
+	saver := &recordingSaver{}
+
+	bundle, err := Load(context.Background(), Options{
+		MappingPath: writeFile(t, "mapping.json", testMapping),
+		CatalogPath: writeFile(t, "catalog.json", testCatalog),
+		Fixtures:    true,
+		Runner:      runner,
+		Saver:       saver,
+		Exposure: &exposure.Options{
+			Keys: exposure.HomeKeys{Homes: []string{home}},
+			Now:  func() time.Time { return time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC) },
+		},
+	})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	defer bundle.Close()
+
+	kinds := make(map[string]int)
+	for _, finding := range bundle.Findings {
+		kinds[finding.Kind]++
+	}
+	if kinds[exposure.KindTelnet] != 1 || kinds[exposure.KindAllInterfaces] != 1 || kinds[exposure.KindSSHUnused] != 1 {
+		t.Fatalf("hallazgos = %+v", bundle.Findings)
+	}
+	if len(bundle.Warnings) != 0 {
+		t.Fatalf("warnings = %v", bundle.Warnings)
+	}
+	if len(saver.scans) != 1 || len(saver.scans[0].Findings) != 3 {
+		t.Fatalf("hallazgos guardados = %+v", saver.scans)
 	}
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/fabian/api-noticias-y-cves/internal/catalog"
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
+	"github.com/fabian/api-noticias-y-cves/internal/exposure"
 	"github.com/fabian/api-noticias-y-cves/internal/inventory"
 	"github.com/fabian/api-noticias-y-cves/internal/store"
 )
@@ -70,6 +71,9 @@ func (m Model) renderHeader() string {
 		m.totals.Services, m.totals.All, m.totals.Affecting, m.totals.Reviewed, snapshot, source)
 	if dates := m.sourceDates(); dates != "" {
 		counts += " · " + dates
+	}
+	if len(m.findings) > 0 {
+		counts += fmt.Sprintf(" · %d exposición", len(m.findings))
 	}
 	if m.loading {
 		counts += "  ·  actualizando…"
@@ -299,6 +303,16 @@ func (m Model) renderDetail(width, height int) string {
 
 	lines = append(lines, "")
 
+	findings := m.findingsFor(service)
+	if len(findings) > 0 {
+		lines = append(lines, styleTitle.Render(fmt.Sprintf("Exposición (%d)", len(findings))))
+		shown := min(len(findings), 6)
+		for i := 0; i < shown; i++ {
+			lines = append(lines, m.renderFindingRow(findings[i], contentW))
+		}
+		lines = append(lines, "")
+	}
+
 	cves := m.cvesFor(service)
 	switch {
 	case !service.Mapped:
@@ -317,6 +331,38 @@ func (m Model) renderDetail(width, height int) string {
 	}
 
 	return m.panel(width, height, active).Render(strings.Join(fill(lines, contentH, contentW), "\n"))
+}
+
+func (m Model) renderFindingRow(finding exposure.Finding, width int) string {
+	severity := severityLabel(finding.Severity)
+	kind := findingKindLabel(finding.Kind)
+	where := finding.Service
+	if finding.Source != "" {
+		where += " · " + finding.Source
+	}
+	line := fmt.Sprintf("%s %s · %s · %s", padRight(severity, 5), kind, where, finding.Evidence)
+	line = truncate(line, width)
+	switch finding.Severity {
+	case exposure.SeverityAlta:
+		return styleDanger.Render(line)
+	case exposure.SeverityMedia:
+		return styleWarning.Render(line)
+	default:
+		return line
+	}
+}
+
+func findingKindLabel(kind string) string {
+	switch kind {
+	case exposure.KindTelnet:
+		return "Telnet"
+	case exposure.KindSSHUnused:
+		return "SSH sin uso"
+	case exposure.KindAllInterfaces:
+		return "Escucha en todas"
+	default:
+		return kind
+	}
 }
 
 func (m Model) renderCVERow(cve catalog.CVE, selected bool, width int) string {

@@ -60,8 +60,9 @@ type Inventory struct {
 	Services []Service `json:"services"`
 	Totals   Totals    `json:"totals"`
 
-	All      []Service `json:"-"`
-	Warnings []string  `json:"-"`
+	All       []Service       `json:"-"`
+	Listening []ListeningPort `json:"-"`
+	Warnings  []string        `json:"-"`
 }
 
 // List devuelve la vista relevante o todas las unidades, según el toggle de la
@@ -147,6 +148,7 @@ func Discover(ctx context.Context, runner Runner, mapping *Mapping) (*Inventory,
 		inv.Warnings = append(inv.Warnings, "puertos no disponibles: "+err.Error())
 		listening = nil
 	}
+	inv.Listening = listening
 
 	packages, err := readPackages(ctx, runner)
 	if err != nil {

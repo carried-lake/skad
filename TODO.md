@@ -470,8 +470,8 @@ antes, test que pasa después o comando ejecutado con su salida.
 
 ## C: escáner local y primera demo usable
 
-Prioridad actual (ver Track C en `ROADMAP.md`). C0, C1 y C2 están cerrados; C3
-a C6 forman la primera demo usable y C7/C8 vienen después. Cada ítem sigue la
+Prioridad actual (ver Track C en `ROADMAP.md`). C0 a C4 están cerrados; C5 y
+C6 completan la primera demo usable y C7/C8 vienen después. Cada ítem sigue la
 regla del archivo: no se marca hecho sin evidencia.
 
 ### [x] C0.1 Separar binarios en `cmd/` y lógica en `internal/`
@@ -637,7 +637,7 @@ regla del archivo: no se marca hecho sin evidencia.
   `go vet ./...`, `go build ./cmd/...` y `gofmt -l cmd internal` limpios;
   `go run ./cmd/tui inventory --fixtures` funciona sin avisos.
 
-### [ ] C4 Revisiones de exposición en `internal/exposure`
+### [x] C4 Revisiones de exposición en `internal/exposure`
 
 - **Contenido (demo):**
   - Telnet en TCP 23: alta si el ámbito es `todas`, media si es `loopback` o
@@ -650,6 +650,30 @@ regla del archivo: no se marca hecho sin evidencia.
   o el dato que lo sostiene).
 - **Aceptación:** un test con fixtures por revisión; la TUI los muestra junto a
   los CVEs; el hallazgo dice qué fuente de últimos accesos se usó.
+- **Hecho 2026-12-04:** `internal/exposure` define `Finding` (id, tipo,
+  severidad, servicio, evidencia y fuente) y tres revisiones. Telnet reporta
+  alta en `todas` y media en `loopback`/`red`. SSH lee `authorized_keys` con
+  `HomeKeys`, prueba `lastlog -b`, `lastlog2 -b` y `last -F` (wtmp) en ese orden
+  y declara la fuente; sin fuente no inventa inactivos y deja la revisión como
+  incompleta. Todas las interfaces agrupa por producto, excluye TCP 23 y
+  `loopback`/`red`, y reporta puertos sin servicio como `tcp/<puerto>`.
+  `inventory --json` agrega el arreglo `findings` y la TUI lo muestra en el
+  detalle como "Exposición (N)" junto a los CVEs, con la fuente de últimos
+  accesos. Evidencia: `go test ./internal/exposure -v` verde (incluye
+  `TestReviewTelnetSeveridadPorAmbito`, `TestReviewSSHUsaLastlog`,
+  `TestReviewSSHFallbackLastlog2`, `TestReviewSSHFallbackWtmp`,
+  `TestReviewSSHSinFuenteNoReporta` y
+  `TestReviewAllInterfacesExcluyeLoopbackYTelnet`); `TestLoadEjecutaRevisionesDeExposicion`,
+  `TestOutputIncluyeHallazgosDeExposicion`,
+  `TestDetalleMuestraHallazgosDeExposicion` y
+  `TestHeaderCuentaHallazgosDeExposicion` cubren el cableado. Prueba real:
+  `env -u DATABASE_URL go run ./cmd/tui inventory --fixtures --db
+  /tmp/opencode/c4-scans.db --json` salió 0, devolvió 18 hallazgos (por ejemplo
+  `samba` con `0.0.0.0:139, 0.0.0.0:445` y `openssh` con `0.0.0.0:22`) y avisó
+  `SSH: no se pudo leer /root/.ssh/authorized_keys: permission denied` como
+  revisión incompleta, sin marcar usuarios como inactivos. `sqlite3` mostró
+  `scans=1`, `scan_findings=18`; `go test ./... -race -count=1`, `go vet ./...`,
+  `go build ./cmd/...` y `gofmt -l cmd internal` limpios.
 
 ### [ ] C5 Historial y diff de escaneos
 
@@ -818,7 +842,8 @@ Va después de C7 (ver Secuenciación en `ROADMAP.md`).
 ## Hecho
 
 - [x] Track C: C0 (estructura, SQLite), C1 (ámbito de escucha), C2
-  (detección con Trivy) y C3 (KEV/EPSS) cerrados con evidencia en sus entradas.
+  (detección con Trivy), C3 (KEV/EPSS) y C4 (exposición del host) cerrados con
+  evidencia en sus entradas.
 - [x] Demo de inventario local cerrada (pre-C0): `go run . tui` e
   `inventory --json` con systemd, dpkg, podman y `ss`, catálogo offline del
   Debian Security Tracker y 12 productos curados. Cambio OpenSpec archivado como

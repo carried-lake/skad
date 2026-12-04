@@ -13,6 +13,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
+	"github.com/fabian/api-noticias-y-cves/internal/exposure"
 	"github.com/fabian/api-noticias-y-cves/internal/inventory"
 )
 
@@ -51,6 +52,7 @@ func runInventory(args []string) int {
 		Fixtures:    *fixtures,
 		Saver:       local,
 		Enricher:    newEnricher(local, *fixtures),
+		Exposure:    &exposure.Options{},
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -65,7 +67,7 @@ func runInventory(args []string) int {
 	if *jsonOut {
 		encoder := json.NewEncoder(os.Stdout)
 		encoder.SetIndent("", "  ")
-		if err := encoder.Encode(bundle.Inventory); err != nil {
+		if err := encoder.Encode(bundle.Output()); err != nil {
 			fmt.Fprintln(os.Stderr, "error:", err)
 			return 1
 		}
@@ -113,6 +115,20 @@ func printInventory(w io.Writer, bundle *inventory.Bundle) {
 		inv.Totals.Reviewed,
 		inv.Totals.Affecting,
 	)
+
+	if len(bundle.Findings) == 0 {
+		return
+	}
+	fmt.Fprintf(w, "\nEXPOSICIÓN (%d)\n", len(bundle.Findings))
+	for _, finding := range bundle.Findings {
+		source := finding.Source
+		if source == "" {
+			source = "—"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n",
+			strings.ToUpper(finding.Severity), finding.Kind,
+			finding.Service, source, finding.Evidence)
+	}
 }
 
 func orDash(value string) string {

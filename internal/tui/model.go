@@ -11,6 +11,7 @@ import (
 
 	"github.com/fabian/api-noticias-y-cves/internal/catalog"
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
+	"github.com/fabian/api-noticias-y-cves/internal/exposure"
 	"github.com/fabian/api-noticias-y-cves/internal/inventory"
 	"github.com/fabian/api-noticias-y-cves/internal/store"
 )
@@ -43,6 +44,7 @@ type Model struct {
 
 	services []discovery.Service
 	cves     []catalog.CVE
+	findings []exposure.Finding
 	totals   discovery.Totals
 
 	cursor      int
@@ -153,6 +155,19 @@ func (m Model) currentCVEs() []catalog.CVE {
 		return nil
 	}
 	return m.cvesFor(service)
+}
+
+// findingsFor devuelve los hallazgos del servicio y los globales del host.
+func (m Model) findingsFor(service discovery.Service) []exposure.Finding {
+	out := make([]exposure.Finding, 0)
+	for _, finding := range m.findings {
+		if finding.Service == exposure.ServiceHost ||
+			(service.Product != "" && strings.EqualFold(finding.Service, service.Product)) ||
+			strings.EqualFold(finding.Service, service.Name) {
+			out = append(out, finding)
+		}
+	}
+	return out
 }
 
 func (m Model) selectedCVE() (catalog.CVE, bool) {

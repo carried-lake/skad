@@ -505,6 +505,15 @@ lleva `ports` (números) y `listening` (puerto, ámbito y direcciones), para
 distinguir `80 (todas)` de `631 (loopback)`. Detalle, teclas y guion en
 [`docs/demo/README.md`](docs/demo/README.md).
 
+Además, `internal/exposure` revisa tres brechas sin CVE y las agrega a
+`inventory --json` como `findings` y al detalle de la TUI junto a los CVEs:
+Telnet en TCP 23 (alta en `todas`, media en `loopback` o `red`), usuarios con
+`authorized_keys` sin conexión en más de 2 años (media, con la fuente
+`lastlog`, `lastlog2` o `wtmp`) y servicios escuchando en todas las interfaces
+(media). Si no hay permisos para leer un `authorized_keys` o ninguna fuente de
+últimos accesos, la revisión queda marcada como incompleta con un aviso; nunca
+se reporta como "sin hallazgos".
+
 Sin `--fixtures` y con Trivy instalado, el catálogo se reemplaza por detección
 real: `demo/trivy-rootfs.json` y `demo/trivy-image-mysql8.json` documentan el
 formato, y cada contenedor deja de mostrar `—` cuando Trivy encuentra CVEs en su
@@ -535,8 +544,8 @@ funcionando y muestra un aviso.
 - **Trivy solo cuenta hallazgos.** Con detección, `afectan/revisadas` cuenta las
   vulnerabilidades que Trivy reportó para el producto, no todos los paquetes
   auditados. El host se escanea con `--pkg-types os` (paquetes del sistema); en
-  contenedores se incluyen también paquetes de lenguaje. Las revisiones de
-  exposición del host y el diff de escaneos llegan en C4 a C6.
+  contenedores se incluyen también paquetes de lenguaje. El diff de escaneos
+  llega en C5 y la TUI priorizada en C6.
 - **Sin Dockerfile ni deploy.** El alcance actual es local.
 - **Schedulers con primer tick diferido.** No sincronizan al arrancar; usá el
   endpoint manual si necesitás datos de inmediato.

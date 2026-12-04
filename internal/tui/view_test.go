@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
+	"github.com/fabian/api-noticias-y-cves/internal/exposure"
 	"github.com/fabian/api-noticias-y-cves/internal/inventory"
 	"github.com/fabian/api-noticias-y-cves/internal/store"
 )
@@ -291,5 +292,39 @@ func TestFooterConTeclasYEtiquetas(t *testing.T) {
 		if !contains(view, needle) {
 			t.Fatalf("footer sin %q:\n%s", needle, view)
 		}
+	}
+}
+
+func TestDetalleMuestraHallazgosDeExposicion(t *testing.T) {
+	model := testModel()
+	model.findings = []exposure.Finding{
+		{
+			ID: "exposure:telnet:apache2", Kind: exposure.KindTelnet,
+			Severity: exposure.SeverityAlta, Service: "apache2",
+			Evidence: "ss: 0.0.0.0:23 (todas)",
+		},
+		{
+			ID: "exposure:ssh-unused:bob", Kind: exposure.KindSSHUnused,
+			Severity: exposure.SeverityMedia, Service: exposure.ServiceHost,
+			Evidence: "authorized_keys /home/bob/.ssh/authorized_keys · línea 2020",
+			Source:   "lastlog",
+		},
+	}
+
+	view := renderASCII(model.render())
+	for _, needle := range []string{"Exposición (2)", "Telnet", "SSH sin uso", "lastlog", "0.0.0.0:23"} {
+		if !contains(view, needle) {
+			t.Fatalf("el detalle no muestra %q:\n%s", needle, view)
+		}
+	}
+}
+
+func TestHeaderCuentaHallazgosDeExposicion(t *testing.T) {
+	model := testModel()
+	model.findings = []exposure.Finding{{ID: "exposure:telnet:tcp/23", Kind: exposure.KindTelnet, Severity: exposure.SeverityAlta}}
+
+	view := renderASCII(model.render())
+	if !contains(view, "1 exposición") {
+		t.Fatalf("la cabecera no cuenta la exposición:\n%s", view)
 	}
 }

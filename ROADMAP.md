@@ -234,7 +234,7 @@ estudiar tres proyectos de referencia:
 Objetivo del track: que `cmd/tui`, copiado a una VM, responda en una pantalla
 qué está expuesto, qué tiene CVEs con explotación activa y qué está mal
 configurado, y qué cambió desde el último escaneo. **C0 a C6 forman la primera
-demo usable**; C0, C1, C2 y C3 ya están cerrados, C4 a C6 son el trabajo
+demo usable**; C0, C1, C2, C3 y C4 ya están cerrados, C5 y C6 son el trabajo
 pendiente, y C7 y C8 vienen después.
 
 ### C0 · Estructura de repo y almacenamiento local
@@ -308,6 +308,9 @@ pendiente, y C7 y C8 vienen después.
 ### C4 · Revisiones de exposición del host
 
 - **Objetivo:** detectar brechas sin CVE.
+- **Estado:** hecho 2026-12-04. `internal/exposure` reporta Telnet, SSH sin uso
+  y servicios en todas las interfaces; `inventory --json` agrega `findings` y la
+  TUI los muestra junto a los CVEs.
 - **Alcance:** `internal/exposure` con tres revisiones para la demo: Telnet en
   TCP 23 (alta si escucha en todas las interfaces, media si solo interna),
   accesos SSH sin uso en mucho tiempo (`authorized_keys` + registro de últimos
