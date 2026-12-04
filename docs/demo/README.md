@@ -2,6 +2,8 @@
 
 Spike de demo sobre `api-noticias-y-cves`. Descubre los servicios systemd y los
 contenedores de la máquina, busca su versión y cruza el resultado contra CVEs.
+También revisa tres brechas de configuración sin CVE (Telnet, SSH sin uso y
+servicios en todas las interfaces) y las muestra como hallazgos de exposición.
 Con `--fixtures` usa el catálogo JSON curado de Debian (snapshot `2026-12-03`);
 sin ese flag y con Trivy 0.77.0 usa detección real del host y de cada imagen.
 
@@ -50,6 +52,34 @@ go run ./cmd/tui                    # la misma detección en la TUI
   warning; no se inventa un cero.
 - Los JSON reales de referencia están en `demo/trivy-rootfs.json` y
   `demo/trivy-image-mysql8.json`.
+
+## Exposición del host
+
+Además de las CVEs, `internal/exposure` ejecuta tres revisiones que no dependen
+de una vulnerabilidad concreta:
+
+| Revisión | Severidad | Evidencia |
+| --- | --- | --- |
+| Telnet en TCP 23 | `alta` si escucha en `todas`; `media` en `red` o `loopback` | Direcciones y puerto de `ss`. |
+| SSH sin uso | `media` | Usuario, fecha del último acceso y fuente (`lastlog`, `lastlog2` o `wtmp`). |
+| Servicios en todas las interfaces | `media` | Puertos y direcciones; se agrupa por producto y excluye TCP 23. |
+
+Cada hallazgo lleva `id`, `kind`, `severity`, `service`, `evidence` y, en SSH,
+`source`. `inventory --json` los expone en el arreglo `findings`:
+
+```bash
+go run ./cmd/tui inventory --fixtures --json \
+  | jq '.findings[] | {severity, kind, service, evidence, source}'
+```
+
+En la TUI el detalle muestra **Exposición (N)** antes de la lista de CVEs. Los
+hallazgos de SSH sin uso son del host y aparecen en cualquier servicio; los de
+Telnet y de interfaces se asocian al servicio o producto correspondiente.
+
+La revisión de SSH es conservadora: si no puede leer un `authorized_keys` o no
+encuentra ninguna fuente de últimos accesos, deja un aviso de **revisión
+incompleta** y no marca usuarios como inactivos. Esto es habitual al correr sin
+root o en un host sin `lastlog`/`lastlog2`.
 
 ## Guion y grabación
 
@@ -105,6 +135,10 @@ de truncar atajos.
   concreta no loopback) o `loopback`; en texto se ve como `80 (todas)`.
 - En `inventory --json`, `ports` sigue siendo la lista numérica y `listening`
   agrega `{port, scope, addresses}` por puerto.
+- Los hallazgos de exposición viajan en `findings`; `severity` usa `alta` y
+  `media`, y `evidence` contiene el dato que sostiene el hallazgo (por ejemplo,
+  `ss: 0.0.0.0:23 (todas)`). En SSH, `source` dice qué registro de accesos se
+  pudo leer.
 - La demo con `--fixtures` no hace llamadas de red; la detección real usa o
   actualiza la base de Trivy según haya conexión y caché.
 
@@ -116,6 +150,6 @@ go vet ./...
 git ls-files -z '*.go' | xargs -0 gofmt -l
 ```
 
-La TUI y `inventory --json` comparten el mismo inventario y catálogo. El detalle
-de las tareas y la evidencia de cada bloque están en
+La TUI y `inventory --json` comparten el mismo inventario, catálogo y hallazgos
+de exposición. El detalle de las tareas y la evidencia de cada bloque están en
 [`TODO-DEMO.md`](TODO-DEMO.md).

@@ -9,8 +9,9 @@ API HTTP en Go que agrega dos fuentes y las sirve como JSON paginado:
 
 Incluye sincronización programada, sync manual autenticado, paginación por
 cursor, backfill de CVEs viejas y dos comandos de demo local (`inventory` y
-`tui`) que cruzan los servicios de la máquina contra CVEs. La detección usa
-Trivy (host y contenedores) y cae al catálogo JSON de `demo/` cuando se pide
+`tui`) que cruzan los servicios de la máquina contra CVEs y revisan exposición
+del host (Telnet, SSH sin uso y servicios en todas las interfaces). La detección
+usa Trivy (host y contenedores) y cae al catálogo JSON de `demo/` cuando se pide
 `--fixtures` o Trivy no está disponible. El inventario local distingue el ámbito
 de escucha de cada puerto (`loopback`, `red` o `todas`).
 
@@ -483,6 +484,8 @@ internal/store/             contrato de persistencia (escaneos y cachés)
 internal/store/sqlite/      implementación SQLite sin CGO del historial local
 internal/discovery/         descubrimiento de servicios y ámbito de puertos (demo)
 internal/detect/            Trivy y traducción de su JSON al catálogo (demo)
+internal/enrich/            KEV y EPSS con caché local (demo)
+internal/exposure/          Telnet, SSH sin uso y servicios expuestos (demo)
 internal/catalog/           catálogo JSON de CVEs (demo)
 internal/catalog/postgres/  backend Postgres del catálogo (servidor)
 internal/tui/               interfaz de terminal (demo)
@@ -546,6 +549,11 @@ funcionando y muestra un aviso.
   auditados. El host se escanea con `--pkg-types os` (paquetes del sistema); en
   contenedores se incluyen también paquetes de lenguaje. El diff de escaneos
   llega en C5 y la TUI priorizada en C6.
+- **Exposición local, no alcance desde internet.** `todas` significa que el
+  socket escucha en `0.0.0.0`, `::` o `*`; no prueba que sea alcanzable desde
+  fuera (firewall, NAT o IP pública). La revisión de SSH sin uso depende de
+  permisos y de que exista `lastlog`, `lastlog2` o `wtmp`; si no, queda
+  incompleta con un aviso.
 - **Sin Dockerfile ni deploy.** El alcance actual es local.
 - **Schedulers con primer tick diferido.** No sincronizan al arrancar; usá el
   endpoint manual si necesitás datos de inmediato.

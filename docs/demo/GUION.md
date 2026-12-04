@@ -2,7 +2,9 @@
 
 Objetivo: mostrar en 90 segundos que la TUI descubre los servicios reales de la
 máquina, los cruza con un catálogo de CVEs de Debian y explica por qué el
-resultado es **0 afectan de 831 revisadas**.
+resultado es **0 afectan de 831 revisadas**. El detalle también incluye las
+revisiones de exposición del host (Telnet, SSH sin uso y servicios en todas las
+interfaces).
 
 La demo es honesta: la máquina está al día. No hay un contenedor vulnerable
 artificial ni se descargan CVEs en vivo.
@@ -24,8 +26,9 @@ artificial ni se descargan CVEs en vivo.
      | jq '{snapshot, totals}'
    ```
 
-   Debe salir `snapshot=2026-12-03`, `services=16`, `all=39`, `reviewed=831`,
-   `affecting=0`.
+   Debe salir `snapshot=2026-12-03`, `reviewed=831`, `affecting=0`. Los totales
+   `services`/`all` dependen de las unidades del host: en la grabación son
+   `16` y `39`, pero pueden cambiar sin que la demo esté rota.
 
 5. Cerrar notificaciones y comprobar que el contenedor `compras-mysql8` sigue
    arriba (`podman ps`). Es el ejemplo de servicio sin catálogo.
@@ -39,11 +42,11 @@ Los tiempos son orientativos; la grabación de respaldo dura 61 s.
 | 0:00–0:06 | Arrancar `tui --fixtures` | “Esto es un inventario local: no hay nube ni agente instalado.” |
 | 0:06–0:12 | `/apache2` + `enter`, `tab` | “Descubre systemd y contenedores, y cruza cada servicio contra 831 CVEs de Debian trixie, snapshot del 3 de diciembre. Apache 2.4.71 con 261 revisadas.” |
 | 0:12–0:21 | `enter` en la primera CVE | “`0/261` significa cero que afectan de 261 revisadas; no significa que sea seguro. El popup explica la CVE y la versión que la corrige: `2.4.69-1~deb13u1`, anterior a la instalada.” |
-| 0:21–0:26 | `esc` ×3, `a`, `/mysql` | “La vista ‘todas’ incluye las 39 unidades, también las que no están en el catálogo curado.” |
+| 0:21–0:26 | `esc` ×3, `a`, `/mysql` | “La vista ‘todas’ incluye todas las unidades, también las que no están en el catálogo curado.” |
 | 0:26–0:34 | Detalle del contenedor | “El contenedor de MySQL muestra imagen, tag y `—`: no tiene catálogo, así que no inventamos un cero.” |
 | 0:34–0:42 | `?` y `esc` | “La ayuda recuerda las teclas y la lectura correcta de los números.” |
 | 0:42–0:44 | `q` | “Salgo de la TUI.” |
-| 0:44–1:01 | `inventory --json` + `jq` | “El mismo inventario en JSON: 16 relevantes, 39 totales, 0 afectan, 831 revisadas. Apache y el contenedor coinciden con la TUI.” |
+| 0:44–1:01 | `inventory --json` + `jq` | “El mismo inventario en JSON: los totales actuales, 0 afectan, 831 revisadas y los hallazgos de exposición. Apache y el contenedor coinciden con la TUI.” |
 
 ## Secuencia exacta de teclas
 
@@ -95,11 +98,19 @@ compras-mysql8  container  8.0.31              0    0
 En la TUI, el contenedor se presenta con `—` porque no hay catálogo para
 `mysql`; el JSON conserva `0/0` para que el contrato sea estable.
 
+La respuesta JSON también incluye los hallazgos de exposición:
+
+```bash
+env -u DATABASE_URL /tmp/opencode/inventario-demo inventory --fixtures --json \
+  | jq '.findings[] | {severity, kind, service, evidence, source}'
+```
+
 ## Sin base de datos
 
-La TUI no abre Postgres: usa `demo/catalog.json`. La cabecera conserva
-`16/39 relevantes · 0 afectan · 831 revisadas`, la línea de snapshot termina en
-`(fixtures)` y aparece un banner de una línea:
+La TUI no abre Postgres: usa `demo/catalog.json`. La cabecera conserva los
+totales del host (en la grabación, `16/39 relevantes · 0 afectan · 831
+revisadas`), la línea de snapshot termina en `(fixtures)` y aparece un banner de
+una línea:
 
 ```text
 ⚠ catálogo JSON (fixtures) · sin base de datos
@@ -122,6 +133,23 @@ La cabecera muestra la fecha de la base de Trivy y `compras-mysql8` deja de
 mostrar `—`: pasa a `467/467` con la versión que corrige en cada CVE. Si no hay
 red, se usa el caché y se avisa; si Trivy no está, se vuelve al catálogo JSON.
 
+## Exposición del host (opcional)
+
+En el detalle de cualquier servicio, la sección **Exposición (N)** aparece antes
+de las CVEs. Para mostrarla en 10 segundos:
+
+1. Seleccionar Apache (`/apache2`, `tab`).
+2. Bajar hasta la sección y leer en voz alta un hallazgo, por ejemplo
+   `MEDIA Escucha en todas · apache2 · ss: *:80 (todas)` o, si existe,
+   `MEDIA SSH sin uso · host · lastlog · authorized_keys /home/<usuario>/...`.
+3. Aclarar que `todas` es una señal local, no una prueba de acceso desde
+   internet.
+
+Los hallazgos de SSH son del host y aparecen en cualquier detalle. Si la corrida
+no tiene permisos para leer `/root/.ssh/authorized_keys` o no encuentra
+`lastlog`, `lastlog2` ni `wtmp`, la TUI muestra un aviso de revisión incompleta:
+es el comportamiento esperado, no un fallo de la demo.
+
 ## Si falla algo
 
 - **No arranca la TUI**: comprobar que se ejecuta desde la raíz del repo, donde
@@ -141,4 +169,8 @@ red, se usa el caché y se avisa; si Trivy no está, se vuelve al catálogo JSON
 - El estado se calculó al generar el snapshot con `dpkg --compare-versions`.
 - Los contenedores muestran imagen y tag; sin catálogo, `—`.
 - Los puertos muestran su ámbito: `80 (todas)`, `631 (loopback)`.
+- `todas` es una señal de exposición local, no una prueba de alcance desde
+  internet.
+- Si SSH no puede leer `authorized_keys` o no hay fuente de últimos accesos, la
+  revisión queda incompleta y con aviso; no se inventan usuarios inactivos.
 - No hay sincronización en vivo ni llamadas de red durante la demo.

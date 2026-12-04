@@ -14,7 +14,9 @@ Guía de uso de la demo: [`README.md`](README.md).
 > `TestParseListeningAmbitoYDedupe`; la evidencia de D2.5 queda como registro.
 > C2 agregó `internal/detect`: sin `--fixtures` el catálogo JSON se reemplaza
 > por Trivy; el resto de este documento describe la demo offline con
-> `--fixtures`.
+> `--fixtures`. C4 agregó `internal/exposure`: el detalle de la TUI y el JSON
+> incluyen `findings` de Telnet, SSH sin uso y servicios en todas las
+> interfaces.
 
 Leyenda: `[ ]` pendiente, `[~]` en curso, `[x]` hecho.
 Regla: ningún ítem se marca `[x]` sin evidencia ejecutada (comando + salida, test
