@@ -30,7 +30,7 @@ func main() {
 func usage() {
 	fmt.Fprint(os.Stderr, `uso: tui [tui|inventory] [flags]
 
-  tui        interfaz de terminal (por defecto; --fixtures, --no-color)
-  inventory  inventario local de servicios y CVEs (--json, --fixtures)
+  tui        interfaz de terminal (por defecto; --fixtures, --no-color, --min-severity)
+  inventory  inventario local de servicios y CVEs (--json, --fixtures, --min-severity)
 `)
 }

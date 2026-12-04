@@ -20,10 +20,16 @@ import (
 func runTUI(args []string) int {
 	fs := flag.NewFlagSet("tui", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	fixtures, mappingPath, catalogPath, dbPath := demoOptions(fs)
+	fixtures, mappingPath, catalogPath, dbPath, minSeverity := demoOptions(fs)
 	noColor := fs.Bool("no-color", false, "desactivar colores (también NO_COLOR=1)")
 
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+
+	level, err := resolveMinSeverity(*minSeverity)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
 		return 2
 	}
 
@@ -59,9 +65,11 @@ func runTUI(args []string) int {
 			Saver:       local,
 			Enricher:    newEnricher(local, *fixtures),
 			Exposure:    &exposure.Options{},
+			MinSeverity: level,
 		},
-		Hostname: hostname,
-		NoColor:  *noColor,
+		Hostname:    hostname,
+		NoColor:     *noColor,
+		MinSeverity: level,
 	})
 	defer model.Close()
 

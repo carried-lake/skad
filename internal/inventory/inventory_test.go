@@ -16,6 +16,7 @@ import (
 	"github.com/fabian/api-noticias-y-cves/internal/enrich"
 	"github.com/fabian/api-noticias-y-cves/internal/exposure"
 	"github.com/fabian/api-noticias-y-cves/internal/history"
+	"github.com/fabian/api-noticias-y-cves/internal/priority"
 	"github.com/fabian/api-noticias-y-cves/internal/store"
 )
 
@@ -679,6 +680,114 @@ func TestOutputIncluyeHallazgosDeExposicion(t *testing.T) {
 	}
 	if len(findings) != 1 || findings[0].Severity != exposure.SeverityAlta {
 		t.Fatalf("findings = %+v", findings)
+	}
+}
+
+func TestOutputIncluyePrioridadYHidden(t *testing.T) {
+	candidates := []priority.Candidate{
+		{Key: "cve:alta", Kind: priority.KindCVE, CVEID: "CVE-2026-0001", Severity: "ALTA", Exposed: true, KEV: true},
+		{Key: "cve:media", Kind: priority.KindCVE, CVEID: "CVE-2026-0002", Severity: "MEDIA"},
+		{Key: "cve:baja", Kind: priority.KindCVE, CVEID: "CVE-2026-0003", Severity: "BAJA"},
+	}
+	bundle := &Bundle{
+		Inventory: &discovery.Inventory{Services: []discovery.Service{}},
+		Priority:  priority.Build(candidates, priority.LevelAlta, priority.DefaultEPSSThreshold),
+	}
+
+	raw, err := json.Marshal(bundle.Output())
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	for _, key := range []string{"priority", "hidden"} {
+		if _, ok := top[key]; !ok {
+			t.Fatalf("falta %q: %s", key, raw)
+		}
+	}
+
+	var report priority.Report
+	if err := json.Unmarshal(top["priority"], &report); err != nil {
+		t.Fatalf("priority: %v", err)
+	}
+	if report.LevelLabel != "ALTA" {
+		t.Fatalf("min_severity = %q", report.LevelLabel)
+	}
+	if len(report.Actuar) != 1 || report.Actuar[0].CVEID != "CVE-2026-0001" {
+		t.Fatalf("actuar = %+v", report.Actuar)
+	}
+	if report.HiddenRevisar.Media != 1 || report.HiddenRevisar.Baja != 1 {
+		t.Fatalf("hidden revisar = %+v", report.HiddenRevisar)
+	}
+
+	var hidden priority.Hidden
+	if err := json.Unmarshal(top["hidden"], &hidden); err != nil {
+		t.Fatalf("hidden: %v", err)
+	}
+	if hidden.Total() != 2 {
+		t.Fatalf("hidden total = %+v", hidden)
+	}
+}
+
+func TestBuildPriorityMarcaAccionEnFindings(t *testing.T) {
+	bundle := &Bundle{
+		Inventory: &discovery.Inventory{},
+		Findings: []exposure.Finding{{
+			ID: "exposure:telnet:tcp/23", Kind: exposure.KindTelnet,
+			Severity: exposure.SeverityAlta, Service: "host",
+		}},
+	}
+	bundle.buildPriority(context.Background(), Options{})
+	if bundle.Findings[0].Priority != string(priority.ActionActuar) {
+		t.Fatalf("prioridad = %q, quiero %q", bundle.Findings[0].Priority, priority.ActionActuar)
+	}
+	if len(bundle.Priority.Actuar) != 1 {
+		t.Fatalf("actuar = %+v", bundle.Priority.Actuar)
+	}
+}
+
+func TestLoadClasificaPrioridadYGuardaAccion(t *testing.T) {
+	catalogPayload := `{
+  "snapshot": "2026-12-04",
+  "products": [{"name": "apache2", "source": "apache2", "installed_version": "2.4.66-1", "reviewed": 1, "affecting": 1}],
+  "cves": [
+    {"cve_id": "CVE-2026-0002", "product": "apache2", "severity": "ALTA", "summary": "uno", "fixed_version": "2.4.67-1", "status": "afecta", "source": "apache2", "kev": true}
+  ]
+}`
+	runner := &fakeRunner{outputs: map[string][]byte{
+		"systemctl list-units": []byte(`[{"unit":"apache2.service","description":"Apache"}]`),
+		"systemctl show": []byte(`Id=apache2.service
+ExecStart={ path=/usr/sbin/apache2 ; argv[]=/usr/sbin/apache2 -k start ; }
+
+`),
+		"dpkg-query -W": []byte("apache2\tapache2\t2.4.66-1\n"),
+		"dpkg-query -S": []byte("apache2: /usr/sbin/apache2\n"),
+		"ss -ltnH":      []byte("LISTEN 0 511 0.0.0.0:80 0.0.0.0:*\n"),
+		"podman ps":     []byte(`[]`),
+	}}
+
+	bundle, err := Load(context.Background(), Options{
+		MappingPath: writeFile(t, "mapping.json", testMapping),
+		CatalogPath: writeFile(t, "catalog.json", catalogPayload),
+		Fixtures:    true,
+		Runner:      runner,
+		MinSeverity: priority.LevelMedia,
+	})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	defer bundle.Close()
+
+	if len(bundle.Priority.Actuar) != 1 {
+		t.Fatalf("actuar = %+v", bundle.Priority.Actuar)
+	}
+	if bundle.Priority.Actuar[0].CVEID != "CVE-2026-0002" {
+		t.Fatalf("CVE en actuar = %+v", bundle.Priority.Actuar[0])
+	}
+	if bundle.Priority.LevelLabel != "MEDIA" {
+		t.Fatalf("nivel = %q", bundle.Priority.LevelLabel)
 	}
 }
 

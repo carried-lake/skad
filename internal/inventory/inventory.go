@@ -16,6 +16,7 @@ import (
 	"github.com/fabian/api-noticias-y-cves/internal/enrich"
 	"github.com/fabian/api-noticias-y-cves/internal/exposure"
 	"github.com/fabian/api-noticias-y-cves/internal/history"
+	"github.com/fabian/api-noticias-y-cves/internal/priority"
 	"github.com/fabian/api-noticias-y-cves/internal/store"
 )
 
@@ -48,6 +49,10 @@ type Options struct {
 	Enricher *enrich.Enricher
 	// Exposure revisa Telnet, SSH sin uso y servicios expuestos; nil lo desactiva.
 	Exposure *exposure.Options
+	// MinSeverity filtra los hallazgos por nivel; cero usa ALTA.
+	MinSeverity priority.Level
+	// EPSSThreshold es el corte de explotación activa; cero usa el default.
+	EPSSThreshold float64
 }
 
 // Saver es la parte de store.Store que usa el orquestador para el historial.
@@ -66,6 +71,11 @@ type Bundle struct {
 	Findings  []exposure.Finding
 	Diff      *history.Diff
 	Warnings  []string
+
+	Candidates    []priority.Candidate
+	Priority      priority.Report
+	MinSeverity   priority.Level
+	EPSSThreshold float64
 }
 
 // Output es el contrato de `inventory --json`: el inventario más los
@@ -74,6 +84,8 @@ type Output struct {
 	*discovery.Inventory
 	Findings []exposure.Finding `json:"findings"`
 	Changes  *history.Diff      `json:"changes,omitempty"`
+	Priority priority.Report    `json:"priority"`
+	Hidden   priority.Hidden    `json:"hidden"`
 }
 
 // Output arma la vista JSON sin mutar el inventario.
@@ -82,15 +94,28 @@ func (b *Bundle) Output() Output {
 	if findings == nil {
 		findings = []exposure.Finding{}
 	}
-	return Output{Inventory: b.Inventory, Findings: findings, Changes: b.Diff}
+	report := b.Priority
+	if report.LevelLabel == "" {
+		report = priority.Build(b.Candidates, b.MinSeverity, b.EPSSThreshold)
+	}
+	if report.Actuar == nil {
+		report.Actuar = []priority.Candidate{}
+	}
+	if report.Revisar == nil {
+		report.Revisar = []priority.Candidate{}
+	}
+	if report.LevelLabel == "" {
+		report.LevelLabel = b.MinSeverity.Normalize().Label()
+	}
+	return Output{Inventory: b.Inventory, Findings: findings, Changes: b.Diff,
+		Priority: report, Hidden: report.Hidden}
 }
 
 // Close se mantiene para la TUI; el catálogo JSON no retiene recursos.
 func (b *Bundle) Close() {}
 
 // Load descubre servicios y carga la detección de CVEs (Trivy o catálogo JSON
-// con --fixtures). Un fallo de la fuente no invalida el inventario: se degrada
-// a warning para que la TUI pueda mostrar un banner.
+// con --fixtures). Un fallo de la fuente no invalida el inventario: se degrada a warning.
 func Load(ctx context.Context, opts Options) (*Bundle, error) {
 	if opts.MappingPath == "" {
 		opts.MappingPath = DefaultMappingPath
@@ -134,6 +159,7 @@ func Load(ctx context.Context, opts Options) (*Bundle, error) {
 
 	bundle.enrich(ctx, opts.Enricher)
 	bundle.reviewExposure(ctx, opts.Exposure, runner)
+	bundle.buildPriority(ctx, opts)
 
 	if opts.Saver != nil {
 		if err := saveScan(ctx, opts.Saver, bundle); err != nil {
@@ -235,6 +261,108 @@ func containsString(values []string, want string) bool {
 	return false
 }
 
+func (b *Bundle) buildPriority(ctx context.Context, opts Options) {
+	b.MinSeverity = opts.MinSeverity.Normalize()
+	b.EPSSThreshold = opts.EPSSThreshold
+	if b.EPSSThreshold <= 0 {
+		b.EPSSThreshold = priority.DefaultEPSSThreshold
+	}
+
+	var cves []catalog.CVE
+	if b.Catalog != nil {
+		products := catalogProductKeys(b.Inventory)
+		if len(products) > 0 {
+			list, err := b.Catalog.ByProducts(ctx, products)
+			if err != nil {
+				b.Warnings = append(b.Warnings, "no se pudo leer el catálogo para priorizar: "+err.Error())
+			} else {
+				cves = list
+			}
+		}
+	}
+
+	b.Candidates = buildCandidates(b.Inventory, b.Findings, cves)
+	b.Priority = priority.Build(b.Candidates, b.MinSeverity, b.EPSSThreshold)
+	for i := range b.Findings {
+		b.Findings[i].Priority = b.actionFor(b.Findings[i].ID)
+	}
+}
+
+func (b *Bundle) actionFor(key string) string {
+	for _, candidate := range b.Candidates {
+		if candidate.Key == key {
+			return string(priority.Decide(candidate, b.EPSSThreshold))
+		}
+	}
+	return ""
+}
+
+type productExposure struct {
+	exposed bool
+	port    string
+}
+
+func exposureByProduct(inv *discovery.Inventory) map[string]productExposure {
+	if inv == nil {
+		return nil
+	}
+	out := make(map[string]productExposure)
+	for _, service := range inv.All {
+		if service.Product == "" {
+			continue
+		}
+		current := out[service.Product]
+		for _, listening := range service.Listening {
+			if listening.Scope != discovery.ScopeTodas && listening.Scope != discovery.ScopeRed {
+				continue
+			}
+			current.exposed = true
+			if current.port == "" {
+				current.port = fmt.Sprintf("%d/%s", listening.Port, listening.Scope)
+			}
+		}
+		out[service.Product] = current
+	}
+	return out
+}
+
+func buildCandidates(inv *discovery.Inventory, findings []exposure.Finding, cves []catalog.CVE) []priority.Candidate {
+	out := make([]priority.Candidate, 0, len(findings)+len(cves))
+	for _, finding := range findings {
+		out = append(out, priority.Candidate{
+			Key:      finding.ID,
+			Kind:     finding.Kind,
+			Service:  finding.Service,
+			Severity: finding.Severity,
+			Evidence: finding.Evidence,
+			Source:   finding.Source,
+		})
+	}
+
+	exposed := exposureByProduct(inv)
+	for _, cve := range cves {
+		info := exposed[cve.Product]
+		out = append(out, priority.Candidate{
+			Key:              cveFindingKey(cve),
+			Kind:             priority.KindCVE,
+			Service:          cve.Product,
+			Port:             info.port,
+			CVEID:            cve.CVEID,
+			Severity:         cve.Severity,
+			SeverityBySource: cve.SeverityBySource,
+			Exposed:          info.exposed,
+			KEV:              cve.KEV,
+			KEVDateAdded:     cve.KEVDateAdded,
+			EPSS:             cve.EPSS,
+			EPSSPercentile:   cve.EPSSPercentile,
+			FixedVersion:     cve.FixedVersion,
+			Summary:          cve.Summary,
+			Source:           cve.Source,
+		})
+	}
+	return out
+}
+
 func saveScan(ctx context.Context, saver Saver, bundle *Bundle) error {
 	current, err := buildScan(ctx, bundle)
 	if err != nil {
@@ -277,7 +405,7 @@ func buildScan(ctx context.Context, bundle *Bundle) (*store.Scan, error) {
 }
 
 func scanFindings(ctx context.Context, bundle *Bundle) ([]store.Finding, error) {
-	findings := exposureStoreFindings(bundle.Findings)
+	findings := exposureStoreFindings(bundle)
 	cves, err := cveStoreFindings(ctx, bundle)
 	if err != nil {
 		return nil, err
@@ -285,9 +413,9 @@ func scanFindings(ctx context.Context, bundle *Bundle) ([]store.Finding, error) 
 	return append(findings, cves...), nil
 }
 
-func exposureStoreFindings(findings []exposure.Finding) []store.Finding {
-	out := make([]store.Finding, 0, len(findings))
-	for _, finding := range findings {
+func exposureStoreFindings(bundle *Bundle) []store.Finding {
+	out := make([]store.Finding, 0, len(bundle.Findings))
+	for _, finding := range bundle.Findings {
 		kind := finding.Kind
 		if kind == "" {
 			kind = store.FindingExposure
@@ -296,6 +424,7 @@ func exposureStoreFindings(findings []exposure.Finding) []store.Finding {
 			Key:      finding.ID,
 			Kind:     kind,
 			Severity: finding.Severity,
+			Priority: bundle.actionFor(finding.ID),
 			Service:  finding.Service,
 			Evidence: finding.Evidence,
 		})
@@ -327,6 +456,7 @@ func cveStoreFindings(ctx context.Context, bundle *Bundle) ([]store.Finding, err
 			Key:       cveFindingKey(cve),
 			Kind:      store.FindingCVE,
 			Severity:  cve.Severity,
+			Priority:  bundle.actionFor(cveFindingKey(cve)),
 			Exploited: cve.KEV,
 			Service:   cve.Product,
 			Evidence:  cveEvidence(cve),

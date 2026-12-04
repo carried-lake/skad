@@ -14,7 +14,9 @@ import (
 
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
 	"github.com/fabian/api-noticias-y-cves/internal/exposure"
+	"github.com/fabian/api-noticias-y-cves/internal/history"
 	"github.com/fabian/api-noticias-y-cves/internal/inventory"
+	"github.com/fabian/api-noticias-y-cves/internal/priority"
 	"github.com/fabian/api-noticias-y-cves/internal/store"
 )
 
@@ -26,7 +28,7 @@ func renderASCII(value string) string {
 }
 
 func TestGolden100x30(t *testing.T) {
-	model := testModel()
+	model := priorityTestModel()
 	model.width = 100
 	model.height = 30
 
@@ -56,6 +58,110 @@ func TestGolden100x30(t *testing.T) {
 	for i, line := range strings.Split(got, "\n") {
 		if width := len([]rune(line)); width > 100 {
 			t.Fatalf("línea %d mide %d, máximo 100", i+1, width)
+		}
+	}
+}
+
+func TestVistaPriorizadaMuestraListasYDetalle(t *testing.T) {
+	model := priorityTestModel()
+	view := renderASCII(model.render())
+
+	for _, needle := range []string{
+		"ACTUAR AHORA (2)", "REVISAR DESPUÉS (1)", "CVE-2026-0002", "KEV",
+		"Actuar ahora", "1 media · 1 baja ocultas (s para cambiar)",
+	} {
+		if !contains(view, needle) {
+			t.Fatalf("vista priorizada sin %q:\n%s", needle, view)
+		}
+	}
+}
+
+func TestExcepcionKEVVisibleBajoUmbral(t *testing.T) {
+	model := priorityTestModel()
+	view := renderASCII(model.render())
+	if !contains(view, "CVE-2025-0001") {
+		t.Fatalf("la CVE media en KEV debe verse con nivel ALTA:\n%s", view)
+	}
+	if contains(view, "all-interfaces") {
+		t.Fatalf("la exposición media debe quedar oculta con nivel ALTA:\n%s", view)
+	}
+}
+
+func TestTeclaSRotaSeveridad(t *testing.T) {
+	model := priorityTestModel()
+	model, _ = updateKey(t, model, "s")
+	if model.level != priority.LevelMedia {
+		t.Fatalf("nivel = %v, quiero MEDIA", model.level)
+	}
+	view := renderASCII(model.render())
+	if !contains(view, "severidad ≥ MEDIA") {
+		t.Fatalf("la cabecera no refleja el nivel:\n%s", view)
+	}
+	if !contains(view, "1 baja oculta") {
+		t.Fatalf("la línea de ocultos no se recalculó:\n%s", view)
+	}
+
+	for i := 0; i < 3; i++ {
+		model, _ = updateKey(t, model, "s")
+	}
+	if model.level != priority.LevelCritica {
+		t.Fatalf("rotación final = %v, quiero CRÍTICA", model.level)
+	}
+}
+
+func TestVistaNovedadesMuestraDiff(t *testing.T) {
+	model := priorityTestModel()
+	model.diff = &history.Diff{
+		HasPrevious:    true,
+		PreviousScanID: 7,
+		New: []history.Change{{
+			Key: "cve:CVE-2026-0002:apache2", Kind: "cve", Service: "apache2",
+			State: history.State{Severity: "ALTA"},
+		}},
+		Resolved: []history.Change{},
+		Changed:  []history.Change{},
+	}
+	model, _ = updateKey(t, model, "n")
+	if model.view != viewChanges {
+		t.Fatal("n no abrió la vista de novedades")
+	}
+	view := renderASCII(model.render())
+	for _, needle := range []string{"NOVEDADES", "Escaneo anterior #7", "nuevos=1", "CVE-2026-0002"} {
+		if !contains(view, needle) {
+			t.Fatalf("novedades sin %q:\n%s", needle, view)
+		}
+	}
+
+	model, _ = updateKey(t, model, "esc")
+	if model.view != viewPriority {
+		t.Fatal("esc no cerró las novedades")
+	}
+}
+
+func TestVistaInventarioConAtajoV(t *testing.T) {
+	model := priorityTestModel()
+	model, _ = updateKey(t, model, "v")
+	if model.view != viewInventory {
+		t.Fatal("v no abrió la vista de inventario")
+	}
+	view := renderASCII(model.render())
+	if !contains(view, "SERVICIOS · relevantes (3)") {
+		t.Fatalf("vista de inventario inesperada:\n%s", view)
+	}
+	model, _ = updateKey(t, model, "v")
+	if model.view != viewPriority {
+		t.Fatal("v no volvió a la vista priorizada")
+	}
+}
+
+func TestDetalleMuestraSeveridadPorFuenteYVersionQueCorrige(t *testing.T) {
+	model := priorityTestModel()
+	model.candidates[0].SeverityBySource = map[string]string{"debian": "ALTA", "nvd": "CRÍTICA"}
+	model = model.classify()
+	view := renderASCII(model.render())
+	for _, needle := range []string{"debian: ALTA", "nvd: CRÍTICA", "Versión corregida: 2.4.67-1"} {
+		if !contains(view, needle) {
+			t.Fatalf("detalle sin %q:\n%s", needle, view)
 		}
 	}
 }
@@ -236,6 +342,36 @@ func TestPopupSinFuenteNoAfirmaSinExplotacion(t *testing.T) {
 	view := renderASCII(model.render())
 	if contains(view, "KEV: no") || contains(view, "sin explotación") {
 		t.Fatalf("no debe afirmar que no hay explotación sin fuente:\n%s", view)
+	}
+}
+
+func TestVistaPriorizadaNoColorYResize(t *testing.T) {
+	for _, size := range [][2]int{{120, 32}, {80, 24}, {60, 14}} {
+		model := priorityTestModel()
+		model.width, model.height = size[0], size[1]
+		model = model.clamp()
+		view := renderASCII(model.render())
+		if !contains(view, "HALLAZGOS") {
+			t.Fatalf("%dx%d sin panel de hallazgos:\n%s", size[0], size[1], view)
+		}
+		if size[1] >= 24 && (!contains(view, "ACTUAR AHORA") || !contains(view, "REVISAR DESPUÉS")) {
+			t.Fatalf("%dx%d sin listas priorizadas:\n%s", size[0], size[1], view)
+		}
+		lines := strings.Split(strings.TrimRight(view, "\n"), "\n")
+		if len(lines) != size[1] {
+			t.Fatalf("alto en %dx%d = %d líneas, quiero %d", size[0], size[1], len(lines), size[1])
+		}
+		for i, line := range lines {
+			if width := len([]rune(line)); width > size[0] {
+				t.Fatalf("%dx%d: línea %d mide %d", size[0], size[1], i+1, width)
+			}
+		}
+	}
+
+	model := priorityTestModel()
+	model.width, model.height = 40, 10
+	if !contains(model.render(), "demasiado chica") {
+		t.Fatalf("40x10 no muestra el aviso de tamaño:\n%s", model.render())
 	}
 }
 

@@ -5,8 +5,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/fabian/api-noticias-y-cves/internal/catalog"
 	"github.com/fabian/api-noticias-y-cves/internal/exposure"
 	"github.com/fabian/api-noticias-y-cves/internal/inventory"
+	"github.com/fabian/api-noticias-y-cves/internal/priority"
 	"github.com/fabian/api-noticias-y-cves/internal/store"
 )
 
@@ -57,6 +59,12 @@ func (m Model) withInventory(bundle *inventory.Bundle) Model {
 	m.source = bundle.Source
 	m.sources = append([]store.Source{}, bundle.Sources...)
 	m.warnings = append([]string{}, bundle.Warnings...)
+	m.candidates = append([]priority.Candidate{}, bundle.Candidates...)
+	m.diff = bundle.Diff
+	m.level = m.level.Normalize()
+	if m.epssThreshold <= 0 {
+		m.epssThreshold = priority.DefaultEPSSThreshold
+	}
 	m.loading = false
 	m.err = nil
 	m.popup = nil
@@ -65,6 +73,9 @@ func (m Model) withInventory(bundle *inventory.Bundle) Model {
 	m.offset = 0
 	m.cveCursor = 0
 	m.cveOffset = 0
+	m.priorityCursor = 0
+	m.priorityOffset = 0
+	m = m.classify()
 	return m.clamp()
 }
 
@@ -119,21 +130,50 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.handleFilterKey(msg)
 	}
 
+	if m.view == viewChanges {
+		switch key {
+		case "esc", "n":
+			m.view = viewPriority
+		case "q":
+			return m, tea.Quit
+		}
+		return m, nil
+	}
+
 	switch key {
 	case "q":
 		return m, tea.Quit
 	case "?":
 		m.help = true
-	case "/":
-		m.filtering = true
-		m.filterDraft = m.filter
-	case "a":
-		m.all = !m.all
-		m.cursor = 0
-		m.offset = 0
-		m.cveCursor = 0
-		m.cveOffset = 0
+	case "n":
+		m.view = viewChanges
+	case "v":
+		if m.view == viewInventory {
+			m.view = viewPriority
+		} else {
+			m.view = viewInventory
+		}
+		m.focus = focusServices
 		m = m.clamp()
+	case "s":
+		m.level = m.level.Next()
+		m.priorityCursor = 0
+		m.priorityOffset = 0
+		m = m.classify()
+	case "/":
+		if m.view == viewInventory {
+			m.filtering = true
+			m.filterDraft = m.filter
+		}
+	case "a":
+		if m.view == viewInventory {
+			m.all = !m.all
+			m.cursor = 0
+			m.offset = 0
+			m.cveCursor = 0
+			m.cveOffset = 0
+			m = m.clamp()
+		}
 	case "r":
 		m.loading = true
 		m.err = nil
@@ -146,11 +186,37 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.focus = focusServices
 		}
 	case "up", "k":
-		m = m.move(-1)
+		if m.view == viewPriority && m.focus == focusServices {
+			m = m.movePriority(-1)
+		} else {
+			m = m.move(-1)
+		}
 	case "down", "j":
-		m = m.move(1)
+		if m.view == viewPriority && m.focus == focusServices {
+			m = m.movePriority(1)
+		} else {
+			m = m.move(1)
+		}
+	case "pgup":
+		if m.view == viewPriority && m.focus == focusServices {
+			m = m.movePriority(-m.priorityPanelRows())
+		}
+	case "pgdown":
+		if m.view == viewPriority && m.focus == focusServices {
+			m = m.movePriority(m.priorityPanelRows())
+		}
+	case "home":
+		if m.view == viewPriority && m.focus == focusServices {
+			m = m.movePriority(-len(m.visibleCandidates()))
+		}
+	case "end":
+		if m.view == viewPriority && m.focus == focusServices {
+			m = m.movePriority(len(m.visibleCandidates()))
+		}
 	case "enter":
-		if cve, ok := m.selectedCVE(); ok {
+		if m.view == viewPriority {
+			m = m.openPriorityPopup()
+		} else if cve, ok := m.selectedCVE(); ok {
 			cve := cve
 			m.popup = &cve
 			m.popupScroll = 0
@@ -158,7 +224,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "esc":
 		if m.focus == focusDetail {
 			m.focus = focusServices
-		} else if m.filter != "" {
+		} else if m.view == viewInventory && m.filter != "" {
 			m.filter = ""
 			m.cursor = 0
 			m.offset = 0
@@ -166,6 +232,32 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// openPriorityPopup encuentra la CVE del candidato para reutilizar el popup;
+// los hallazgos de exposición no tienen descripción navegable.
+func (m Model) openPriorityPopup() Model {
+	candidate, ok := m.selectedCandidate()
+	if !ok || candidate.CVEID == "" {
+		return m
+	}
+	for _, cve := range m.cves {
+		if cve.CVEID == candidate.CVEID && cve.Product == candidate.Service {
+			cve := cve
+			m.popup = &cve
+			m.popupScroll = 0
+			return m
+		}
+	}
+	cve := catalog.CVE{
+		CVEID: candidate.CVEID, Product: candidate.Service,
+		Severity: candidate.Severity, Summary: candidate.Summary,
+		FixedVersion: candidate.FixedVersion, Status: "afecta",
+		Source: candidate.Source, KEV: candidate.KEV, EPSS: candidate.EPSS,
+	}
+	m.popup = &cve
+	m.popupScroll = 0
+	return m
 }
 
 func (m Model) handleFilterKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -248,6 +340,30 @@ func (m Model) move(delta int) Model {
 	return m
 }
 
+func (m Model) movePriority(delta int) Model {
+	candidates := m.visibleCandidates()
+	if len(candidates) == 0 {
+		return m
+	}
+	m.priorityCursor = clamp(m.priorityCursor+delta, 0, len(candidates)-1)
+
+	row := m.priorityRowIndex(m.priorityCursor)
+	rows := m.priorityPanelRows()
+	if rows > 0 {
+		if row < m.priorityOffset {
+			m.priorityOffset = row
+		}
+		if row >= m.priorityOffset+rows {
+			m.priorityOffset = row - rows + 1
+		}
+	}
+	return m
+}
+
+func (m Model) priorityPanelRows() int {
+	return max(m.bodyHeight()-3, 1)
+}
+
 // serviceRows estima cuántas filas de la lista caben con el layout actual.
 func (m Model) serviceRows() int {
 	rows := m.bodyHeight() - 2 - 1 // borde + título
@@ -269,7 +385,7 @@ func (m Model) bodyHeight() int {
 }
 
 func (m Model) headerHeight() int {
-	return 2
+	return 4
 }
 
 func (m Model) bannerHeight() int {

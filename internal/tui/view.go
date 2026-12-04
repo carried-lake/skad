@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -11,7 +12,9 @@ import (
 	"github.com/fabian/api-noticias-y-cves/internal/catalog"
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
 	"github.com/fabian/api-noticias-y-cves/internal/exposure"
+	"github.com/fabian/api-noticias-y-cves/internal/history"
 	"github.com/fabian/api-noticias-y-cves/internal/inventory"
+	"github.com/fabian/api-noticias-y-cves/internal/priority"
 	"github.com/fabian/api-noticias-y-cves/internal/store"
 )
 
@@ -67,22 +70,27 @@ func (m Model) renderHeader() string {
 		snapshot = "—"
 	}
 
-	counts := fmt.Sprintf("%d/%d relevantes · %d afectan · %d revisadas · snapshot %s (%s)",
-		m.totals.Services, m.totals.All, m.totals.Affecting, m.totals.Reviewed, snapshot, source)
-	if dates := m.sourceDates(); dates != "" {
-		counts += " · " + dates
-	}
+	line2 := fmt.Sprintf("%d actuar · %d revisar · severidad %s",
+		len(m.report.Actuar), len(m.report.Revisar), m.level.HeaderLabel())
 	if len(m.findings) > 0 {
-		counts += fmt.Sprintf(" · %d exposición", len(m.findings))
+		line2 += fmt.Sprintf(" · %d exposición", len(m.findings))
 	}
 	if m.loading {
-		counts += "  ·  actualizando…"
+		line2 += "  ·  actualizando…"
 	}
-	line2 := styleMuted.Render(counts)
+
+	line3 := fmt.Sprintf("snapshot %s (%s)", snapshot, source)
+	if m.view == viewInventory {
+		line3 = fmt.Sprintf("%d/%d relevantes · %d afectan · %d revisadas · %s",
+			m.totals.Services, m.totals.All, m.totals.Affecting, m.totals.Reviewed, line3)
+	}
+	line4 := "Fuentes: " + orDash(m.sourceDates())
 
 	return lipgloss.JoinVertical(lipgloss.Left,
 		truncate(line1, m.width),
-		truncate(line2, m.width),
+		truncate(styleMuted.Render(line2), m.width),
+		truncate(styleMuted.Render(line3), m.width),
+		truncate(styleMuted.Render(line4), m.width),
 	)
 }
 
@@ -111,6 +119,13 @@ func (m Model) renderBanner() string {
 }
 
 func (m Model) renderBody() string {
+	if m.view == viewPriority {
+		return m.renderPriorityBody()
+	}
+	if m.view == viewChanges {
+		return m.renderChangesBody()
+	}
+
 	bodyH := m.bodyHeight()
 	leftW := clamp(int(float64(m.width)*0.46), 34, 54)
 	if m.width-leftW < 24 {
@@ -121,6 +136,279 @@ func (m Model) renderBody() string {
 	left := m.renderServices(leftW, bodyH)
 	right := m.renderDetail(rightW, bodyH)
 	return lipgloss.JoinHorizontal(lipgloss.Top, left, right)
+}
+
+func (m Model) renderPriorityBody() string {
+	bodyH := m.bodyHeight()
+	leftW := clamp(int(float64(m.width)*0.56), 42, 58)
+	if m.width-leftW < 24 {
+		leftW = max(m.width-24, 20)
+	}
+	rightW := max(m.width-leftW, 20)
+
+	left := m.renderPriorityPanel(leftW, bodyH)
+	right := m.renderPriorityDetail(rightW, bodyH)
+	return lipgloss.JoinHorizontal(lipgloss.Top, left, right)
+}
+
+type priorityRow struct {
+	text      string
+	candidate int
+}
+
+func (m Model) priorityRows() []priorityRow {
+	rows := make([]priorityRow, 0)
+	addList := func(title string, list []priority.Candidate, hidden priority.Hidden, offset int, empty string) {
+		rows = append(rows, priorityRow{text: fmt.Sprintf("%s (%d)", title, len(list)), candidate: -1})
+		if len(list) == 0 {
+			rows = append(rows, priorityRow{text: styleMuted.Render(empty), candidate: -1})
+		}
+		for i := range list {
+			rows = append(rows, priorityRow{candidate: offset + i})
+		}
+		if line := hidden.Line(); line != "" {
+			rows = append(rows, priorityRow{text: styleMuted.Render(line), candidate: -1})
+		}
+		rows = append(rows, priorityRow{candidate: -1})
+	}
+
+	addList("ACTUAR AHORA", m.report.Actuar, m.report.HiddenActuar, 0,
+		"Nada urgente: ningún hallazgo cumple la regla de Actuar ahora.")
+	addList("REVISAR DESPUÉS", m.report.Revisar, m.report.HiddenRevisar, len(m.report.Actuar),
+		"Nada pendiente de revisión.")
+
+	if len(m.report.Actuar) == 0 && len(m.report.Revisar) == 0 && m.report.Hidden.Total() == 0 {
+		rows = append(rows, priorityRow{text: styleOK.Render("Sin hallazgos pendientes: todo al día."), candidate: -1})
+	}
+	return rows
+}
+
+func (m Model) priorityRowIndex(cursor int) int {
+	for i, row := range m.priorityRows() {
+		if row.candidate == cursor {
+			return i
+		}
+	}
+	return 0
+}
+
+func (m Model) renderPriorityPanel(width, height int) string {
+	active := m.focus == focusServices
+	contentW := max(width-4, 1)
+	contentH := max(height-2, 1)
+
+	title := fmt.Sprintf(" HALLAZGOS · %s ", m.level.HeaderLabel())
+	lines := []string{m.panelTitle(title, active, contentW)}
+
+	rows := m.priorityRows()
+	start := clamp(m.priorityOffset, 0, max(len(rows)-1, 0))
+	candidates := m.visibleCandidates()
+	for i := start; i < len(rows) && len(lines) < contentH; i++ {
+		row := rows[i]
+		text := row.text
+		if row.candidate >= 0 && row.candidate < len(candidates) {
+			text = m.renderPriorityRow(candidates[row.candidate], row.candidate == m.priorityCursor, contentW)
+		}
+		lines = append(lines, truncate(text, contentW))
+	}
+	for len(lines) < contentH {
+		lines = append(lines, strings.Repeat(" ", contentW))
+	}
+	return m.panel(width, height, active).Render(strings.Join(lines[:contentH], "\n"))
+}
+
+func (m Model) renderPriorityRow(candidate priority.Candidate, selected bool, width int) string {
+	severity := severityLabel(candidate.Severity)
+	service := candidate.Service
+	if service == "" {
+		service = candidate.Kind
+	}
+	port := candidate.Port
+	if port == "" {
+		port = "—"
+	}
+	id := candidate.CVEID
+	if id == "" {
+		id = candidate.Kind
+	}
+
+	marks := ""
+	if candidate.KEV {
+		marks += "KEV "
+	}
+	if candidate.News {
+		marks += "EXP "
+	}
+	if candidate.EPSS != nil && *candidate.EPSS >= m.epssThreshold {
+		marks += "EPSS"
+	}
+
+	prefix := "  "
+	if selected && m.focus == focusServices {
+		prefix = "▸ "
+	}
+	line := fmt.Sprintf("%s%s %s %s %s %s",
+		prefix,
+		padRight(severity, 7),
+		padRight(truncate(service, 9), 9),
+		padRight(truncate(port, 9), 9),
+		padRight(truncate(id, 14), 14),
+		marks,
+	)
+	line = truncate(line, width)
+	if selected && m.focus == focusServices {
+		return styleSelected.Width(width).MaxWidth(width).Render(line)
+	}
+	return line
+}
+
+func (m Model) renderPriorityDetail(width, height int) string {
+	active := m.focus == focusDetail
+	contentW := max(width-4, 1)
+	contentH := max(height-2, 1)
+
+	title := " DETALLE "
+	candidate, ok := m.selectedCandidate()
+	if ok {
+		if candidate.CVEID != "" {
+			title = " " + candidate.CVEID + " "
+		} else {
+			title = " " + findingKindLabel(candidate.Kind) + " "
+		}
+	}
+
+	lines := []string{m.panelTitle(title, active, contentW)}
+	if !ok {
+		lines = append(lines, styleMuted.Render("ningún hallazgo seleccionado"))
+		return m.panel(width, height, active).Render(strings.Join(fill(lines, contentH, contentW), "\n"))
+	}
+
+	severity := severityLabel(candidate.Severity)
+	badge := severityStyle(severity).Render(severity)
+	if severity == "S/D" {
+		badge = styleMuted.Render("sin dato")
+	}
+	lines = append(lines, styleTitle.Render(orDash(candidate.CVEID))+styleMuted.Render("  ·  ")+badge)
+	lines = append(lines, m.field("Acción", actionLabel(candidate.Action), contentW))
+	if candidate.Kind != priority.KindCVE {
+		lines = append(lines, m.field("Tipo", findingKindLabel(candidate.Kind), contentW))
+	}
+	lines = append(lines, m.field("Servicio", serviceLabel(candidate), contentW))
+	if candidate.Kind != priority.KindCVE {
+		lines = append(lines, m.field("Evidencia", orDash(candidate.Evidence), contentW))
+		lines = append(lines, m.field("Fuente", orDash(candidate.Source), contentW))
+	} else {
+		lines = append(lines, m.field("Estado", "afecta", contentW))
+		lines = append(lines, m.field("Versión corregida", orDash(candidate.FixedVersion), contentW))
+		lines = append(lines, "")
+		lines = append(lines, styleTitle.Render("Fuentes"))
+		if len(candidate.SeverityBySource) > 0 {
+			names := make([]string, 0, len(candidate.SeverityBySource))
+			for name := range candidate.SeverityBySource {
+				names = append(names, name)
+			}
+			sort.Strings(names)
+			for _, name := range names {
+				lines = append(lines, m.field(name, severityLabel(candidate.SeverityBySource[name]), contentW))
+			}
+		}
+		lines = append(lines, m.field("Catálogo ("+orDash(candidate.Source)+")", severity, contentW))
+		lines = append(lines, m.field("KEV", m.kevCandidateLabel(candidate), contentW))
+		lines = append(lines, m.field("EPSS", m.epssCandidateLabel(candidate), contentW))
+	}
+	lines = append(lines, "")
+	lines = append(lines, styleTitle.Render("Resumen"))
+	lines = append(lines, wrapText(candidate.Summary, contentW)...)
+
+	return m.panel(width, height, active).Render(strings.Join(fill(lines, contentH, contentW), "\n"))
+}
+
+func serviceLabel(candidate priority.Candidate) string {
+	if candidate.Kind == priority.KindCVE {
+		if candidate.Port != "" {
+			return candidate.Service + " · " + candidate.Port
+		}
+		return orDash(candidate.Service)
+	}
+	return orDash(candidate.Service)
+}
+
+func actionLabel(action priority.Action) string {
+	if action == priority.ActionActuar {
+		return "Actuar ahora"
+	}
+	return "Revisar después"
+}
+
+func (m Model) kevCandidateLabel(candidate priority.Candidate) string {
+	if !m.hasSource(store.CacheKEV) {
+		return "sin datos"
+	}
+	if !candidate.KEV {
+		return "no"
+	}
+	if candidate.KEVDateAdded == "" {
+		return "sí"
+	}
+	return "sí · alta " + candidate.KEVDateAdded
+}
+
+func (m Model) epssCandidateLabel(candidate priority.Candidate) string {
+	if candidate.EPSS != nil {
+		label := fmt.Sprintf("%.5f", *candidate.EPSS)
+		if candidate.EPSSPercentile != nil {
+			label += fmt.Sprintf(" (percentil %.5f)", *candidate.EPSSPercentile)
+		}
+		return label
+	}
+	if m.hasSource(store.CacheEPSS) {
+		return "sin score"
+	}
+	return "sin datos"
+}
+
+func (m Model) renderChangesBody() string {
+	contentW := max(m.width-4, 1)
+	contentH := max(m.bodyHeight()-2, 1)
+
+	lines := []string{m.panelTitle(" NOVEDADES ", false, contentW)}
+	diff := m.diff
+	switch {
+	case diff == nil:
+		lines = append(lines, styleMuted.Render("Sin historial: no se guardó un escaneo anterior."))
+	case !diff.HasPrevious:
+		lines = append(lines, styleMuted.Render(diff.Message))
+	default:
+		if diff.PreviousScanID > 0 {
+			lines = append(lines, styleMuted.Render(fmt.Sprintf("Escaneo anterior #%d", diff.PreviousScanID)))
+		}
+		lines = append(lines, fmt.Sprintf("nuevos=%d resueltos=%d cambiados=%d",
+			len(diff.New), len(diff.Resolved), len(diff.Changed)))
+		lines = append(lines, "")
+		lines = append(lines, m.changeSection("NUEVOS", diff.New)...)
+		lines = append(lines, m.changeSection("RESUELTOS", diff.Resolved)...)
+		lines = append(lines, m.changeSection("CAMBIADOS", diff.Changed)...)
+	}
+
+	return m.panel(m.width, m.bodyHeight(), false).Render(strings.Join(fill(lines, contentH, contentW), "\n"))
+}
+
+func (m Model) changeSection(title string, changes []history.Change) []string {
+	if len(changes) == 0 {
+		return nil
+	}
+	lines := []string{styleTitle.Render(fmt.Sprintf("%s (%d)", title, len(changes)))}
+	for _, change := range changes {
+		line := fmt.Sprintf("%s · %s · %s", change.Kind, change.Key, severityLabel(change.State.Severity))
+		if change.Service != "" {
+			line += " · " + change.Service
+		}
+		if len(change.Fields) > 0 {
+			line += " (" + strings.Join(change.Fields, ", ") + ")"
+		}
+		lines = append(lines, truncate(line, max(m.width-6, 1)))
+	}
+	return append(lines, "")
 }
 
 func (m Model) renderServices(width, height int) string {
@@ -415,9 +703,14 @@ func (m Model) renderFooter() string {
 }
 
 // footerLines reparte las teclas en tantas líneas como haga falta para no
-// perder atajos cuando la terminal se achica. Con espacio suficiente queda una
-// sola línea, como en el diseño original.
+// perder atajos cuando la terminal se achica.
 func (m Model) footerLines() []string {
+	if m.view == viewChanges {
+		return []string{
+			key("esc") + styleFooterText.Render(" cerrar  ·  ") +
+				key("q") + styleFooterText.Render(" salir"),
+		}
+	}
 	if m.filtering {
 		return []string{
 			styleFooterText.Render("filtro: ") + styleInfo.Render("/"+m.filter) +
@@ -432,6 +725,9 @@ func (m Model) footerLines() []string {
 		{"enter", "CVE"},
 		{"/", "filtrar"},
 		{"a", "todas"},
+		{"s", "severidad"},
+		{"v", "vista"},
+		{"n", "novedades"},
 		{"r", "recargar"},
 		{"?", "ayuda"},
 		{"q", "salir"},
@@ -597,11 +893,14 @@ func (m Model) renderHelp() string {
 
 	rows := [][2]string{
 		{"j / k, ↑ / ↓", "mover en el panel activo"},
-		{"tab", "cambiar entre servicios y detalle"},
+		{"tab", "cambiar entre lista y detalle"},
 		{"enter", "abrir el popup de la CVE seleccionada"},
 		{"esc", "cerrar popup, volver al panel o limpiar filtro"},
-		{"/", "filtrar por nombre o producto"},
-		{"a", "alternar relevantes / todas las unidades"},
+		{"/", "filtrar por nombre o producto (vista inventario)"},
+		{"a", "alternar relevantes / todas (vista inventario)"},
+		{"s", "rotar severidad mínima (critica → alta → media → baja → todas)"},
+		{"v", "alternar hallazgos priorizados e inventario por servicio"},
+		{"n", "ver novedades del último diff"},
 		{"r", "volver a descubrir y recargar el catálogo"},
 		{"?", "mostrar u ocultar esta ayuda"},
 		{"q", "salir"},
@@ -631,18 +930,7 @@ func (m Model) renderHelp() string {
 }
 
 func severityLabel(severity string) string {
-	switch strings.ToUpper(strings.TrimSpace(severity)) {
-	case "ALTA", "HIGH", "CRITICAL", "CRÍTICA", "CRITICA":
-		return "ALTA"
-	case "MEDIA", "MEDIUM", "MODERATE", "MODERADA":
-		return "MEDIA"
-	case "BAJA", "LOW":
-		return "BAJA"
-	case "", "SIN DATO", "SIN_DATO", "DESCONOCIDA", "UNKNOWN", "—":
-		return "S/D"
-	default:
-		return truncate(strings.ToUpper(severity), 5)
-	}
+	return priority.ParseSeverity(severity).Label()
 }
 
 func statusLabel(status string) string {

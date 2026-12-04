@@ -157,6 +157,9 @@ func TestStoreResuelveYCuenta(t *testing.T) {
 	if cves[0].FixedVersion != "2.4.72-1~deb13u1" {
 		t.Errorf("versión que corrige = %q", cves[0].FixedVersion)
 	}
+	if cves[0].SeverityBySource["debian"] == "" || cves[0].SeverityBySource["nvd"] == "" {
+		t.Errorf("severidad por fuente = %+v", cves[0].SeverityBySource)
+	}
 }
 
 func TestStoreResolverDeContenedor(t *testing.T) {

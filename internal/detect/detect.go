@@ -344,13 +344,14 @@ func NewStore(reports []Report, resolve Resolver) *Store {
 			}
 			positions[key] = len(store.byProduct[product])
 			store.byProduct[product] = append(store.byProduct[product], catalog.CVE{
-				CVEID:        vulnerability.CVEID,
-				Product:      product,
-				Severity:     DisplaySeverity(vulnerability),
-				Summary:      vulnerability.Summary,
-				FixedVersion: vulnerability.FixedVersion,
-				Status:       "afecta",
-				Source:       sourceLabel(vulnerability),
+				CVEID:            vulnerability.CVEID,
+				Product:          product,
+				Severity:         DisplaySeverity(vulnerability),
+				SeverityBySource: copySeverityBySource(vulnerability.SeverityBySource),
+				Summary:          vulnerability.Summary,
+				FixedVersion:     vulnerability.FixedVersion,
+				Status:           "afecta",
+				Source:           sourceLabel(vulnerability),
 			})
 		}
 	}
@@ -378,11 +379,36 @@ func mergeCVE(existing *catalog.CVE, v Vulnerability) {
 	if existing.FixedVersion == "" {
 		existing.FixedVersion = v.FixedVersion
 	}
+	existing.SeverityBySource = mergeSeverityBySource(existing.SeverityBySource, v.SeverityBySource)
 	severity := DisplaySeverity(v)
 	if severityRank(severity) > severityRank(existing.Severity) {
 		existing.Severity = severity
 		existing.Source = sourceLabel(v)
 	}
+}
+
+func copySeverityBySource(source SeverityBySource) map[string]string {
+	if len(source) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(source))
+	for name, severity := range source {
+		out[name] = severity
+	}
+	return out
+}
+
+func mergeSeverityBySource(existing map[string]string, source SeverityBySource) map[string]string {
+	if len(source) == 0 {
+		return existing
+	}
+	out := copySeverityBySource(source)
+	for name, severity := range existing {
+		if _, ok := out[name]; !ok {
+			out[name] = severity
+		}
+	}
+	return out
 }
 
 func severityRank(severity string) int {

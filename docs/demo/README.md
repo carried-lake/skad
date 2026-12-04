@@ -72,14 +72,36 @@ go run ./cmd/tui inventory --fixtures --json \
   | jq '.findings[] | {severity, kind, service, evidence, source}'
 ```
 
-En la TUI el detalle muestra **Exposición (N)** antes de la lista de CVEs. Los
-hallazgos de SSH sin uso son del host y aparecen en cualquier servicio; los de
-Telnet y de interfaces se asocian al servicio o producto correspondiente.
+En la vista de inventario (`v`) el detalle muestra **Exposición (N)** antes de
+la lista de CVEs. Los hallazgos de SSH sin uso son del host y aparecen en
+cualquier servicio; los de Telnet y de interfaces se asocian al servicio o
+producto correspondiente. En la pantalla priorizada cada hallazgo aparece en
+Actuar ahora o Revisar después según su severidad y explotación.
 
 La revisión de SSH es conservadora: si no puede leer un `authorized_keys` o no
 encuentra ninguna fuente de últimos accesos, deja un aviso de **revisión
 incompleta** y no marca usuarios como inactivos. Esto es habitual al correr sin
 root o en un host sin `lastlog`/`lastlog2`.
+
+## Prioridad y filtro
+
+La pantalla principal abre en **Actuar ahora** (expuesto + alta o crítica +
+KEV, noticia de explotación o EPSS sobre 0.5) y **Revisar después**. La tecla
+`v` alterna al inventario por servicio; `s` rota el nivel mínimo de severidad
+(CRÍTICA, ALTA, MEDIA, BAJA, TODAS) y `n` muestra las novedades del diff.
+
+El nivel inicial es ALTA y se configura con `--min-severity=<nivel>` o
+`TUI_MIN_SEVERITY` (el flag gana). Un valor inválido impide arrancar. Cada lista
+termina con una línea de ocultos por severidad; las CVEs en KEV o con noticia se
+muestran siempre y los hallazgos sin severidad solo aparecen en TODAS.
+
+`inventory --json` acepta el mismo flag y agrega `priority` y `hidden`, con los
+mismos conteos que la línea de ocultos de la TUI:
+
+```bash
+go run ./cmd/tui inventory --fixtures --json --min-severity=media \
+  | jq '{priority: .priority.min_severity, hidden: .hidden}'
+```
 
 ## Historial y diff
 
@@ -99,8 +121,8 @@ go run ./cmd/tui inventory --fixtures --json | jq '.changes'
   anterior"; no marca todo como nuevo.
 
 Solo se guardan en el historial como hallazgos los CVEs con estado `afecta`;
-las CVEs revisadas del catálogo no generan ruido en el diff. La vista de
-novedades dentro de la TUI llega con C6.
+las CVEs revisadas del catálogo no generan ruido en el diff. La TUI muestra ese
+diff con `n`, incluidos los campos que cambiaron.
 
 ## Guion y grabación
 
@@ -117,6 +139,7 @@ novedades dentro de la TUI llega con C6.
 | `--mapping` | Ruta alternativa para `demo/mapping.json`. |
 | `--catalog` | Ruta alternativa para `demo/catalog.json`. |
 | `--db` | Archivo SQLite del historial; vacío usa el directorio de datos del usuario. |
+| `--min-severity` | Nivel mínimo visible: `critica`, `alta`, `media`, `baja` o `todas` (default ALTA). |
 
 `NO_COLOR=1` también desactiva los colores, de acuerdo con la convención de
 [no-color.org](https://no-color.org/).
@@ -126,11 +149,15 @@ novedades dentro de la TUI llega con C6.
 | Tecla | Acción |
 | --- | --- |
 | `j` / `k`, `↑` / `↓` | Mover en el panel activo. |
-| `tab` | Cambiar entre servicios y detalle. |
+| `pgup` / `pgdown`, `home` / `end` | Desplazar la lista priorizada. |
+| `tab` | Cambiar entre lista y detalle. |
 | `enter` | Abrir el popup de la CVE seleccionada. |
 | `esc` | Cerrar popup, volver al panel o limpiar el filtro. |
-| `/` | Filtrar por nombre o producto. |
-| `a` | Alternar relevantes / todas las unidades. |
+| `/` | Filtrar por nombre o producto (vista inventario). |
+| `a` | Alternar relevantes / todas las unidades (vista inventario). |
+| `s` | Rotar severidad mínima (CRÍTICA → ALTA → MEDIA → BAJA → TODAS). |
+| `v` | Alternar hallazgos priorizados e inventario por servicio. |
+| `n` | Ver las novedades del último diff. |
 | `r` | Volver a descubrir y recargar el catálogo. |
 | `?` | Mostrar u ocultar la ayuda. |
 | `q` | Salir. |
@@ -159,7 +186,10 @@ de truncar atajos.
 - Los hallazgos de exposición viajan en `findings`; `severity` usa `alta` y
   `media`, y `evidence` contiene el dato que sostiene el hallazgo (por ejemplo,
   `ss: 0.0.0.0:23 (todas)`). En SSH, `source` dice qué registro de accesos se
-  pudo leer.
+  pudo leer. Cada hallazgo lleva `priority` (`actuar` o `revisar`).
+- `priority` repite las listas priorizadas con `action`, `exposed`, `kev`,
+  `epss` y `severity_by_source` cuando Trivy conoce la severidad de varias
+  fuentes; `hidden_actuar` y `hidden_revisar` cuadran con la línea de ocultos.
 - La demo con `--fixtures` no hace llamadas de red; la detección real usa o
   actualiza la base de Trivy según haya conexión y caché.
 

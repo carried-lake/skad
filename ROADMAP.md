@@ -67,12 +67,23 @@ estudiar tres proyectos de referencia:
   corrige/severidad por fuente y reemplaza el catálogo fijo. `--fixtures` y el
   catálogo JSON siguen como respaldo offline; `compras-mysql8` ya muestra sus
   hallazgos.
+- C3 cerrado: `internal/enrich` descarga KEV y EPSS, los cachea en SQLite con
+  refresco diario y expone la fecha de cada fuente; la TUI marca `KEV` y EPSS.
+- C4 cerrado: `internal/exposure` revisa Telnet, SSH sin uso y servicios en
+  todas las interfaces; `inventory --json` agrega `findings` y la TUI los
+  muestra junto a los CVEs.
+- C5 cerrado: cada escaneo se guarda en SQLite; `inventory --json` agrega
+  `changes` con los hallazgos nuevos, resueltos y cambiados, y el primer
+  escaneo informa "sin escaneo anterior".
+- C6 cerrado: la TUI abre en **Actuar ahora** / **Revisar después**, con filtro
+  de severidad, línea de ocultos, detalle por fuente y vista de novedades.
 - Sin panel ni watchlist.
-- Límites que siguen abiertos: el catálogo es una foto fija generada en bash y
-  solo para Debian trixie; los contenedores quedan sin catálogo; las noticias
-  de Hacker News no están ligadas a ningún CVE; no hay KEV, EPSS, diff de
-  escaneos ni comprobación de firewall/NAT/IP pública. El ámbito `todas` es una
-  señal, no una prueba de exposición a internet.
+- Límites que siguen abiertos: el catálogo offline de `--fixtures` es una foto
+  fija del Debian Security Tracker y solo para Debian trixie; la detección real
+  depende de Trivy y de su base; las noticias de Hacker News no están ligadas a
+  ningún CVE; no hay comprobación de firewall/NAT/IP pública. El ámbito `todas`
+  es una señal, no una prueba de exposición a internet. La TUI priorizada (C6)
+  y su vista de novedades ya están cerradas; C7 y C8 siguen después.
 
 ## Principios
 
@@ -234,8 +245,8 @@ estudiar tres proyectos de referencia:
 Objetivo del track: que `cmd/tui`, copiado a una VM, responda en una pantalla
 qué está expuesto, qué tiene CVEs con explotación activa y qué está mal
 configurado, y qué cambió desde el último escaneo. **C0 a C6 forman la primera
-demo usable**; C0, C1, C2, C3, C4 y C5 ya están cerrados, C6 es el trabajo
-pendiente, y C7 y C8 vienen después.
+demo usable**; C0, C1, C2, C3, C4, C5 y C6 ya están cerrados, y C7 y C8 vienen
+después.
 
 ### C0 · Estructura de repo y almacenamiento local
 
@@ -330,6 +341,11 @@ pendiente, y C7 y C8 vienen después.
 ### C5 · Historial y diff de escaneos
 
 - **Objetivo:** responder "¿qué cambió desde el último escaneo?".
+- **Estado:** hecho 2026-12-04. `internal/history` compara por clave los
+  hallazgos guardados y expone `new`, `resolved` y `changed`; `inventory.Load`
+  lee el escaneo anterior y publica el diff en `inventory --json` como
+  `changes`. Solo entran al historial los CVEs con estado `afecta` y las
+  revisiones de exposición. La vista de novedades llegó con C6.
 - **Alcance:** cada escaneo se guarda en SQLite con fecha; el diff marca nuevo,
   resuelto y cambiado (por ejemplo, un CVE que entra al KEV).
 - **Criterio de salida:** dos escaneos de fixture producen el diff esperado.
@@ -338,6 +354,10 @@ pendiente, y C7 y C8 vienen después.
 ### C6 · TUI priorizada
 
 - **Objetivo:** que la pantalla principal sea la respuesta, no el inventario.
+- **Estado:** hecho 2026-12-04. `internal/priority` concentra la regla D6 y el
+  filtro; la TUI abre en Actuar ahora / Revisar después, `v` vuelve al
+  inventario, `s` rota la severidad y `n` muestra el diff. El detalle muestra la
+  severidad por fuente de Trivy, KEV, EPSS y la versión que corrige.
 - **Alcance:** dos listas, **Actuar ahora** (expuesto + alta o crítica +
   explotación activa por KEV, EPSS sobre un umbral configurable o noticia) y
   **Revisar después** (el resto); detalle con la opinión de cada fuente por
@@ -407,15 +427,15 @@ pendiente, y C7 y C8 vienen después.
 | Hecho | C0 | Separar `cmd/tui` y `cmd/server`; `store.Store` con SQLite. |
 | Hecho | C1 | Ámbito de escucha de cada puerto. |
 | Hecho | C2 | Detección con Trivy en vez del catálogo fijo. |
-| 1 | C3 | KEV y EPSS. |
-| 2 | C4 | Telnet, SSH sin uso y servicios en todas las interfaces. |
-| 3 | C5 | Historial y diff de escaneos. |
-| 4 | C6 | TUI priorizada. **Primera demo usable.** |
-| 5 | C7 | Noticias por CVE con contexto de país (CSIRT Nacional). |
-| 6 | F2 | Watchlist alimentada por el escaneo. |
-| 7 | F3 | Panel local server-rendered (`cmd/server`). |
-| 8 | C8 | Ejecución continua, avisos y envío a Wazuh. |
-| 9 | F4, F5 | Endurecer y desplegar si aporta; alertas por email o webhook. |
+| Hecho | C3 | KEV y EPSS. |
+| Hecho | C4 | Telnet, SSH sin uso y servicios en todas las interfaces. |
+| Hecho | C5 | Historial y diff de escaneos. |
+| Hecho | C6 | TUI priorizada. **Primera demo usable.** |
+| 2 | C7 | Noticias por CVE con contexto de país (CSIRT Nacional). |
+| 3 | F2 | Watchlist alimentada por el escaneo. |
+| 4 | F3 | Panel local server-rendered (`cmd/server`). |
+| 5 | C8 | Ejecución continua, avisos y envío a Wazuh. |
+| 6 | F4, F5 | Endurecer y desplegar si aporta; alertas por email o webhook. |
 | Transversal | B1 a B8 | Deuda técnica según necesidad real. |
 
 B1 a B8 pueden adelantarse si desbloquean una fase. La tabla es una secuencia de

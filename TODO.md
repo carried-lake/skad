@@ -470,9 +470,9 @@ antes, test que pasa después o comando ejecutado con su salida.
 
 ## C: escáner local y primera demo usable
 
-Prioridad actual (ver Track C en `ROADMAP.md`). C0 a C5 están cerrados; C6
-completa la primera demo usable y C7/C8 vienen después. Cada ítem sigue la
-regla del archivo: no se marca hecho sin evidencia.
+Prioridad actual (ver Track C en `ROADMAP.md`). C0 a C6 están cerrados y con
+ellos la primera demo usable; C7/C8 vienen después. Cada ítem sigue la regla del
+archivo: no se marca hecho sin evidencia.
 
 ### [x] C0.1 Separar binarios en `cmd/` y lógica en `internal/`
 
@@ -698,12 +698,14 @@ regla del archivo: no se marca hecho sin evidencia.
   36 hallazgos. Con dos catálogos de fixture (CVE-2026-0001 → CVE-2026-0002) el
   segundo diff listó uno nuevo y uno resuelto. `go test ./... -race -count=1`,
   `go vet ./...`, `go build ./cmd/...` y `gofmt` limpios. La vista de novedades
-  dentro de la TUI queda para C6.
+  dentro de la TUI se cerró en C6.
 
-### [ ] C6 TUI priorizada
+### [x] C6 TUI priorizada
 
-- **Archivos:** `internal/tui/model.go`, `internal/tui/update.go`,
-  `internal/tui/view.go`, golden de `internal/tui/testdata/`.
+- **Archivos:** `internal/priority/`, `internal/tui/model.go`,
+  `internal/tui/update.go`, `internal/tui/view.go`, `internal/inventory/`,
+  `internal/catalog/catalog.go`, `internal/detect/detect.go`,
+  `cmd/tui/severity.go`, `internal/tui/testdata/model_100x30.golden`.
 - **Contenido:** pantalla principal con **Actuar ahora** (expuesto + alta o
   crítica + KEV, EPSS sobre un umbral configurable o noticia de explotación) y
   **Revisar después** (el resto); detalle con la opinión de cada fuente por
@@ -719,6 +721,34 @@ regla del archivo: no se marca hecho sin evidencia.
   `NO_COLOR`, resize y logs fuera de stdout. `--min-severity=media` muestra las
   medias; `s` rota el nivel; un CVE en KEV bajo el umbral aparece igual; la
   línea de ocultos cuadra con `inventory --json --min-severity=<nivel>`.
+- **Hecho 2026-12-04:** `internal/priority` define la regla D6
+  (`Decide`/`Build`), los niveles `CRÍTICA..TODAS`, la excepción KEV/noticia y
+  la línea de ocultos. `inventory.Load` arma un `Candidate` por CVE y por
+  hallazgo de exposición, marca `priority` en cada `findings` y publica
+  `priority` (`actuar`, `revisar`, `hidden_actuar`, `hidden_revisar`) más
+  `hidden` total en `inventory --json`; `cmd/tui` comparte el flag
+  `--min-severity` y `TUI_MIN_SEVERITY` con el mismo parser. La TUI abre en
+  Actuar ahora / Revisar después, `v` alterna al inventario, `s` rota el nivel,
+  `n` muestra el diff, `pgup`/`pgdown`/`home`/`end` hacen scroll y el detalle
+  muestra severidad por fuente de Trivy, KEV, EPSS y versión que corrige.
+  Evidencia: `internal/priority` verde con tests de tabla de regla, niveles,
+  rotación, visibilidad, KEV bajo umbral, `sin severidad` y línea de ocultos;
+  `internal/inventory` verde con `TestOutputIncluyePrioridadYHidden`,
+  `TestLoadClasificaPrioridadYGuardaAccion` y
+  `TestBuildPriorityMarcaAccionEnFindings`; `internal/tui` verde con
+  `TestVistaPriorizadaMuestraListasYDetalle`, `TestExcepcionKEVVisibleBajoUmbral`,
+  `TestTeclaSRotaSeveridad`, `TestVistaNovedadesMuestraDiff`,
+  `TestVistaInventarioConAtajoV`, `TestDetalleMuestraSeveridadPorFuenteYVersionQueCorrige`,
+  `TestScrollDentroDelPanelPriorizado`, `TestVistaPriorizadaNoColorYResize` y el
+  golden 100x30 nuevo. Prueba real con `--fixtures`: `inventory --json
+  --min-severity=alta` devolvió `hidden` `{media:64, baja:111, sin_severidad:655}`
+  y 19 revisar visibles; con `--min-severity=media` los ocultos bajaron a
+  `baja:111, sin_severidad:655` y revisar subió a 83; `--min-severity=urgente`
+  salió con código 2 y nombra el flag y los valores válidos. La TUI con
+  `NO_COLOR=1` mostró `0 actuar · 19 revisar · severidad ≥ ALTA`, escribió el
+  log solo en `logs/tui.log` y mantuvo el layout en 100x30.
+  `go test ./... -race -count=1`, `go vet ./...`, `go build ./cmd/...` y
+  `gofmt -l cmd internal` limpios.
 
 ### [ ] C7 Noticias por CVE con contexto de país (después de la demo)
 
@@ -860,8 +890,9 @@ Va después de C7 (ver Secuenciación en `ROADMAP.md`).
 ## Hecho
 
 - [x] Track C: C0 (estructura, SQLite), C1 (ámbito de escucha), C2
-  (detección con Trivy), C3 (KEV/EPSS), C4 (exposición del host) y C5
-  (historial y diff) cerrados con evidencia en sus entradas.
+  (detección con Trivy), C3 (KEV/EPSS), C4 (exposición del host), C5
+  (historial y diff) y C6 (TUI priorizada y filtro de severidad) cerrados con
+  evidencia en sus entradas.
 - [x] Demo de inventario local cerrada (pre-C0): `go run . tui` e
   `inventory --json` con systemd, dpkg, podman y `ss`, catálogo offline del
   Debian Security Tracker y 12 productos curados. Cambio OpenSpec archivado como

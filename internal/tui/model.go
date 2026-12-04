@@ -12,7 +12,9 @@ import (
 	"github.com/fabian/api-noticias-y-cves/internal/catalog"
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
 	"github.com/fabian/api-noticias-y-cves/internal/exposure"
+	"github.com/fabian/api-noticias-y-cves/internal/history"
 	"github.com/fabian/api-noticias-y-cves/internal/inventory"
+	"github.com/fabian/api-noticias-y-cves/internal/priority"
 	"github.com/fabian/api-noticias-y-cves/internal/store"
 )
 
@@ -23,12 +25,23 @@ const (
 	focusDetail
 )
 
+// viewMode decide qué pantalla principal se muestra.
+type viewMode int
+
+const (
+	viewPriority viewMode = iota
+	viewInventory
+	viewChanges
+)
+
 // Options configura el arranque de la TUI. Todo el I/O vive en commands.go;
 // main solo pasa rutas y el hostname ya resuelto.
 type Options struct {
-	Inventory inventory.Options
-	Hostname  string
-	NoColor   bool
+	Inventory     inventory.Options
+	Hostname      string
+	NoColor       bool
+	MinSeverity   priority.Level
+	EPSSThreshold float64
 }
 
 type resources struct {
@@ -36,8 +49,7 @@ type resources struct {
 }
 
 // Model es el estado completo de la TUI. Update devuelve copias para que las
-// transiciones sean puras y testeables; resources solo comparte el bundle
-// abierto para poder cerrarlo al salir.
+// transiciones sean puras y testeables; resources solo comparte el bundle abierto.
 type Model struct {
 	ctx  context.Context
 	opts Options
@@ -47,15 +59,24 @@ type Model struct {
 	findings []exposure.Finding
 	totals   discovery.Totals
 
-	cursor      int
-	offset      int
-	cveCursor   int
-	cveOffset   int
-	focus       focus
-	filter      string
-	filterDraft string
-	filtering   bool
-	all         bool
+	candidates    []priority.Candidate
+	report        priority.Report
+	level         priority.Level
+	epssThreshold float64
+	diff          *history.Diff
+
+	view           viewMode
+	cursor         int
+	offset         int
+	cveCursor      int
+	cveOffset      int
+	priorityCursor int
+	priorityOffset int
+	focus          focus
+	filter         string
+	filterDraft    string
+	filtering      bool
+	all            bool
 
 	loading bool
 	err     error
@@ -77,14 +98,22 @@ type Model struct {
 
 // NewModel crea el estado inicial con la carga pendiente.
 func NewModel(ctx context.Context, opts Options) Model {
+	level := opts.MinSeverity.Normalize()
+	threshold := opts.EPSSThreshold
+	if threshold <= 0 {
+		threshold = priority.DefaultEPSSThreshold
+	}
 	return Model{
-		ctx:     ctx,
-		opts:    opts,
-		loading: true,
-		focus:   focusServices,
-		width:   100,
-		height:  30,
-		res:     &resources{},
+		ctx:           ctx,
+		opts:          opts,
+		loading:       true,
+		focus:         focusServices,
+		width:         100,
+		height:        30,
+		level:         level,
+		epssThreshold: threshold,
+		view:          viewPriority,
+		res:           &resources{},
 	}
 }
 
@@ -157,6 +186,41 @@ func (m Model) currentCVEs() []catalog.CVE {
 	return m.cvesFor(service)
 }
 
+// visibleCandidates aplana "Actuar ahora" y "Revisar después" en el orden en
+// que se navega.
+func (m Model) visibleCandidates() []priority.Candidate {
+	out := make([]priority.Candidate, 0, len(m.report.Actuar)+len(m.report.Revisar))
+	out = append(out, m.report.Actuar...)
+	out = append(out, m.report.Revisar...)
+	return out
+}
+
+func (m Model) selectedCandidate() (priority.Candidate, bool) {
+	candidates := m.visibleCandidates()
+	if len(candidates) == 0 {
+		return priority.Candidate{}, false
+	}
+	cursor := clamp(m.priorityCursor, 0, len(candidates)-1)
+	return candidates[cursor], true
+}
+
+func (m Model) classify() Model {
+	m.report = priority.Build(m.candidates, m.level, m.epssThreshold)
+	return m.clampPriority()
+}
+
+func (m Model) clampPriority() Model {
+	candidates := m.visibleCandidates()
+	if len(candidates) == 0 {
+		m.priorityCursor = 0
+		m.priorityOffset = 0
+		return m
+	}
+	m.priorityCursor = clamp(m.priorityCursor, 0, len(candidates)-1)
+	m.priorityOffset = clamp(m.priorityOffset, 0, len(candidates)-1)
+	return m
+}
+
 // findingsFor devuelve los hallazgos del servicio y los globales del host.
 func (m Model) findingsFor(service discovery.Service) []exposure.Finding {
 	out := make([]exposure.Finding, 0)
@@ -208,6 +272,7 @@ func (m Model) clamp() Model {
 		m.offset = clamp(m.offset, 0, len(services)-1)
 	}
 	m = m.clampCVEs()
+	m = m.clampPriority()
 	return m
 }
 

@@ -2,9 +2,10 @@
 
 Objetivo: mostrar en 90 segundos que la TUI descubre los servicios reales de la
 máquina, los cruza con un catálogo de CVEs de Debian y explica por qué el
-resultado es **0 afectan de 831 revisadas**. El detalle también incluye las
-revisiones de exposición del host (Telnet, SSH sin uso y servicios en todas las
-interfaces).
+resultado es **0 afectan de 831 revisadas**. La pantalla principal ya está
+priorizada: **Actuar ahora** y **Revisar después**, con el inventario por
+servicio en la tecla `v`. El detalle también incluye las revisiones de
+exposición del host (Telnet, SSH sin uso y servicios en todas las interfaces).
 
 La demo es honesta: la máquina está al día. No hay un contenedor vulnerable
 artificial ni se descargan CVEs en vivo.
@@ -23,12 +24,13 @@ artificial ni se descargan CVEs en vivo.
 
    ```bash
    env -u DATABASE_URL /tmp/opencode/inventario-demo inventory --fixtures --json \
-     | jq '{snapshot, totals}'
+     | jq '{snapshot, totals, priority: .priority.min_severity, hidden}'
    ```
 
-   Debe salir `snapshot=2026-12-03`, `reviewed=831`, `affecting=0`. Los totales
-   `services`/`all` dependen de las unidades del host: en la grabación son
-   `16` y `39`, pero pueden cambiar sin que la demo esté rota.
+   Debe salir `snapshot=2026-12-03`, `reviewed=831`, `affecting=0` y
+   `priority="ALTA"`. Los totales `services`/`all` dependen de las unidades del
+   host: en la grabación son `16` y `39`, pero pueden cambiar sin que la demo
+   esté rota. `hidden` resume los hallazgos que el nivel ALTA deja fuera.
 
 5. Cerrar notificaciones y comprobar que el contenedor `compras-mysql8` sigue
    arriba (`podman ps`). Es el ejemplo de servicio sin catálogo.
@@ -40,21 +42,23 @@ Los tiempos son orientativos; la grabación de respaldo dura 61 s.
 | Tiempo | Acción | Qué decir |
 | --- | --- | --- |
 | 0:00–0:06 | Arrancar `tui --fixtures` | “Esto es un inventario local: no hay nube ni agente instalado.” |
-| 0:06–0:12 | `/apache2` + `enter`, `tab` | “Descubre systemd y contenedores, y cruza cada servicio contra 831 CVEs de Debian trixie, snapshot del 3 de diciembre. Apache 2.4.71 con 261 revisadas.” |
-| 0:12–0:21 | `enter` en la primera CVE | “`0/261` significa cero que afectan de 261 revisadas; no significa que sea seguro. El popup explica la CVE y la versión que la corrige: `2.4.69-1~deb13u1`, anterior a la instalada.” |
-| 0:21–0:26 | `esc` ×3, `a`, `/mysql` | “La vista ‘todas’ incluye todas las unidades, también las que no están en el catálogo curado.” |
-| 0:26–0:34 | Detalle del contenedor | “El contenedor de MySQL muestra imagen, tag y `—`: no tiene catálogo, así que no inventamos un cero.” |
-| 0:34–0:42 | `?` y `esc` | “La ayuda recuerda las teclas y la lectura correcta de los números.” |
-| 0:42–0:44 | `q` | “Salgo de la TUI.” |
-| 0:44–1:01 | `inventory --json` + `jq` | “El mismo inventario en JSON: los totales actuales, 0 afectan, 831 revisadas y los hallazgos de exposición. Apache y el contenedor coinciden con la TUI.” |
+| 0:06–0:14 | Pantalla **Actuar ahora / Revisar después** | “La pantalla responde primero qué hacer: con severidad ALTA no hay urgencias, y la línea de ocultos dice cuántos hallazgos quedan debajo del umbral.” |
+| 0:14–0:20 | `v`, `/apache2` + `enter`, `tab` | “`v` vuelve al inventario por servicio. Descubre systemd y contenedores y cruza cada uno contra 831 CVEs de Debian trixie, snapshot del 3 de diciembre.” |
+| 0:20–0:29 | `enter` en la primera CVE | “`0/261` significa cero que afectan de 261 revisadas; no significa que sea seguro. El popup explica la CVE, la versión que la corrige y la opinión de cada fuente.” |
+| 0:29–0:34 | `esc` ×3, `a`, `/mysql` | “La vista ‘todas’ incluye todas las unidades, también las que no están en el catálogo curado.” |
+| 0:34–0:41 | Detalle del contenedor | “El contenedor de MySQL muestra imagen, tag y `—`: no tiene catálogo, así que no inventamos un cero.” |
+| 0:41–0:47 | `?` y `esc` | “La ayuda recuerda las teclas, la rotación de severidad con `s` y la lectura correcta de los números.” |
+| 0:47–0:49 | `q` | “Salgo de la TUI.” |
+| 0:49–1:01 | `inventory --json` + `jq` | “El mismo inventario en JSON: totales, 0 afectan, 831 revisadas, los hallazgos de exposición, la prioridad y los ocultos.” |
 
 ## Secuencia exacta de teclas
 
 ```text
-# 1. Arranque
+# 1. Arranque en la pantalla priorizada
 env -u DATABASE_URL /tmp/opencode/inventario-demo tui --fixtures
 
-# 2. Apache
+# 2. Inventario por servicio y Apache
+v
 /apache2 <enter>
 <tab>
 j j
@@ -75,6 +79,10 @@ a              # relevantes -> todas (39)
 <esc>
 q
 ```
+
+En cualquier momento `s` rota la severidad mínima y `n` abre las novedades del
+diff. Con `--fixtures` la pantalla priorizada suele no tener urgencias; la línea
+de ocultos explica cuántos hallazgos quedan bajo el umbral.
 
 ## Cierre en JSON
 
@@ -98,19 +106,24 @@ compras-mysql8  container  8.0.31              0    0
 En la TUI, el contenedor se presenta con `—` porque no hay catálogo para
 `mysql`; el JSON conserva `0/0` para que el contrato sea estable.
 
-La respuesta JSON también incluye los hallazgos de exposición:
+```bash
+env -u DATABASE_URL /tmp/opencode/inventario-demo inventory --fixtures --json \
+  | jq '{snapshot, totals, priority: .priority.min_severity, hidden}'
+```
+
+La respuesta JSON también incluye los hallazgos de exposición y su prioridad:
 
 ```bash
 env -u DATABASE_URL /tmp/opencode/inventario-demo inventory --fixtures --json \
-  | jq '.findings[] | {severity, kind, service, evidence, source}'
+  | jq '.findings[] | {severity, kind, service, evidence, source, priority}'
 ```
 
 ## Sin base de datos
 
-La TUI no abre Postgres: usa `demo/catalog.json`. La cabecera conserva los
-totales del host (en la grabación, `16/39 relevantes · 0 afectan · 831
-revisadas`), la línea de snapshot termina en `(fixtures)` y aparece un banner de
-una línea:
+La TUI no abre Postgres: usa `demo/catalog.json`. La vista de inventario
+conserva los totales del host (en la grabación, `16/39 relevantes · 0 afectan ·
+831 revisadas`), la línea de snapshot termina en `(fixtures)` y aparece un banner
+de una línea:
 
 ```text
 ⚠ catálogo JSON (fixtures) · sin base de datos

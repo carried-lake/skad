@@ -1,30 +1,30 @@
 INVENTARIO LOCAL  ·  demo-host                                                                      
-3/4 relevantes · 0 afectan · 467 revisadas · snapshot 2026-12-03 (fixtures)                         
+2 actuar · 1 revisar · severidad ≥ ALTA                                                             
+snapshot 2026-12-03 (fixtures)                                                                      
+Fuentes: —                                                                                          
 ⚠ catálogo JSON (fixtures) · sin base de datos                                                      
-╭────────────────────────────────────────────╮╭────────────────────────────────────────────────────╮
-│  SERVICIOS · relevantes (3)                ││  Apache HTTP Server                                │
-│ ▸ ✓ apache2            2.4.66        0/261 ││ Tipo: systemd                                      │
-│   ✓ smbd               4.22.11+df…   0/206 ││                                                    │
-│   · compras-mysql8     8.0.31            — ││ Unidad: apache2.service                            │
-│                                            ││ Versión: 2.4.66-1                                  │
-│                                            ││                                                    │
-│                                            ││ Producto: apache2                                  │
-│                                            ││ Puertos: 80                                        │
-│                                            ││ Estado: 0 afectan / 261 revisadas                  │
-│                                            ││ Catálogo: snapshot 2026-12-03 (fixtures)           │
-│                                            ││                                                    │
-│                                            ││ CVEs recientes (2 de 2)                            │
-│                                            ││ ALTA  CVE-2026-0002   2.4.67-1    Fallo de ejempl… │
-│                                            ││ MEDIA CVE-2025-0001   2.4.66-1    Otro fallo de e… │
-│                                            ││                                                    │
-│                                            ││                                                    │
-│                                            ││                                                    │
-│                                            ││                                                    │
-│                                            ││                                                    │
-│                                            ││                                                    │
-│                                            ││                                                    │
-│                                            ││                                                    │
-│                                            ││                                                    │
-│                                            ││                                                    │
-╰────────────────────────────────────────────╯╰────────────────────────────────────────────────────╯
-[j/k] mover  [tab] panel  [enter] CVE  [/] filtrar  [a] todas  [r] recargar  [?] ayuda  [q] salir   
+╭──────────────────────────────────────────────────────╮╭──────────────────────────────────────────╮
+│  HALLAZGOS · ≥ ALTA                                  ││  CVE-2026-0002                           │
+│ ACTUAR AHORA (2)                                     ││ CVE-2026-0002  ·  ALTA                   │
+│ ▸ ALTA    apache2   443/todas CVE-2026-0002  KEV     ││ Acción: Actuar ahora                     │
+│   ALTA    host      23/todas  telnet                 ││ Servicio: apache2 · 443/todas            │
+│                                                      ││ Estado: afecta                           │
+│ REVISAR DESPUÉS (1)                                  ││ Versión corregida: 2.4.67-1              │
+│   MEDIA   apache2   443/todas CVE-2025-0001  KEV     ││                                          │
+│ 1 media · 1 baja ocultas (s para cambiar)            ││ Fuentes                                  │
+│                                                      ││ Catálogo (apache2): ALTA                 │
+│                                                      ││ KEV: sin datos                           │
+│                                                      ││ EPSS: sin datos                          │
+│                                                      ││                                          │
+│                                                      ││ Resumen                                  │
+│                                                      ││ Fallo de ejemplo en Apache               │
+│                                                      ││                                          │
+│                                                      ││                                          │
+│                                                      ││                                          │
+│                                                      ││                                          │
+│                                                      ││                                          │
+│                                                      ││                                          │
+│                                                      ││                                          │
+╰──────────────────────────────────────────────────────╯╰──────────────────────────────────────────╯
+[j/k] mover  [tab] panel  [enter] CVE  [/] filtrar  [a] todas  [s] severidad  [v] vista             
+[n] novedades  [r] recargar  [?] ayuda  [q] salir                                                   

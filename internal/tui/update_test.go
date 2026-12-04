@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/fabian/api-noticias-y-cves/internal/catalog"
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
 	"github.com/fabian/api-noticias-y-cves/internal/inventory"
+	"github.com/fabian/api-noticias-y-cves/internal/priority"
 )
 
 func keyMsg(value string) tea.KeyPressMsg {
@@ -67,6 +69,37 @@ func testBundle() *inventory.Bundle {
 		Inventory: inv,
 		Snapshot:  inv.Snapshot,
 		Source:    inventory.SourceFixtures,
+		Candidates: []priority.Candidate{
+			{
+				Key: "cve:CVE-2026-0002:apache2", Kind: priority.KindCVE,
+				Service: "apache2", Port: "443/todas", CVEID: "CVE-2026-0002",
+				Severity: "ALTA", Exposed: true, KEV: true,
+				FixedVersion: "2.4.67-1", Summary: "Fallo de ejemplo en Apache",
+				Source: "apache2",
+			},
+			{
+				Key: "cve:CVE-2025-0001:apache2", Kind: priority.KindCVE,
+				Service: "apache2", Port: "443/todas", CVEID: "CVE-2025-0001",
+				Severity: "MEDIA", Exposed: true, KEV: true,
+				FixedVersion: "2.4.66-1", Summary: "Otro fallo de ejemplo",
+				Source: "apache2",
+			},
+			{
+				Key: "exposure:telnet:tcp/23", Kind: "telnet",
+				Service: "host", Port: "23/todas", Severity: "alta",
+				Evidence: "ss: 0.0.0.0:23 (todas)",
+			},
+			{
+				Key: "cve:CVE-2024-1234:samba", Kind: priority.KindCVE,
+				Service: "samba", Port: "445/todas", CVEID: "CVE-2024-1234", Severity: "BAJA",
+				FixedVersion: "2:4.22.12+dfsg-1", Summary: "Fallo de ejemplo en Samba",
+				Source: "samba",
+			},
+			{
+				Key: "exposure:all-interfaces:smbd", Kind: "all-interfaces",
+				Service: "samba", Severity: "media", Evidence: "0.0.0.0:445 (todas)",
+			},
+		},
 	}
 }
 
@@ -92,6 +125,15 @@ func testModel() Model {
 	}
 	m.width = 100
 	m.height = 30
+	m.view = viewInventory
+	return m
+}
+
+// priorityTestModel arranca en la pantalla principal de hallazgos priorizados.
+func priorityTestModel() Model {
+	m := testModel()
+	m.view = viewPriority
+	m = m.classify()
 	return m
 }
 
@@ -103,6 +145,34 @@ func updateKey(t *testing.T, model Model, value string) (Model, tea.Cmd) {
 		t.Fatalf("Update devolvió %T, quiero Model", next)
 	}
 	return typed, cmd
+}
+
+func TestScrollDentroDelPanelPriorizado(t *testing.T) {
+	model := priorityTestModel()
+	model.width, model.height = 80, 20
+	for i := 0; i < 25; i++ {
+		model.candidates = append(model.candidates, priority.Candidate{
+			Key: fmt.Sprintf("cve:CVE-2026-%04d:apache2", i), Kind: priority.KindCVE,
+			Service: "apache2", Port: "443/todas", CVEID: fmt.Sprintf("CVE-2026-%04d", i),
+			Severity: "MEDIA", Exposed: true, KEV: true,
+		})
+	}
+	model = model.classify()
+
+	for i := 0; i < 15; i++ {
+		model, _ = updateKey(t, model, "j")
+	}
+	if model.priorityCursor != 15 {
+		t.Fatalf("cursor = %d, quiero 15", model.priorityCursor)
+	}
+	if model.priorityOffset == 0 {
+		t.Fatal("el panel no hizo scroll")
+	}
+
+	selected := model.visibleCandidates()[model.priorityCursor]
+	if !contains(renderASCII(model.render()), selected.CVEID) {
+		t.Fatalf("la fila seleccionada %s no está visible", selected.CVEID)
+	}
 }
 
 func TestUpdateNoMutaElModeloOriginal(t *testing.T) {

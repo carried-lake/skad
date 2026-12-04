@@ -18,17 +18,18 @@ var ErrNotLoaded = errors.New("catalog: catálogo no cargado")
 
 // CVE es una entrada del catálogo, ya cruzada contra la versión instalada.
 type CVE struct {
-	CVEID          string   `json:"cve_id"`
-	Product        string   `json:"product"`
-	Severity       string   `json:"severity"`
-	Summary        string   `json:"summary"`
-	FixedVersion   string   `json:"fixed_version"`
-	Status         string   `json:"status"`
-	Source         string   `json:"source"`
-	KEV            bool     `json:"kev,omitempty"`
-	KEVDateAdded   string   `json:"kev_added,omitempty"`
-	EPSS           *float64 `json:"epss,omitempty"`
-	EPSSPercentile *float64 `json:"epss_percentile,omitempty"`
+	CVEID            string            `json:"cve_id"`
+	Product          string            `json:"product"`
+	Severity         string            `json:"severity"`
+	SeverityBySource map[string]string `json:"severity_by_source,omitempty"`
+	Summary          string            `json:"summary"`
+	FixedVersion     string            `json:"fixed_version"`
+	Status           string            `json:"status"`
+	Source           string            `json:"source"`
+	KEV              bool              `json:"kev,omitempty"`
+	KEVDateAdded     string            `json:"kev_added,omitempty"`
+	EPSS             *float64          `json:"epss,omitempty"`
+	EPSSPercentile   *float64          `json:"epss_percentile,omitempty"`
 }
 
 // Product resume el catálogo de un producto.

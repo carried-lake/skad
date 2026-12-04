@@ -16,24 +16,32 @@ import (
 	"github.com/fabian/api-noticias-y-cves/internal/exposure"
 	"github.com/fabian/api-noticias-y-cves/internal/history"
 	"github.com/fabian/api-noticias-y-cves/internal/inventory"
+	"github.com/fabian/api-noticias-y-cves/internal/priority"
 )
 
 // demoOptions comparte los flags de inventario y TUI.
-func demoOptions(fs *flag.FlagSet) (*bool, *string, *string, *string) {
+func demoOptions(fs *flag.FlagSet) (*bool, *string, *string, *string, *string) {
 	fixtures := fs.Bool("fixtures", false, "usar el catálogo JSON de demo/catalog.json")
 	mappingPath := fs.String("mapping", inventory.DefaultMappingPath, "ruta del mapping curado")
 	catalogPath := fs.String("catalog", inventory.DefaultCatalogPath, "ruta del catálogo JSON")
 	dbPath := fs.String("db", "", "archivo SQLite para el historial (por defecto en el directorio de datos)")
-	return fixtures, mappingPath, catalogPath, dbPath
+	minSeverity := fs.String("min-severity", "", "severidad mínima: critica, alta, media, baja o todas (default ALTA)")
+	return fixtures, mappingPath, catalogPath, dbPath, minSeverity
 }
 
 func runInventory(args []string) int {
 	fs := flag.NewFlagSet("inventory", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	jsonOut := fs.Bool("json", false, "emitir el inventario como JSON")
-	fixtures, mappingPath, catalogPath, dbPath := demoOptions(fs)
+	fixtures, mappingPath, catalogPath, dbPath, minSeverity := demoOptions(fs)
 
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+
+	level, err := resolveMinSeverity(*minSeverity)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
 		return 2
 	}
 
@@ -54,6 +62,7 @@ func runInventory(args []string) int {
 		Saver:       local,
 		Enricher:    newEnricher(local, *fixtures),
 		Exposure:    &exposure.Options{},
+		MinSeverity: level,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -130,7 +139,47 @@ func printInventory(w io.Writer, bundle *inventory.Bundle) {
 		}
 	}
 
+	printPriority(os.Stdout, bundle.Priority)
 	printChanges(w, bundle.Diff)
+}
+
+func printPriority(w io.Writer, report priority.Report) {
+	if report.LevelLabel == "" {
+		return
+	}
+	fmt.Fprintf(w, "\nPRIORIDAD (severidad >= %s)\n", report.LevelLabel)
+	printCandidateList(w, "ACTUAR AHORA", report.Actuar)
+	printCandidateList(w, "REVISAR DESPUÉS", report.Revisar)
+	if report.Hidden.Total() > 0 {
+		fmt.Fprintf(w, "ocultos: %s\n", report.Hidden.Summary())
+	}
+}
+
+func printCandidateList(w io.Writer, title string, candidates []priority.Candidate) {
+	fmt.Fprintf(w, "%s (%d)\n", title, len(candidates))
+	for _, candidate := range candidates {
+		marks := ""
+		if candidate.KEV {
+			marks += " KEV"
+		}
+		if candidate.News {
+			marks += " EXP"
+		}
+		if candidate.EPSS != nil {
+			marks += fmt.Sprintf(" EPSS %.5f", *candidate.EPSS)
+		}
+		id := candidate.CVEID
+		if id == "" {
+			id = candidate.Kind
+		}
+		fmt.Fprintf(w, "  %s\t%s\t%s\t%s%s\n",
+			strings.ToUpper(severityText(candidate.Severity)), id,
+			candidate.Service, candidate.Evidence, marks)
+	}
+}
+
+func severityText(value string) string {
+	return priority.ParseSeverity(value).Label()
 }
 
 func printChanges(w io.Writer, diff *history.Diff) {

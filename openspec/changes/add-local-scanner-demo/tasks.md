@@ -155,15 +155,33 @@ o test). Tests primero donde se indique.
 
 ## 7. TUI priorizada (C6)
 
-- [ ] 7.1 Escribir primero los tests de tabla de la regla de priorización (D6).
-- [ ] 7.2 Pantalla con "Actuar ahora" y "Revisar después", detalle por fuente y
+- [x] 7.1 Escribir primero los tests de tabla de la regla de priorización (D6).
+  Evidencia 2026-12-04: `internal/priority` implementa `Decide` y `Build`;
+  `TestDecideCVE`, `TestDecideExposicion` y `TestBuildFiltraYMarcaExcepcionKEV`
+  cubren exposición + alta/crítica + KEV/EPSS/noticia, y los casos negativos.
+- [x] 7.2 Pantalla con "Actuar ahora" y "Revisar después", detalle por fuente y
   vista de novedades; golden 100x30 nuevo.
-- [ ] 7.2b Escribir primero tests de tabla del filtro (nivel × severidad × KEV) y
+  Evidencia 2026-12-04: la TUI abre en las dos listas, `v` alterna al inventario,
+  `n` abre `NOVEDADES` y el detalle muestra severidad por fuente, KEV, EPSS y
+  versión que corrige. Golden `model_100x30.golden` regenerado con
+  `TestGolden100x30`; tests de vista y navegación en verde.
+- [x] 7.2b Escribir primero tests de tabla del filtro (nivel × severidad × KEV) y
   de la línea de ocultos; implementar `--min-severity`, `TUI_MIN_SEVERITY` y la
   tecla `s`; actualizar el golden 100x30.
-- [ ] 7.3 Verificar que `--no-color`, `NO_COLOR`, resize (120x32, 80x24,
+  Evidencia 2026-12-04: `TestParseLevel`, `TestDefaultLevelYRotacion`,
+  `TestAllowsSeveridad`, `TestBuildFiltraYMarcaExcepcionKEV` y `TestHiddenLine`;
+  `cmd/tui/severity_test.go` cubre flag, entorno, prioridad del flag y errores;
+  `TestTeclaSRotaSeveridad` y el golden actualizado verifican la rotación.
+- [x] 7.3 Verificar que `--no-color`, `NO_COLOR`, resize (120x32, 80x24,
   40x10) y logs fuera de stdout siguen funcionando.
-- [ ] 7.4 Verificar que `inventory --json` y la TUI muestran lo mismo.
+  Evidencia 2026-12-04: `TestVistaPriorizadaNoColorYResize` cubre 120x32, 80x24,
+  60x14 y 40x10; la corrida real con `NO_COLOR=1` conservó
+  `0 actuar · 19 revisar · severidad ≥ ALTA` y solo escribió en `logs/tui.log`.
+- [x] 7.4 Verificar que `inventory --json` y la TUI muestran lo mismo.
+  Evidencia 2026-12-04: ambos usan `internal/priority.Build` sobre
+  `bundle.Candidates`; `TestOutputIncluyePrioridadYHidden` valida el contrato y
+  la corrida real con `--fixtures` mostró los mismos 19 revisar y los mismos
+  conteos `hidden` que la línea de ocultos.
 
 ## 8. Cierre
 

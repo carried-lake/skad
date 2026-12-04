@@ -16,7 +16,11 @@ Guía de uso de la demo: [`README.md`](README.md).
 > por Trivy; el resto de este documento describe la demo offline con
 > `--fixtures`. C4 agregó `internal/exposure`: el detalle de la TUI y el JSON
 > incluyen `findings` de Telnet, SSH sin uso y servicios en todas las
-> interfaces.
+> interfaces. C5 agregó el historial y el diff: `inventory --json` incluye
+> `changes` con los hallazgos nuevos, resueltos y cambiados respecto del
+> escaneo anterior. C6 agregó la pantalla priorizada (Actuar ahora / Revisar
+> después), el filtro de severidad (`--min-severity`, `TUI_MIN_SEVERITY`, `s`) y
+> la vista de novedades (`n`), con el inventario por servicio en `v`.
 
 Leyenda: `[ ]` pendiente, `[~]` en curso, `[x]` hecho.
 Regla: ningún ítem se marca `[x]` sin evidencia ejecutada (comando + salida, test

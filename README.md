@@ -94,6 +94,7 @@ entorno del proceso. Las variables de entorno tienen prioridad sobre `.env`.
 | `CVE_SYNC_DAYS` | `7` | Ventana de días hacia atrás que pide el sync de NVD. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` o `error`. Un valor desconocido impide arrancar. |
 | `LOG_DIR` | `logs` | Carpeta de logs rotados por día. |
+| `TUI_MIN_SEVERITY` | `alta` | Nivel mínimo de la TUI (`critica`, `alta`, `media`, `baja`, `todas`). `--min-severity` gana. |
 | `TRIVY_CACHE_DIR` | `~/.cache/trivy` | Caché de la base de Trivy para `inventory` y `tui`. La fecha de la base se muestra como snapshot. |
 
 Al arrancar la API, `config.Load` valida `DATABASE_URL`, `SERVER_PORT`,
@@ -480,6 +481,7 @@ internal/models/            modelos JSON/DB
 internal/supabase/          pool de pgx
 internal/log/               slog JSON con rotación diaria
 internal/inventory/         orquestación del inventario local (demo)
+internal/history/           diff de escaneos: nuevo, resuelto y cambiado (demo)
 internal/store/             contrato de persistencia (escaneos y cachés)
 internal/store/sqlite/      implementación SQLite sin CGO del historial local
 internal/discovery/         descubrimiento de servicios y ámbito de puertos (demo)
@@ -535,7 +537,30 @@ funcionando y muestra un aviso.
 `changed`. El primer escaneo devuelve `{"has_previous":false,"message":"sin
 escaneo anterior"}` en vez de marcar todo como nuevo. Un hallazgo se marca
 `cambiado` cuando cambia su severidad, su prioridad o su marca de explotación.
-La vista de novedades dentro de la TUI llega con C6.
+La TUI muestra ese diff con `n`.
+
+### Prioridad y filtro de severidad
+
+La pantalla principal de la TUI ya no es el inventario: muestra **Actuar ahora**
+y **Revisar después**, y el inventario por servicio queda en `v`. Un hallazgo va
+a Actuar ahora si el servicio escucha en `todas` o `red`, la severidad es alta o
+crítica y hay explotación activa (KEV, noticia de explotación o EPSS sobre 0.5);
+una exposición alta por configuración (Telnet en `todas`) también entra. Todo lo
+demás va a Revisar después.
+
+El nivel mínimo es ALTA por defecto. Se cambia con `--min-severity=<nivel>` en
+`tui` e `inventory`, o con `TUI_MIN_SEVERITY`; el flag gana. Niveles válidos:
+`critica`, `alta`, `media`, `baja` y `todas` (un valor inválido impide arrancar).
+La tecla `s` rota el nivel en caliente y la cabecera muestra el nivel activo.
+Cada lista termina con una línea de ocultos por severidad, por ejemplo
+`12 medias · 30 bajas · 5 sin severidad ocultas (s para cambiar)`. Las CVEs en
+KEV o con noticia de explotación se muestran siempre, aunque estén bajo el
+umbral, con su marca; los hallazgos sin severidad solo aparecen en `todas`.
+
+`inventory --json` acepta el mismo flag y agrega `priority` (`min_severity`,
+listas `actuar`/`revisar` y `hidden_actuar`/`hidden_revisar`) y un `hidden` total.
+La línea de ocultos de la TUI y esos conteos salen de la misma función
+`internal/priority`, así que coinciden.
 
 ## Límites conocidos
 
@@ -554,9 +579,8 @@ La vista de novedades dentro de la TUI llega con C6.
 - **Trivy solo cuenta hallazgos.** Con detección, `afectan/revisadas` cuenta las
   vulnerabilidades que Trivy reportó para el producto, no todos los paquetes
   auditados. El host se escanea con `--pkg-types os` (paquetes del sistema); en
-  contenedores se incluyen también paquetes de lenguaje. El diff de escaneos ya
-  viaja en `inventory --json` como `changes`; la TUI priorizada y su vista de
-  novedades llegan en C6.
+  contenedores se incluyen también paquetes de lenguaje. El diff de escaneos
+  viaja en `inventory --json` como `changes` y la TUI lo muestra con `n`.
 - **Exposición local, no alcance desde internet.** `todas` significa que el
   socket escucha en `0.0.0.0`, `::` o `*`; no prueba que sea alcanzable desde
   fuera (firewall, NAT o IP pública). La revisión de SSH sin uso depende de
@@ -579,6 +603,7 @@ La vista de novedades dentro de la TUI llega con C6.
 | `/health` responde `503 {"status":"unavailable"}` | La API está viva pero el `pool.Ping` contra Postgres falló: revisá `DATABASE_URL`, que la base esté arriba y la red. |
 | `401 No autorizado` | El header debe ser exactamente `Authorization: Bearer <API_KEY>`. |
 | `409 Ya hay una sincronización ... en curso` | Esperá a que termine el sync actual; el scheduler y los `POST` comparten el lock. |
+| `--min-severity: valor inválido` | Usá `critica`, `alta`, `media`, `baja` o `todas`; el mensaje también lo indica. `--min-severity` gana sobre `TUI_MIN_SEVERITY`. |
 | `413 Cuerpo de la petición demasiado grande` | El body supera 1 MiB. Mandá solo los campos del registro, no adjuntos ni descripciones enormes. |
 | `detección Trivy no disponible` | Instalá Trivy 0.77.0 con `./scripts/install-trivy.sh` o usá `--fixtures`. Si el mensaje habla de la base, revisá la red o `TRIVY_CACHE_DIR`. |
 | El panel no aparece en `/` | Correcto: el panel todavía no está implementado. |

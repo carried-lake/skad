@@ -43,6 +43,7 @@ type Finding struct {
 	Service  string `json:"service"`
 	Evidence string `json:"evidence"`
 	Source   string `json:"source,omitempty"`
+	Priority string `json:"priority,omitempty"`
 }
 
 // KeyUser es un usuario con al menos una llave en authorized_keys.
