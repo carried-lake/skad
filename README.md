@@ -9,8 +9,10 @@ API HTTP en Go que agrega dos fuentes y las sirve como JSON paginado:
 
 Incluye sincronización programada, sync manual autenticado, paginación por
 cursor, backfill de CVEs viejas y dos comandos de demo local (`inventory` y
-`tui`) que cruzan los servicios de la máquina contra un catálogo de CVEs sin
-necesidad de base de datos.
+`tui`) que cruzan los servicios de la máquina contra CVEs. La detección usa
+Trivy (host y contenedores) y cae al catálogo JSON de `demo/` cuando se pide
+`--fixtures` o Trivy no está disponible. El inventario local distingue el ámbito
+de escucha de cada puerto (`loopback`, `red` o `todas`).
 
 El proyecto está en construcción: la API, los syncs y el enriquecimiento de CVEs
 funcionan; el panel web y la edición de la watchlist llegan en F3 (el esquema ya
@@ -62,6 +64,7 @@ inválido.
 | Go | 1.26+ (`go.mod` fija `go 1.26.0`). Verificar con `go version`. |
 | Postgres | 14+; probado con 16. La migración inicial crea la extensión `pgcrypto`, así que el usuario necesita permiso para `CREATE EXTENSION` (o la extensión ya instalada). |
 | `sqlx-cli` | Opcional pero recomendado para migraciones: `cargo install sqlx-cli --no-default-features --features postgres`. Alternativa: `psql`. |
+| Trivy | Opcional para la demo. `internal/detect` exige **0.77.0** fijada por checksum; sin Trivy se usa `--fixtures` y el catálogo JSON. |
 | NVD API key | Opcional. Sin key, NVD limita a ~5 requests cada 30 s y el cliente espera 6 s entre páginas. Con key, 1 s. |
 
 En Debian/Ubuntu el paquete `golang` puede instalar un `gccgo` viejo que no
@@ -79,7 +82,7 @@ entorno del proceso. Las variables de entorno tienen prioridad sobre `.env`.
 | `SERVER_PORT` | `8080` | Puerto HTTP. |
 | `SERVER_BIND` | vacío (todas las interfaces) | Interfaz de escucha. `.env.example` usa `127.0.0.1`; vacío escucha en todas. |
 | `API_KEY` | vacío | Token Bearer para `POST`. Si está vacío, los `POST` responden `503`. |
-| `PANEL_ENABLED` | `false` | Activa el panel web local (las rutas llegan en F3). Si es `true`, `SERVER_BIND` debe ser loopback. |
+| `PANEL_ENABLED` | `false` | Valida la configuración del panel local; las rutas llegan en F3. Si es `true`, `SERVER_BIND` debe ser loopback. |
 | `SHUTDOWN_TIMEOUT` | `10s` | Presupuesto máximo para drenar HTTP y syncs al recibir SIGTERM/SIGINT. Un valor inválido o no positivo impide arrancar. |
 | `HN_MAX_ITEMS` | `50` | Noticias máximas por categoría en cada sync. |
 | `HN_WORKERS` | `8` | Workers concurrentes del sync de HN. |
@@ -90,6 +93,7 @@ entorno del proceso. Las variables de entorno tienen prioridad sobre `.env`.
 | `CVE_SYNC_DAYS` | `7` | Ventana de días hacia atrás que pide el sync de NVD. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` o `error`. Un valor desconocido impide arrancar. |
 | `LOG_DIR` | `logs` | Carpeta de logs rotados por día. |
+| `TRIVY_CACHE_DIR` | `~/.cache/trivy` | Caché de la base de Trivy para `inventory` y `tui`. La fecha de la base se muestra como snapshot. |
 
 Al arrancar la API, `config.Load` valida `DATABASE_URL`, `SERVER_PORT`,
 `HN_MAX_ITEMS`, `HN_WORKERS`, `HN_RPS`, `CVE_SYNC_DAYS` y las duraciones de los
@@ -156,6 +160,11 @@ go run ./cmd/tui inventory --fixtures
 go run ./cmd/tui --fixtures
 go run ./cmd/tui help
 
+# Detección real con Trivy (host + contenedores)
+./scripts/install-trivy.sh
+go run ./cmd/tui inventory
+go run ./cmd/tui
+
 # Historial local del escáner en un archivo explícito (opcional)
 go run ./cmd/tui inventory --fixtures --db /tmp/scan.db
 
@@ -171,6 +180,36 @@ Schedulers:
   segundo recibe `409` (o el scheduler omite la corrida y lo registra en el log).
 - Al apagar, se dejan de programar ticks y se espera a que terminen los syncs en
   curso hasta `SHUTDOWN_TIMEOUT`. Recién después se cierra el pool.
+
+### Detección con Trivy
+
+Sin `--fixtures`, `inventory` y `tui` escanean el host con
+`trivy rootfs / --scanners vuln --pkg-types os --format json` y cada contenedor
+con `trivy image`. Si Trivy no encuentra el socket de podman, la imagen se
+exporta con `podman save` y se escanea con `trivy image --input`.
+
+La versión está fijada por seguridad: **Trivy 0.77.0**, SHA-256
+`c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6`. El
+instalador verifica el checksum antes de copiar el binario:
+
+```bash
+./scripts/install-trivy.sh              # instala en ~/.local/bin
+./scripts/install-trivy.sh /usr/local/bin
+```
+
+El scanner rechaza versiones distintas y, en particular, `0.69.4`, `0.69.5` y
+`0.69.6` (comprometidas en GHSA-69fq-xp46-6x23). La base se cachea en
+`~/.cache/trivy` (`TRIVY_CACHE_DIR` cambia la ruta) y la cabecera de la TUI
+muestra la fecha de esa base. Si no hay red pero el caché existe, se reintenta
+con `--skip-db-update` y se avisa que se usó el caché. Si falta el binario, la
+versión no coincide o la base no se puede leer, el inventario no se pierde: se
+muestra el error y se cae a `demo/catalog.json`, igual que `--fixtures`.
+
+Los JSON reales usados como fixtures están en `demo/trivy-rootfs.json` y
+`demo/trivy-image-mysql8.json`; `demo/catalog.json` sigue siendo el respaldo
+offline generado por `scripts/gen-demo-catalog.sh`. Para no versionar cientos de
+megabytes, el fixture del host se generó sobre un rootfs con los paquetes
+curados del mapping; el escaneo real usa `/` completo.
 
 ### Enriquecimiento de CVEs
 
@@ -375,8 +414,8 @@ No hace falta base de datos: los handlers usan `pgxmock` y clientes falsos.
 go test ./...
 go test ./... -race
 go vet ./...
-gofmt -l .        # no debe imprimir nada
-go build ./...
+git ls-files -z '*.go' | xargs -0 gofmt -l   # no debe imprimir nada
+go build ./cmd/tui ./cmd/server
 ```
 
 ### Integración opcional con Postgres
@@ -387,7 +426,7 @@ con las migraciones aplicadas:
 
 ```bash
 TEST_DATABASE_URL='postgresql://postgres:postgres@127.0.0.1:5432/cvetest?sslmode=disable' \
-  go test -tags integration ./handlers -run TestIntegracion -v
+  go test -tags integration ./internal/handlers -run TestIntegracion -v
 ```
 
 ### CI
@@ -398,11 +437,14 @@ TEST_DATABASE_URL='postgresql://postgres:postgres@127.0.0.1:5432/cvetest?sslmode
 ```bash
 go test ./... -count=1
 go vet ./...
-git ls-files -z '*.go' | xargs -0 gofmt -l   # falla si imprime algún archivo
-go build ./...
+git ls-files -z '*.go' | xargs -0 gofmt -l   # el job falla si imprime archivos
+go build ./cmd/tui ./cmd/server
+CGO_ENABLED=0 go build -o /tmp/tui-static ./cmd/tui
+go list -deps ./cmd/tui | grep 'jackc/pgx'   # el job falla si aparece
 ```
 
-El job se llama `checks`. Un archivo sin `gofmt` hace fallar el pipeline.
+El job se llama `checks`. Un archivo sin `gofmt` hace fallar el pipeline, y
+`cmd/tui` no debe depender de `pgx`.
 
 ## Logs
 
@@ -413,28 +455,30 @@ El job se llama `checks`. Un archivo sin `gofmt` hace fallar el pipeline.
 ## Estructura
 
 ```
-cmd/server/             API, schedulers, rutas y backfill-cves
-cmd/tui/                TUI e inventario local
-internal/config/        carga y defaults de variables de entorno
-internal/handlers/      endpoints HTTP, auth, paginación, syncs
-internal/hackernews/    cliente de Hacker News con rate limit
-internal/nvd/           cliente de NVD y mapeo de CVEs
-internal/models/        modelos JSON/DB
-internal/supabase/      pool de pgx
-internal/log/           slog JSON con rotación diaria
-internal/inventory/     orquestación del inventario local (demo)
-internal/store/         contrato de persistencia (escaneos y cachés)
-internal/store/sqlite/  implementación SQLite sin CGO del historial local
-internal/discovery/     descubrimiento de servicios (demo)
-internal/catalog/       catálogo de CVEs (demo)
-internal/tui/           interfaz de terminal (demo)
-migrations/             esquema sqlx (up/down)
-docs/demo/              guion y documentación de la demo
+cmd/server/                 API, schedulers, rutas y backfill-cves
+cmd/tui/                    TUI e inventario local
+internal/config/            carga y defaults de variables de entorno
+internal/handlers/          endpoints HTTP, auth, paginación, syncs
+internal/hackernews/        cliente de Hacker News con rate limit
+internal/nvd/               cliente de NVD y mapeo de CVEs
+internal/models/            modelos JSON/DB
+internal/supabase/          pool de pgx
+internal/log/               slog JSON con rotación diaria
+internal/inventory/         orquestación del inventario local (demo)
+internal/store/             contrato de persistencia (escaneos y cachés)
+internal/store/sqlite/      implementación SQLite sin CGO del historial local
+internal/discovery/         descubrimiento de servicios y ámbito de puertos (demo)
+internal/detect/            Trivy y traducción de su JSON al catálogo (demo)
+internal/catalog/           catálogo JSON de CVEs (demo)
+internal/catalog/postgres/  backend Postgres del catálogo (servidor)
+internal/tui/               interfaz de terminal (demo)
+migrations/                 esquema sqlx (up/down)
+docs/demo/                  guion y documentación de la demo
 ```
 
 ## Demo local (inventario + TUI)
 
-No necesita base de datos ni red:
+Con `--fixtures` no necesita base de datos ni red:
 
 ```bash
 go run ./cmd/tui --fixtures
@@ -442,8 +486,17 @@ go run ./cmd/tui inventory --fixtures
 ```
 
 La demo descubre servicios `systemd` y contenedores, los cruza contra
-`demo/catalog.json` y muestra cuántas CVEs revisadas los afectan. Detalle, teclas
-y guion en [`docs/demo/README.md`](docs/demo/README.md).
+`demo/catalog.json` y muestra cuántas CVEs revisadas los afectan. Cada servicio
+lleva `ports` (números) y `listening` (puerto, ámbito y direcciones), para
+distinguir `80 (todas)` de `631 (loopback)`. Detalle, teclas y guion en
+[`docs/demo/README.md`](docs/demo/README.md).
+
+Sin `--fixtures` y con Trivy instalado, el catálogo se reemplaza por detección
+real: `demo/trivy-rootfs.json` y `demo/trivy-image-mysql8.json` documentan el
+formato, y cada contenedor deja de mostrar `—` cuando Trivy encuentra CVEs en su
+imagen (por ejemplo, `compras-mysql8`). La columna muestra afectan/revisadas del
+escaneo y el detalle conserva la versión que corrige y la fuente de la
+severidad. El snapshot de la cabecera es la fecha de la base de Trivy.
 
 Cada corrida de `inventory` o de la TUI guarda el escaneo en SQLite
 (`~/.local/share/api-noticias-y-cves/scans.db`, o `$XDG_DATA_HOME/...` si está
@@ -465,6 +518,11 @@ funcionando y muestra un aviso.
   el rate limit.
 - **GET públicos.** No hay rate limit ni auth para lectura; si se expone fuera
   de loopback, conviene poner un reverse proxy.
+- **Trivy solo cuenta hallazgos.** Con detección, `afectan/revisadas` cuenta las
+  vulnerabilidades que Trivy reportó para el producto, no todos los paquetes
+  auditados. El host se escanea con `--pkg-types os` (paquetes del sistema); en
+  contenedores se incluyen también paquetes de lenguaje. KEV, EPSS, exposición
+  del host y diff de escaneos llegan en C3 a C6.
 - **Sin Dockerfile ni deploy.** El alcance actual es local.
 - **Schedulers con primer tick diferido.** No sincronizan al arrancar; usá el
   endpoint manual si necesitás datos de inmediato.
@@ -483,4 +541,5 @@ funcionando y muestra un aviso.
 | `401 No autorizado` | El header debe ser exactamente `Authorization: Bearer <API_KEY>`. |
 | `409 Ya hay una sincronización ... en curso` | Esperá a que termine el sync actual; el scheduler y los `POST` comparten el lock. |
 | `413 Cuerpo de la petición demasiado grande` | El body supera 1 MiB. Mandá solo los campos del registro, no adjuntos ni descripciones enormes. |
+| `detección Trivy no disponible` | Instalá Trivy 0.77.0 con `./scripts/install-trivy.sh` o usá `--fixtures`. Si el mensaje habla de la base, revisá la red o `TRIVY_CACHE_DIR`. |
 | El panel no aparece en `/` | Correcto: el panel todavía no está implementado. |

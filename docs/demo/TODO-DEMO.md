@@ -1,14 +1,20 @@
 # TODO-DEMO: TUI de inventario local
 
 Fecha: 2026-12-03
-Estado: **cerrado** el 2026-12-03.
+Estado: **cerrado** el 2026-12-03; nota de alineación agregada el 2026-12-04.
 Rama: `demo/tui-inventory`, mergeada a `main` en `61ee491`; el resto del trabajo
 continuó en `main`.
 Origen: plan de sesión del 2026-12-03. Este TODO es autocontenido.
 Guía de uso de la demo: [`README.md`](README.md).
 
 > Los comandos `go run .` de este documento son históricos (anteriores a C0.1).
-> Desde C0.1: `go run ./cmd/tui` y `go run ./cmd/server`.
+> Desde C0.1: `go run ./cmd/tui` y `go run ./cmd/server`. Las rutas de paquetes
+> (`discovery/`, `catalog/`, `tui/`, etc.) también son históricas: hoy viven en
+> `internal/`. C1 reemplazó `TestParseListeningDedupYOrden` por
+> `TestParseListeningAmbitoYDedupe`; la evidencia de D2.5 queda como registro.
+> C2 agregó `internal/detect`: sin `--fixtures` el catálogo JSON se reemplaza
+> por Trivy; el resto de este documento describe la demo offline con
+> `--fixtures`.
 
 Leyenda: `[ ]` pendiente, `[~]` en curso, `[x]` hecho.
 Regla: ningún ítem se marca `[x]` sin evidencia ejecutada (comando + salida, test
@@ -99,8 +105,9 @@ esperado es **0 CVEs con parche pendiente**, con 831 revisadas.
     contenedor real `compras-mysql8` se resuelve como `mysql` `8.0.31`.
 - [x] **D2.5** `discovery/ports.go`: parsear `ss -ltnH` y devolver el set de
   puertos a la escucha.
-  - Evidencia: `TestParseListeningDedupYOrden` (IPv4, IPv6, `*:80`, duplicados
-    y orden ascendente).
+  - Evidencia: `TestParseListeningDedupYOrden` (hoy
+    `TestParseListeningAmbitoYDedupe`; IPv4, IPv6, `*:80`, duplicados y orden
+    ascendente).
 - [x] **D2.6** `discovery/mapping.go`: cargar `demo/mapping.json`; resolver
   unidad → `ExecStart` → `dpkg -S` → fuente → producto. Fallback por nombre de
   unidad (`nfs-server` → `nfs-utils`) y por repo de imagen (`httpd`).

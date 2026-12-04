@@ -38,8 +38,9 @@ escaneada y mantiene el binario estático. Postgres queda para `cmd/server`.
 
 ### D3. Trivy como binario externo
 
-`internal/detect` ejecuta Trivy a través del mismo `Runner` de `discovery`
-(testeable con fixtures) y traduce su JSON. Leer trivy-db desde Go queda para
+`internal/detect` ejecuta Trivy a través del mismo `Runner` de
+`internal/discovery` (testeable con fixtures) y traduce su JSON. Leer trivy-db
+desde Go queda para
 después: acopla al formato interno de la base. La versión se fija por checksum;
 la base se cachea y su fecha se muestra.
 
@@ -73,10 +74,12 @@ guardadas en `demo/`, además del catálogo JSON actual.
 - `lastlog` no existe en todas las distros → probar `lastlog`, `lastlog2` y
   `wtmp`, y decir cuál se usó.
 - Formato de `ss` distinto entre versiones → fixtures de más de una distro.
-- Mover paquetes a `internal/` rompe imports → un MR solo de movimiento.
+- Los paquetes ya están en `internal/` (C0); nuevos movimientos deben ir en un
+  MR separado para no mezclar el diff.
 
 ## Open Questions
 
 - Umbral de EPSS por defecto para "Actuar ahora".
-- Relación escaneo–watchlist (propuesta: el escaneo crea entradas `exact`; la
-  watchlist manual se mantiene). Se decide en F2, no en este cambio.
+- Relación escaneo–watchlist: decidida el 2026-12-03. El escaneo complementa la
+  watchlist, crea entradas `exact` por servicio y se reemplaza en cada corrida;
+  la watchlist manual cubre lo que el escaneo no ve. Se implementa en F2.

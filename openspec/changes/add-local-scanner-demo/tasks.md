@@ -37,22 +37,46 @@ o test). Tests primero donde se indique.
 
 ## 2. Ámbito de escucha (C1)
 
-- [ ] 2.1 Escribir primero los tests de `parseListening` con `0.0.0.0:23`,
+- [x] 2.1 Escribir primero los tests de `parseListening` con `0.0.0.0:23`,
   `127.0.0.1:5432`, `[::]:22`, `*:80`, `[::1]:631`, una IP de LAN y duplicados
   IPv4/IPv6; implementar dirección, puerto y ámbito.
-- [ ] 2.2 Agregar el ámbito a `inventory --json` sin quitar `ports`, y al
+  Evidencia 2026-12-04: `TestParseListeningAmbitoYDedupe` cubre todos los casos
+  y `TestIntersectPortsConservaAmbito` el cruce con el mapping.
+- [x] 2.2 Agregar el ámbito a `inventory --json` sin quitar `ports`, y al
   detalle de la TUI; actualizar el golden.
+  Evidencia 2026-12-04: `Service.Listening` agrega
+  `{port,scope,addresses}` junto a `ports`; `TestContratoJSONDelInventario` y
+  `TestDetalleMuestraAmbitoDeEscucha` cubren el contrato y la TUI. El golden no
+  cambió porque su fixture no declara `listening`; el detalle real muestra
+  `80 (todas)` y `631 (loopback)`.
 
 ## 3. Detección con Trivy (C2)
 
-- [ ] 3.1 Guardar en `demo/` un JSON real de `trivy rootfs` y otro de
+- [x] 3.1 Guardar en `demo/` un JSON real de `trivy rootfs` y otro de
   `trivy image` como fixtures.
-- [ ] 3.2 Escribir primero los tests del parser de Trivy (CVE, paquete, versión
+  Evidencia 2026-12-04: `demo/trivy-rootfs.json` (606 hallazgos de los paquetes
+  curados del mapping en Debian 13.8; el rootfs completo se recortó para no
+  versionar cientos de MB) y `demo/trivy-image-mysql8.json` (592 hallazgos de
+  `mysql:8.0.31`), ambos generados con Trivy 0.77.0 y base del 2026-12-04.
+- [x] 3.2 Escribir primero los tests del parser de Trivy (CVE, paquete, versión
   instalada, versión que corrige, severidad por fuente) e implementar
   `internal/detect`.
-- [ ] 3.3 Ejecutar Trivy por el `Runner`, con versión fijada y checksum
+  Evidencia 2026-12-04: antes del código el paquete no existía; después
+  `go test ./internal/detect/...` cubre `TestParseTraduceCampos`,
+  `TestSourcePackage`, `TestStoreResuelveYCuenta`, `TestStoreCoverMuestraCero`,
+  `TestParseDemoFixtures` y los casos de JSON vacío e inválido.
+- [x] 3.3 Ejecutar Trivy por el `Runner`, con versión fijada y checksum
   documentados en el README; error claro si falta el binario o la base.
-- [ ] 3.4 Verificar en la máquina real que `compras-mysql8` deja de mostrar `—`.
+  Evidencia 2026-12-04: `Scanner` exige Trivy 0.77.0, rechaza 0.69.4–0.69.6
+  (GHSA-69fq-xp46-6x23), reintenta con `--skip-db-update` si hay caché y avisa
+  la fecha de la base; `scripts/install-trivy.sh` verifica el SHA-256. Tests:
+  `TestScannerRootfsUsaRunnerYFechaDeBase`, `TestScannerSinRedReintentaConCache`,
+  `TestScannerRechazaVersionComprometida`, `TestScannerRechazaVersionDistinta` y
+  `TestScannerSinBinarioDaErrorClaro`.
+- [x] 3.4 Verificar en la máquina real que `compras-mysql8` deja de mostrar `—`.
+  Evidencia 2026-12-04: `go run ./cmd/tui inventory --json` con Trivy 0.77.0
+  devolvió `snapshot=2026-12-04` y `compras-mysql8` con `467/467`; el detalle de
+  la TUI conserva la versión que corrige vía `catalog.CVE.FixedVersion`.
 
 ## 4. KEV y EPSS (C3)
 
@@ -88,7 +112,8 @@ o test). Tests primero donde se indique.
 
 ## 8. Cierre
 
-- [ ] 8.1 `go test ./... -race`, `go vet ./...`, `gofmt -l .` y
-  `go build ./cmd/...` limpios; pipeline verde.
+- [ ] 8.1 `go test ./... -race`, `go vet ./...`, `gofmt` sobre archivos
+  versionados y `go build ./cmd/...` limpios; pipeline verde.
 - [ ] 8.2 Actualizar `README.md`, `docs/demo/` y `TODO.md` (sección C) con la
-  evidencia.
+  evidencia. Al cerrar el cambio, sincronizar los specs de `local-inventory` e
+  `inventory-tui` con `/opsx-sync` en vez de editarlos a mano.

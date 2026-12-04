@@ -25,13 +25,14 @@ type Count struct {
 // Service es una fila del inventario. Los campos sin tag JSON son internos
 // para la TUI y no forman parte del contrato de `inventory --json`.
 type Service struct {
-	Name     string `json:"name"`
-	Kind     string `json:"kind"`
-	Version  string `json:"version"`
-	Product  string `json:"product,omitempty"`
-	Ports    []int  `json:"ports"`
-	CVEs     int    `json:"cves"`
-	Reviewed int    `json:"reviewed"`
+	Name      string          `json:"name"`
+	Kind      string          `json:"kind"`
+	Version   string          `json:"version"`
+	Product   string          `json:"product,omitempty"`
+	Ports     []int           `json:"ports"`
+	Listening []ListeningPort `json:"listening"`
+	CVEs      int             `json:"cves"`
+	Reviewed  int             `json:"reviewed"`
 
 	Unit    string `json:"-"`
 	Image   string `json:"-"`
@@ -219,15 +220,19 @@ func addService(inv *Inventory, seen map[string]bool, service Service) {
 	if service.Ports == nil {
 		service.Ports = []int{}
 	}
+	if service.Listening == nil {
+		service.Listening = []ListeningPort{}
+	}
 	inv.All = append(inv.All, service)
 }
 
-func resolveUnit(unit Unit, mapping *Mapping, packages map[string]Package, owners map[string]string, versions map[string]string, listening []int) Service {
+func resolveUnit(unit Unit, mapping *Mapping, packages map[string]Package, owners map[string]string, versions map[string]string, listening []ListeningPort) Service {
 	service := Service{
-		Name:  strings.TrimSuffix(unit.Name, ".service"),
-		Kind:  KindSystemd,
-		Unit:  unit.Name,
-		Ports: []int{},
+		Name:      strings.TrimSuffix(unit.Name, ".service"),
+		Kind:      KindSystemd,
+		Unit:      unit.Name,
+		Ports:     []int{},
+		Listening: []ListeningPort{},
 	}
 
 	firstVersion := ""
@@ -258,7 +263,7 @@ func resolveUnit(unit Unit, mapping *Mapping, packages map[string]Package, owner
 	return service
 }
 
-func fillProduct(service Service, product Product, versions map[string]string, fallbackVersion string, listening []int) Service {
+func fillProduct(service Service, product Product, versions map[string]string, fallbackVersion string, listening []ListeningPort) Service {
 	service.Product = product.Key
 	service.Label = product.Label
 	service.Mapped = true
@@ -273,16 +278,18 @@ func fillProduct(service Service, product Product, versions map[string]string, f
 	}
 
 	service.Ports = intersectPorts(product.Ports, listening)
+	service.Listening = intersectListening(product.Ports, listening)
 	return service
 }
 
-func resolveContainer(container Container, mapping *Mapping, listening []int) Service {
+func resolveContainer(container Container, mapping *Mapping, listening []ListeningPort) Service {
 	service := Service{
-		Name:    container.Name,
-		Kind:    KindContainer,
-		Image:   container.Image,
-		Version: container.Tag,
-		Ports:   intersectPorts(container.Ports, listening),
+		Name:      container.Name,
+		Kind:      KindContainer,
+		Image:     container.Image,
+		Version:   container.Tag,
+		Ports:     intersectPorts(container.Ports, listening),
+		Listening: intersectListening(container.Ports, listening),
 	}
 
 	if product, ok := mapping.ProductByImage(container.Repo); ok {

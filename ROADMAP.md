@@ -52,19 +52,27 @@ estudiar tres proyectos de referencia:
 - Configuración validada al arranque y timeouts/límite de body en el servidor.
 - P2 cerrado: vendor/product, todos los CPE y CVSS score/vector se guardan;
   `backfill-cves` enriquece filas viejas.
-- Demo de inventario local cerrada (`go run . tui`, `inventory --json`):
+- Demo de inventario local cerrada (`go run ./cmd/tui` e `inventory --json`):
   systemd, dpkg, podman y `ss`, cruzados contra un catálogo offline del Debian
   Security Tracker (snapshot 2026-12-03, 12 productos curados en
   `demo/mapping.json`).
-- Historial local en SQLite (`internal/store`): `cmd/tui` guarda cada escaneo
-  con `--db`, sin CGO y sin Postgres; la caché de fuentes y el diff llegan en
-  C3/C5.
+- C0 cerrado: `cmd/tui` y `cmd/server` separados, lógica en `internal/` e
+  historial local en SQLite (`internal/store`) con `--db`, sin CGO y sin
+  Postgres. La implementación Postgres de `store.Store` queda para F2/F3.
+- C1 cerrado: cada puerto lleva `listening` con `port`, `scope` y `addresses`;
+  `ports` se conserva por compatibilidad y la TUI muestra `80 (todas)` o
+  `631 (loopback)`.
+- C2 cerrado: `internal/detect` ejecuta Trivy 0.77.0 (checksum fijado) sobre el
+  host y cada contenedor, traduce CVE/paquete/versión instalada/versión que
+  corrige/severidad por fuente y reemplaza el catálogo fijo. `--fixtures` y el
+  catálogo JSON siguen como respaldo offline; `compras-mysql8` ya muestra sus
+  hallazgos.
 - Sin panel ni watchlist.
-- Límites del inventario que motivan el Track C: `discovery/ports.go` guarda
-  solo el puerto (no sabe si escucha en loopback o en todas las interfaces); el
-  catálogo es una foto fija generada en bash y solo para Debian trixie; los
-  contenedores quedan sin catálogo; las noticias de Hacker News no están
-  ligadas a ningún CVE; no hay KEV, EPSS ni historial de escaneos.
+- Límites que siguen abiertos: el catálogo es una foto fija generada en bash y
+  solo para Debian trixie; los contenedores quedan sin catálogo; las noticias
+  de Hacker News no están ligadas a ningún CVE; no hay KEV, EPSS, diff de
+  escaneos ni comprobación de firewall/NAT/IP pública. El ámbito `todas` es una
+  señal, no una prueba de exposición a internet.
 
 ## Principios
 
@@ -113,7 +121,8 @@ estudiar tres proyectos de referencia:
     `NULL` en `fecha_publicacion`, errores de batch ignorados y drenaje de
     schedulers en el apagado.
   - README con setup, `.env`, migraciones, endpoints y cómo correr tests.
-  - CI de GitLab: `go test ./...`, `go vet ./...`, `gofmt -l .`, `go build ./...`.
+  - CI de GitLab: `go test ./...`, `go vet ./...`, `gofmt` sobre archivos
+    versionados y `go build ./...`.
   - `/health` con ping a la base y 503 si no responde.
   - Validación de configuración al arranque, no solo `DATABASE_URL`.
 - **Fuera:** enriquecimiento de CVEs, watchlist y panel.
@@ -225,15 +234,19 @@ estudiar tres proyectos de referencia:
 Objetivo del track: que `cmd/tui`, copiado a una VM, responda en una pantalla
 qué está expuesto, qué tiene CVEs con explotación activa y qué está mal
 configurado, y qué cambió desde el último escaneo. **C0 a C6 forman la primera
-demo usable**; C7 y C8 vienen después.
+demo usable**; C0, C1 y C2 ya están cerrados, C3 a C6 son el trabajo pendiente, y
+C7 y C8 vienen después.
 
 ### C0 · Estructura de repo y almacenamiento local
 
 - **Objetivo:** separar binarios sin romper lo que existe.
+- **Estado:** hecho 2026-12-04. La implementación Postgres de `store.Store`
+  queda para F2/F3, cuando `cmd/server` persista escaneos.
 - **Alcance:** `cmd/tui` y `cmd/server`; paquetes compartidos en `internal/`
-  (`discovery`, `detect`, `enrich`, `exposure`, `news`, `store`); interfaz
-  `store.Store` con implementación SQLite (driver sin CGO, para un binario
-  estático) y la de Postgres existente detrás de la misma interfaz.
+  (`discovery` y `store` hoy; `detect`, `enrich`, `exposure` y `news` llegan en
+  C2-C7); interfaz `store.Store` con implementación SQLite (driver sin CGO,
+  para un binario estático). El catálogo Postgres existente vive en
+  `internal/catalog/postgres`.
 - **Fuera:** cambiar la API HTTP o sus rutas.
 - **Criterio de salida:** `go build ./cmd/tui` y `go build ./cmd/server` pasan;
   `go list -deps ./cmd/tui` no incluye `pgx`; `go test ./...` sigue verde; CI
@@ -244,24 +257,28 @@ demo usable**; C7 y C8 vienen después.
 
 ### C1 · Exposición en el descubrimiento
 
+- **Estado:** hecho 2026-12-04.
 - **Objetivo:** saber en qué dirección escucha cada servicio.
 - **Alcance:** `parseListening` devuelve dirección y puerto; cada puerto lleva un
   ámbito: `loopback`, `red` (IP concreta no loopback) o `todas` (`0.0.0.0`,
-  `::`, `*`). `inventory --json` agrega ese campo.
+  `::`, `*`). `inventory --json` conserva `ports` y agrega `listening` con
+  `{port, scope, addresses}`; la TUI muestra el ámbito en el detalle.
 - **Fuera:** saber si el puerto es alcanzable desde internet (firewall, NAT, IP
   pública). Queda como mejora: el ámbito "todas" es una señal, no una prueba.
 - **Criterio de salida:** tests con `0.0.0.0:23`, `127.0.0.1:5432`, `[::]:22`,
-  `*:80`, `[::1]:631` y una IP de LAN; la TUI muestra el ámbito.
+  `*:80`, `[::1]:631`, una IP de LAN y duplicados IPv4/IPv6; la TUI muestra el
+  ámbito.
 - **Prerrequisitos:** C0.
 - **Riesgos:** formato de `ss` distinto entre versiones. Mitigación: fixtures
   reales de más de una distro.
 
 ### C2 · Detección con Trivy
 
+- **Estado:** hecho 2026-12-04.
 - **Objetivo:** reemplazar el catálogo fijo por detección en cada escaneo.
 - **Alcance:** `internal/detect` llama a Trivy (`rootfs` para el host, `image`
   por contenedor) y traduce su JSON al modelo propio, con la misma interfaz que
-  `catalog/`. Binario de Trivy fijado por versión y checksum.
+  `internal/catalog`. Binario de Trivy fijado por versión y checksum.
   `scripts/gen-demo-catalog.sh` queda como respaldo offline y para `--fixtures`.
 - **Fuera:** leer trivy-db directamente desde Go (evaluar después si hace falta
   más velocidad).
@@ -381,18 +398,18 @@ demo usable**; C7 y C8 vienen después.
 | --- | --- | --- |
 | Hecho | F0, F1 | Base verificable y enriquecimiento de CVEs (P0 a P2). |
 | Hecho | Demo de inventario local | `add-local-inventory-tui`: systemd, dpkg, podman, `ss`, catálogo offline y TUI. |
-| 1 | C0 | Separar `cmd/tui` y `cmd/server`; `store.Store` con SQLite. |
-| 2 | C1 | Ámbito de escucha de cada puerto. |
-| 3 | C2 | Detección con Trivy en vez del catálogo fijo. |
-| 4 | C3 | KEV y EPSS. |
-| 5 | C4 | Telnet, SSH sin uso y servicios en todas las interfaces. |
-| 6 | C5 | Historial y diff de escaneos. |
-| 7 | C6 | TUI priorizada. **Primera demo usable.** |
-| 8 | C7 | Noticias por CVE con contexto de país (CSIRT Nacional). |
-| 9 | F2 | Watchlist alimentada por el escaneo. |
-| 10 | F3 | Panel local server-rendered (`cmd/server`). |
-| 11 | C8 | Ejecución continua, avisos y envío a Wazuh. |
-| 12 | F4, F5 | Endurecer y desplegar si aporta; alertas por email o webhook. |
+| Hecho | C0 | Separar `cmd/tui` y `cmd/server`; `store.Store` con SQLite. |
+| Hecho | C1 | Ámbito de escucha de cada puerto. |
+| Hecho | C2 | Detección con Trivy en vez del catálogo fijo. |
+| 1 | C3 | KEV y EPSS. |
+| 2 | C4 | Telnet, SSH sin uso y servicios en todas las interfaces. |
+| 3 | C5 | Historial y diff de escaneos. |
+| 4 | C6 | TUI priorizada. **Primera demo usable.** |
+| 5 | C7 | Noticias por CVE con contexto de país (CSIRT Nacional). |
+| 6 | F2 | Watchlist alimentada por el escaneo. |
+| 7 | F3 | Panel local server-rendered (`cmd/server`). |
+| 8 | C8 | Ejecución continua, avisos y envío a Wazuh. |
+| 9 | F4, F5 | Endurecer y desplegar si aporta; alertas por email o webhook. |
 | Transversal | B1 a B8 | Deuda técnica según necesidad real. |
 
 B1 a B8 pueden adelantarse si desbloquean una fase. La tabla es una secuencia de

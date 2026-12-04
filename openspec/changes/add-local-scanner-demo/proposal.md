@@ -1,5 +1,8 @@
 # Proposal
 
+> Estado 2026-12-04: C0 (estructura + SQLite), C1 (ámbito de escucha) y C2
+> (detección con Trivy) están implementados. C3 a C6 siguen pendientes.
+
 ## Why
 
 La demo de inventario local (`add-local-inventory-tui`, archivada el
@@ -7,25 +10,28 @@ La demo de inventario local (`add-local-inventory-tui`, archivada el
 afectan", pero no responde la pregunta que importa: **qué de lo que está
 expuesto está en riesgo hoy y si alguien lo está explotando**.
 
-Límites concretos del código actual:
+Límites al proponer el cambio (2026-12-03); C0 y C1 ya los corrigieron:
 
-- `discovery/ports.go` (`parseListening`) guarda solo el puerto; no distingue
-  un servicio en `0.0.0.0` de uno en `127.0.0.1`.
-- El catálogo es un snapshot fijo del Debian Security Tracker generado por
-  `scripts/gen-demo-catalog.sh`, solo para trixie y para 12 productos curados.
-  Los contenedores quedan sin catálogo (`compras-mysql8` muestra `—`).
+- `internal/discovery/ports.go` (`parseListening`) guardaba solo el puerto; no
+  distinguía un servicio en `0.0.0.0` de uno en `127.0.0.1`.
+- El catálogo sigue siendo un snapshot fijo del Debian Security Tracker
+  generado por `scripts/gen-demo-catalog.sh`, solo para trixie y para 12
+  productos curados. Los contenedores quedan sin catálogo
+  (`compras-mysql8` muestra `—`).
 - No hay marcas de explotación (KEV, EPSS) ni revisiones de configuración sin
   CVE (Telnet, SSH sin uso).
 - No se guarda historial, así que no se puede decir qué cambió.
-- `cmd` único: la TUI y la API comparten binario y la TUI arrastra el driver
-  de Postgres.
+- El binario era único: la TUI arrastraba el driver de Postgres. C0 lo separó
+  en `cmd/tui` y `cmd/server`.
 
 ## What Changes
 
-- **Estructura:** `cmd/tui` y `cmd/server`; lógica compartida en `internal/`;
-  interfaz `store.Store` con SQLite para la TUI. `cmd/tui` no importa `pgx`.
-- **Descubrimiento:** cada puerto lleva su ámbito de escucha (`loopback`, `red`
-  o `todas`).
+- **Estructura (C0, hecho):** `cmd/tui` y `cmd/server`; lógica compartida en
+  `internal/`; interfaz `store.Store` con SQLite para la TUI. `cmd/tui` no
+  importa `pgx`.
+- **Descubrimiento (C1, hecho):** cada puerto lleva su ámbito de escucha
+  (`loopback`, `red` o `todas`) en el nuevo campo `listening` de
+  `inventory --json`; `ports` se conserva.
 - **Detección:** `internal/detect` usa Trivy (`rootfs` para el host, `image`
   por contenedor) con versión fijada; el catálogo JSON queda como respaldo
   offline y para `--fixtures`.
@@ -64,9 +70,9 @@ Límites concretos del código actual:
 
 ## Impact
 
-- **Código:** `main.go` se divide en `cmd/tui/main.go` y `cmd/server/main.go`;
-  paquetes movidos a `internal/`; nuevos `internal/detect`, `internal/enrich`,
-  `internal/exposure`, `internal/store`.
+- **Código:** `main.go` se dividió en `cmd/tui/main.go` y
+  `cmd/server/main.go`; paquetes movidos a `internal/`; nuevos
+  `internal/detect`, `internal/enrich`, `internal/exposure`, `internal/store`.
 - **Dependencias:** driver de SQLite sin CGO; binario externo de Trivy
   (fijado, no vendorizado).
 - **Contrato:** `inventory --json` agrega campos; no quita ninguno.

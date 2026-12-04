@@ -11,8 +11,11 @@ inventario verificable por CLI y JSON.
 ### Requirement: Descubre servicios locales
 
 El sistema SHALL descubrir los servicios systemd en ejecución, los contenedores
-activos y los puertos TCP a la escucha de la máquina local, y SHALL asociar cada
-puerto al servicio que lo publica cuando el mapping lo declare.
+activos y los sockets TCP a la escucha de la máquina local, con dirección y
+puerto, y SHALL asociar cada puerto al servicio que lo publica cuando el mapping
+lo declare. Cada puerto SHALL llevar un ámbito: `loopback` (`127.0.0.0/8`,
+`::1`), `red` (una IP concreta no loopback) o `todas` (`0.0.0.0`, `::`, `*`).
+Si un puerto escucha en más de un ámbito, SHALL reportarse el más amplio.
 
 #### Scenario: Descubrimiento con systemd y contenedores
 
@@ -24,6 +27,21 @@ puerto al servicio que lo publica cuando el mapping lo declare.
 
 - **WHEN** un comando externo falla pero devuelve salida parcial
 - **THEN** el descubrimiento conserva la salida disponible y continúa con el resto de las fuentes
+
+#### Scenario: Puerto en todas las interfaces
+
+- **WHEN** `ss -ltnH` muestra `0.0.0.0:23`, `[::]:22` o `*:80`
+- **THEN** ese puerto queda con ámbito `todas`
+
+#### Scenario: Puerto solo local
+
+- **WHEN** `ss -ltnH` muestra `127.0.0.1:5432` o `[::1]:631`
+- **THEN** ese puerto queda con ámbito `loopback`
+
+#### Scenario: Mismo puerto en dos ámbitos
+
+- **WHEN** un puerto escucha en `127.0.0.1` y en `0.0.0.0`
+- **THEN** se reporta una sola vez con ámbito `todas`
 
 ### Requirement: Resuelve el producto curado
 
@@ -49,75 +67,98 @@ como no mapeado.
 
 ### Requirement: Cruza contra el catálogo de CVEs
 
-El sistema SHALL cargar un catálogo con snapshot, severidad, versión corregida
-y estado de cada CVE, y SHALL calcular por producto cuántas CVEs fueron
-revisadas y cuántas afectan a la versión instalada.
+El sistema SHALL obtener las CVEs de cada servicio desde la detección por
+versión exacta (`vuln-detection`) y SHALL calcular por producto cuántas CVEs
+afectan a la versión instalada. El catálogo JSON curado SHALL seguir
+disponible como respaldo offline y para `--fixtures`.
 
 #### Scenario: Producto con CVEs revisadas
 
-- **WHEN** un servicio mapeado tiene un producto presente en el catálogo
-- **THEN** el inventario muestra el conteo `afectan/revisadas` y el snapshot usado
+- **WHEN** un servicio tiene paquetes con CVEs según la detección
+- **THEN** el inventario muestra cuántas afectan y la fecha de la base usada
 
 #### Scenario: Producto sin catálogo
 
-- **WHEN** un servicio está mapeado pero su producto no tiene CVEs en el catálogo
-- **THEN** el sistema muestra "sin catálogo" o `—`, nunca un `0` que sugiera seguridad
+- **WHEN** no hay detección ni catálogo para el producto de un servicio
+- **THEN** el sistema muestra "sin datos" o `—`, nunca un `0` que sugiera seguridad
 
 #### Scenario: Catálogo sin CVEs para el producto
 
-- **WHEN** el catálogo existe pero no contiene CVEs para ese producto
-- **THEN** el inventario reporta el producto como revisado con cero CVEs, sin inventar datos
+- **WHEN** la detección corrió y no encontró CVEs para ese producto
+- **THEN** el inventario reporta cero CVEs y la fecha de la base, sin inventar datos
 
 ### Requirement: Carga el catálogo desde JSON o Postgres
 
 El sistema SHALL poder cargar el catálogo desde un archivo JSON o desde
-Postgres y SHALL preferir Postgres cuando haya `DATABASE_URL`, degradando al
-JSON con un aviso si la base no responde o no tiene el catálogo.
+Postgres, y `cmd/server` SHALL preferir Postgres cuando haya `DATABASE_URL`,
+degradando al JSON con un aviso si la base no responde. El binario `cmd/tui`
+SHALL funcionar sin Postgres: SHALL guardar escaneos y cachés en SQLite local y
+SHALL usar el catálogo JSON solo como respaldo offline o con `--fixtures`.
+`cmd/tui` SHALL NOT importar el driver de Postgres.
 
 #### Scenario: Base de datos disponible
 
-- **WHEN** `DATABASE_URL` apunta a Postgres y la tabla del catálogo responde
-- **THEN** el inventario usa el origen `postgres` y su snapshot
+- **WHEN** `cmd/server` corre con `DATABASE_URL` y la tabla del catálogo responde
+- **THEN** usa el origen `postgres` y su snapshot
 
 #### Scenario: Base de datos caída
 
-- **WHEN** `DATABASE_URL` está definida pero Postgres no responde
-- **THEN** el inventario usa el catálogo JSON, conserva los conteos y expone un aviso de degradación
+- **WHEN** `cmd/server` tiene `DATABASE_URL` pero Postgres no responde
+- **THEN** usa el catálogo JSON y expone un aviso de degradación
+
+#### Scenario: Ejecución sin base de datos
+
+- **WHEN** se ejecuta `cmd/tui` en una máquina sin Postgres ni `DATABASE_URL`
+- **THEN** el inventario funciona y guarda su estado en el archivo SQLite local
 
 #### Scenario: Ejecución con fixtures
 
 - **WHEN** se pasa `--fixtures`
-- **THEN** el sistema ignora `DATABASE_URL` y usa exclusivamente `demo/catalog.json`
+- **THEN** el sistema usa exclusivamente los fixtures de `demo/` y no hace llamadas de red
+
+#### Scenario: Dependencias del binario
+
+- **WHEN** se ejecuta `go list -deps ./cmd/tui`
+- **THEN** la salida no incluye `github.com/jackc/pgx`
 
 ### Requirement: Expone el inventario por CLI
 
-El sistema SHALL ofrecer un comando `inventory` con salida de texto y `--json`,
-sin exigir `DATABASE_URL`, y SHALL permitir cambiar las rutas de mapping y
-catálogo con `--mapping` y `--catalog`.
+El sistema SHALL ofrecer un comando `inventory` en `cmd/tui` con salida de
+texto y `--json`, sin exigir `DATABASE_URL`, y SHALL permitir cambiar las rutas
+de mapping y catálogo con `--mapping` y `--catalog`. El JSON SHALL conservar
+los campos actuales y SHALL agregar el ámbito de cada puerto, los hallazgos de
+exposición y la clasificación de prioridad.
 
 #### Scenario: Inventario JSON
 
 - **WHEN** se ejecuta `inventory --fixtures --json`
 - **THEN** la salida es un JSON con snapshot, servicios y totales
 - **AND** cada servicio incluye nombre, tipo, versión, producto, puertos, CVEs y revisadas
+- **AND** cada puerto incluye su ámbito y cada hallazgo su prioridad
 
 #### Scenario: Inventario sin base de datos
 
 - **WHEN** se ejecuta `inventory` sin `DATABASE_URL`
-- **THEN** el comando termina correctamente usando el catálogo JSON disponible
+- **THEN** el comando termina correctamente
 
 ### Requirement: Declara los límites de la demo
 
-El sistema SHALL presentar los conteos como "afectan de revisadas" y SHALL
-declarar que el catálogo corresponde a un snapshot de Debian trixie, que la
-severidad es la urgencia de Debian y que no hay sincronización en vivo.
+El sistema SHALL declarar la fecha de cada fuente (base de Trivy, KEV, EPSS),
+SHALL decir "escucha en todas las interfaces" en vez de "expuesto a internet" y
+SHALL dejar claro que cero CVEs detectadas no significa que el servicio sea
+seguro.
 
 #### Scenario: Lectura de un conteo cero
 
-- **WHEN** un producto muestra `0/261`
-- **THEN** la interfaz explica que significa 0 afectan de 261 revisadas y no que el servicio sea seguro
+- **WHEN** un producto muestra cero CVEs
+- **THEN** la interfaz explica que no se detectaron CVEs con la base de la fecha indicada y no que el servicio sea seguro
+
+#### Scenario: Fuente desactualizada
+
+- **WHEN** la base de Trivy, KEV o EPSS tiene más de un día
+- **THEN** la interfaz muestra su fecha junto al resultado
 
 #### Scenario: Contenedor sin catálogo
 
-- **WHEN** un contenedor mapeado no tiene producto en el catálogo
-- **THEN** el inventario muestra `—` y "sin catálogo", sin inferir que está libre de CVEs
+- **WHEN** un contenedor mapeado no tiene producto en la detección
+- **THEN** el inventario muestra `—` y "sin datos", sin inferir que está libre de CVEs

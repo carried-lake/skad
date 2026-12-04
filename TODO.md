@@ -1,10 +1,15 @@
 # TODO: api-noticias-y-cves
 
-Actualizado: 2026-12-03
+Actualizado: 2026-12-04
 Leyenda: `[ ]` pendiente, `[x]` hecho, `[~]` en curso.
 
 Ordenado por prioridad. Un ítem no se marca hecho sin evidencia: test que falla
 antes, test que pasa después o comando ejecutado con su salida.
+
+> Las entradas cerradas antes de C0.1 conservan rutas, comandos y evidencias de
+> esa fecha (`handlers/`, `go run .`, `gofmt -l .`). Desde C0.1 los paquetes
+> viven en `internal/`, los binarios se ejecutan con `go run ./cmd/server` o
+> `go run ./cmd/tui`, y el CI revisa `gofmt` solo sobre archivos versionados.
 
 ## P0: correctitud
 
@@ -24,7 +29,7 @@ antes, test que pasa después o comando ejecutado con su salida.
 - **Hecho 2026-12-02:** `condicionCursor` y `siguienteCursor` en
   `handlers/pagination.go`, usados por ambos handlers. El cursor con fecha
   incluye las filas nulas y el cursor de una fila nula sigue por `id`.
-  Evidencia: `go test ./handlers/` verde con
+  Evidencia: `go test ./internal/handlers/` verde con
   `TestCondicionCursorConFecha`, `TestCondicionCursorSinFecha`,
   `TestSiguienteCursorSinFecha` y `TestPaginacionRecorreFechasNulasUnaVez`
   (6 filas, `limit=2`, 3 páginas, sin repetir). El escaneo de filas NULL sigue
@@ -69,7 +74,7 @@ antes, test que pasa después o comando ejecutado con su salida.
   sync completo, sin seguir golpeando la base). Evidencia:
   `TestPersistCVEConfirmaLote` (2 confirmados), `TestPersistCVERevierteLoteYRegistraError`
   (rollback, contador 0 y log con `cve-2024-2`) y
-  `TestPersistCVELoteVacioNoAbreTransaccion`, con `go test ./handlers/` verde;
+  `TestPersistCVELoteVacioNoAbreTransaccion`, con `go test ./internal/handlers/` verde;
   `go vet ./...`, `go build ./...` y `go test ./...` limpios.
 
 ### [x] Drenar los schedulers antes de cerrar el pool
@@ -93,7 +98,8 @@ antes, test que pasa después o comando ejecutado con su salida.
   dispara un tick extra), `TestSchedulerWaitAgotaTimeout`,
   `TestSchedulerCancelarRunCtxLiberaSyncColgado`,
   `TestSchedulerIntervaloInvalidoNoArranca` y `TestParseDrainTimeout`;
-  `go test . -race -count=3` verde y `go test ./...` completo verde.
+  `go test ./cmd/server -race -count=3` verde y `go test ./...` completo
+  verde.
 
 ### [x] Evitar syncs simultáneos
 
@@ -114,7 +120,7 @@ antes, test que pasa después o comando ejecutado con su salida.
   `TestSyncHandlerRechazaSyncSimultaneo` y
   `TestCVESyncHandlerRechazaSyncSimultaneo` (segundo POST 409, cliente falso
   con una sola llamada, primer POST termina 200) con
-  `go test ./handlers/ -race -count=3` verde; `go test ./... -race`,
+  `go test ./internal/handlers/ -race -count=3` verde; `go test ./... -race`,
   `go vet ./...` y `go build ./...` limpios.
 
 ### [x] Alinear el contrato de auth con el código
@@ -134,7 +140,7 @@ antes, test que pasa después o comando ejecutado con su salida.
   `WWW-Authenticate`; con key configurada, token ausente o inválido devuelve
   401 con el challenge Bearer. Los GET/HEAD/OPTIONS siguen públicos en ambos
   casos. Evidencia: `TestRequireAuth` cubre POST con `apiKey=""` (con y sin
-  header) → 503 y token inválido → 401; `go test ./handlers/` verde y
+  header) → 503 y token inválido → 401; `go test ./internal/handlers/` verde y
   `go test ./... -race`, `go vet ./...` y `go build ./...` limpios.
 
 ### [x] Unificar el parseo de fechas
@@ -152,7 +158,7 @@ antes, test que pasa después o comando ejecutado con su salida.
   lista duplicada de `cves.go` y `pagination.go`. Evidencia:
   `TestParseFecha` ampliado con `sin zona` y
   `TestParseRangoMismosFormatosQueBody` (compara query y body para los cinco
-  formatos) con `go test ./handlers/` verde; `go test ./... -race`,
+  formatos) con `go test ./internal/handlers/` verde; `go test ./... -race`,
   `go vet ./...` y `go build ./...` limpios.
 
 ### [x] Normalizar la severidad
@@ -381,7 +387,7 @@ antes, test que pasa después o comando ejecutado con su salida.
   vendor/product. Evidencia: `TestParseProductsTodosLosCPE` (dos CPE, primero
   apache/http_server), `TestParseProductsIgnoraCPEIncompleto`,
   `TestParseProductsSinCPEUsaAffected`, `TestParseProductsDeduplica`,
-  `TestParseCPEEscapedColon` y `TestParseProduct`; `go test ./nvd` verde.
+  `TestParseCPEEscapedColon` y `TestParseProduct`; `go test ./internal/nvd` verde.
 
 ### [x] Parsear CVSS score y vector
 
@@ -393,7 +399,7 @@ antes, test que pasa después o comando ejecutado con su salida.
   válido; `CVSSVector` se toma de la misma métrica; v2 usa `baseSeverity` a
   nivel de métrica. Evidencia: `TestCVSSPrioridad` (v3.1 gana a v4.0),
   `TestCVSSFallbackV2`, `TestBaseSeverityV2EnMetrica`, `TestCVSSVacio`,
-  `TestCVSSScoreCeroEsValido` y `TestLastModified`; `go test ./nvd` verde.
+  `TestCVSSScoreCeroEsValido` y `TestLastModified`; `go test ./internal/nvd` verde.
 
 ### [x] Upsert de CVE y productos en transacción
 
@@ -410,7 +416,7 @@ antes, test que pasa después o comando ejecutado con su salida.
   `TestPersistCVERevierteLoteYRegistraError`,
   `TestPersistCVELoteVacioNoAbreTransaccion` y
   `TestIntegracionPersistReemplazaProductos` contra Postgres real (2 productos;
-  el re-sync deja 1 y actualiza el CPE). `go test ./handlers -race` verde.
+  el re-sync deja 1 y actualiza el CPE). `go test ./internal/handlers -race` verde.
 
 ### [x] Backfill de CVEs viejas
 
@@ -445,7 +451,7 @@ antes, test que pasa después o comando ejecutado con su salida.
   `:` escapado, deduplicación, fallback `affected`, CVSS v2/v3.1/v4.0, score
   0.0, métricas vacías, `lastModified`, `GetByID` con mayúsculas, rollback y
   reemplazo de productos. Evidencia: `go test ./... -race` verde;
-  `TEST_DATABASE_URL=... go test -tags integration ./handlers -run
+  `TEST_DATABASE_URL=... go test -tags integration ./internal/handlers -run
   TestIntegracion -v` verde con Postgres 16.
 
 ### [x] Validar `HN_MAX_ITEMS`
@@ -464,16 +470,16 @@ antes, test que pasa después o comando ejecutado con su salida.
 
 ## C: escáner local y primera demo usable
 
-Prioridad actual (ver Track C en `ROADMAP.md`). C0 a C6 forman la primera demo
-usable; C7 y C8 vienen después. Cada ítem sigue la regla del archivo: no se
-marca hecho sin evidencia.
+Prioridad actual (ver Track C en `ROADMAP.md`). C0, C1 y C2 están cerrados; C3
+a C6 forman la primera demo usable y C7/C8 vienen después. Cada ítem sigue la
+regla del archivo: no se marca hecho sin evidencia.
 
 ### [x] C0.1 Separar binarios en `cmd/` y lógica en `internal/`
 
-- **Archivos:** `main.go` → `cmd/server/main.go` (API, schedulers,
-  `backfill-cves`) y `cmd/tui/main.go` (`tui` e `inventory`); `discovery/`,
-  `catalog/`, `inventory/`, `tui/`, `nvd/`, `hackernews/`, `models/` →
-  `internal/`; `.gitlab-ci.yml` compila ambos binarios.
+- **Archivos:** el `main.go` original se dividió en `cmd/server/main.go` (API,
+  schedulers, `backfill-cves`) y `cmd/tui/main.go` (`tui` e `inventory`); los
+  paquetes de descubrimiento, catálogo, inventario, TUI, NVD, Hacker News y
+  modelos pasaron a `internal/`; `.gitlab-ci.yml` compila ambos binarios.
 - **Regla:** un MR solo de movimiento, sin cambios de lógica, para que el diff
   se pueda revisar.
 - **Aceptación:** `go build ./cmd/tui` y `go build ./cmd/server` pasan;
@@ -500,8 +506,9 @@ marca hecho sin evidencia.
 
 ### [x] C0.2 Interfaz `store.Store` con SQLite
 
-- **Archivos:** `internal/store/store.go` (interfaz), `internal/store/sqlite/`
-  y `internal/store/postgres/` (envuelve el acceso actual).
+- **Archivos:** `internal/store/store.go` (interfaz) e
+  `internal/store/sqlite/`. La implementación Postgres de la misma interfaz
+  queda para F2/F3, cuando `cmd/server` persista escaneos.
 - **Contenido:** guardar y leer escaneos, hallazgos y caché de fuentes. Driver
   de SQLite sin CGO, para que `cmd/tui` siga siendo un binario estático.
 - **Aceptación:** tests del store SQLite contra un archivo temporal; `cmd/tui`
@@ -530,10 +537,11 @@ marca hecho sin evidencia.
   contrato queda para cuando `cmd/server` persista escaneos (F2/F3): hoy no
   tiene consumidor y C0.2 solo exige el archivo local de la TUI.
 
-### [ ] C1 Ámbito de escucha en `discovery/ports.go`
+### [x] C1 Ámbito de escucha en `internal/discovery/ports.go`
 
-- **Archivos:** `discovery/ports.go` (`parseListening`, `intersectPorts`),
-  `discovery/inventory.go` (`Service.Ports`), contrato de `inventory --json`.
+- **Archivos:** `internal/discovery/ports.go` (`parseListening`,
+  `intersectPorts`), `internal/discovery/inventory.go` (`Service.Ports`),
+  contrato de `inventory --json`, `internal/tui/view.go`.
 - **Problema:** `parseListening` corta en el último `:` y se queda solo con el
   puerto; no distingue `0.0.0.0:23` de `127.0.0.1:23`.
 - **Fix:** devolver dirección y puerto; clasificar cada puerto como `loopback`,
@@ -542,11 +550,29 @@ marca hecho sin evidencia.
 - **Aceptación:** tests con `0.0.0.0:23`, `127.0.0.1:5432`, `[::]:22`, `*:80`,
   `[::1]:631`, una IP de LAN y duplicados IPv4/IPv6; la TUI muestra el ámbito
   en el detalle.
+- **Hecho 2026-12-04:** `parseListening` agrupa por puerto, conserva las
+  direcciones únicas en `addresses` y asigna el ámbito más amplio encontrado
+  (`todas` > `red` > `loopback`). `Service` mantiene `ports` y agrega
+  `listening`, por ejemplo
+  `{"port":80,"scope":"todas","addresses":["0.0.0.0","::"]}`. La TUI y
+  `inventory` en texto muestran `80 (todas)` o `631 (loopback)`, y los
+  servicios armados a mano siguen cayendo a los números de `ports`. Evidencia:
+  `TestParseListeningAmbitoYDedupe` cubre `0.0.0.0:23`, `127.0.0.1:5432`,
+  `[::]:22`, `*:80`, `[::1]:631`, una IP de LAN y el mismo puerto en IPv4/IPv6;
+  `TestIntersectPortsConservaAmbito`, `TestDiscoverApacheResuelvePorExecStart` y
+  `TestDetalleMuestraAmbitoDeEscucha` verifican el cruce y el detalle;
+  `TestContratoJSONDelInventario` exige el campo `listening` con su `scope`.
+  `go test ./... -race -count=1`, `go vet ./...`, `go build ./cmd/tui
+  ./cmd/server` y `gofmt -l cmd internal` limpios. Prueba real:
+  `go run ./cmd/tui inventory --fixtures --db /tmp/opencode/c1-scans.db --json`
+  devolvió `apache2` con `ports:[80]`, `scope:"todas"` y `addresses:["*"]`;
+  cups con `631` en `127.0.0.1` y `::1` como `loopback`; el texto mostró
+  `80 (todas)` y `631 (loopback)`.
 
-### [ ] C2 Detección con Trivy en `internal/detect`
+### [x] C2 Detección con Trivy en `internal/detect`
 
 - **Archivos:** `internal/detect/` (nuevo), con la misma interfaz que
-  `catalog/`; `scripts/gen-demo-catalog.sh` queda como respaldo offline.
+  `internal/catalog`; `scripts/gen-demo-catalog.sh` queda como respaldo offline.
 - **Contenido:** `trivy rootfs / --scanners vuln --format json` para el host y
   `trivy image` por contenedor; traducir el JSON al modelo propio (CVE, paquete,
   versión instalada, versión que corrige, severidad por fuente).
@@ -555,6 +581,33 @@ marca hecho sin evidencia.
 - **Aceptación:** test con un JSON de Trivy de fixture; el contenedor
   `compras-mysql8` deja de mostrar `—`; sin red y con la base en caché, el
   escaneo funciona y avisa la fecha de la base.
+- **Hecho 2026-12-04:** `internal/detect` define `Vulnerability` y `Report`
+  (CVE, paquete, paquete fuente desde el PURL, versión instalada, versión que
+  corrige, estado, severidad por fuente y resumen), parsea el JSON de Trivy y
+  expone un `Store` que implementa `catalog.Store`. `Scanner` ejecuta
+  `trivy rootfs / --scanners vuln --pkg-types os --format json` para el host y
+  `trivy image` por contenedor; si no hay socket de podman usa
+  `podman save` + `trivy image --input`. Verifica la versión fijada
+  **0.77.0** (SHA-256
+  `c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6`),
+  rechaza `0.69.4`–`0.69.6` y, si no hay red con caché, reintenta con
+  `--skip-db-update`; la fecha de la base sale de `db/metadata.json` y se
+  muestra como snapshot. `scripts/install-trivy.sh` verifica el checksum.
+  `inventory` usa detección real sin `--fixtures` y cae al catálogo JSON con un
+  warning si Trivy falla. Evidencia: `go test ./internal/detect/...` verde con
+  parser (campos, PURL, severidad por fuente, JSON vacío e inválido), store
+  (productos, conteos, `Cover`, fecha), scanner (argumentos, reintento offline,
+  versión comprometida, versión distinta, fallback podman, binario ausente) y
+  parseo de los dos JSON reales de `demo/`; `go test ./internal/inventory/...`
+  verde con `TestLoadConDeteccionTrivyMarcaElContenedor` y
+  `TestLoadDeteccionFallaUsaCatalogoJSON`. Prueba real con Trivy 0.77.0 y el
+  contenedor `compras-mysql8` arriba: `go run ./cmd/tui inventory --json`
+  devolvió `snapshot=2026-12-04`, `compras-mysql8` con `467/467` (antes `—`),
+  `apache2` `8/8`, `cups` `27/27` y `smbd` `7/7`. En una captura de la TUI
+  (120x32) el contenedor muestra `467/467`, `Estado: 467 afectan / 467
+  revisadas` y la lista de CVEs con la versión que corrige. `README.md` documenta la
+  versión, el checksum, el caché y el modo offline. `go test ./... -race`,
+  `go vet ./...`, `go build ./cmd/...` y `gofmt` limpios.
 
 ### [ ] C3 KEV y EPSS en `internal/enrich`
 
@@ -587,8 +640,8 @@ marca hecho sin evidencia.
 
 ### [ ] C6 TUI priorizada
 
-- **Archivos:** `tui/model.go`, `tui/update.go`, `tui/view.go`, golden de
-  `tui/testdata/`.
+- **Archivos:** `internal/tui/model.go`, `internal/tui/update.go`,
+  `internal/tui/view.go`, golden de `internal/tui/testdata/`.
 - **Contenido:** pantalla principal con **Actuar ahora** (expuesto + alta o
   crítica + KEV, EPSS sobre un umbral configurable o noticia de explotación) y
   **Revisar después** (el resto); detalle con la opinión de cada fuente por
@@ -637,14 +690,14 @@ Va después de C7 (ver Secuenciación en `ROADMAP.md`).
 
 ### [ ] Store de watchlist
 
-- **Archivo:** `handlers/panel_store.go`.
+- **Archivo:** `internal/handlers/panel_store.go`.
 - **Contenido:** listar, crear, borrar y resolver aliases. Normalizar texto con
   `lower(btrim())` y colapsar espacios.
 - **Aceptación:** tests de normalización y de unicidad de label.
 
 ### [ ] Matching exact, vendor y alias
 
-- **Archivo:** `handlers/panel_match.go`.
+- **Archivo:** `internal/handlers/panel_match.go`.
 - **Contenido:** funciones puras para decidir si un `cve_product` matchea una
   `watchlist_item`; query SQL que devuelve etiquetas y modos.
 - **Aceptación:** tests de los tres modos, con case y espacios; una CVE con dos
@@ -659,7 +712,7 @@ Va después de C7 (ver Secuenciación en `ROADMAP.md`).
 
 ### [ ] Tests de matching con datos reales
 
-- **Archivo:** `handlers/panel_match_test.go` e integración opcional.
+- **Archivo:** `internal/handlers/panel_match_test.go` e integración opcional.
 - **Contenido:** fixtures de NVD con PHP, Apache HTTP Server y PostgreSQL.
 - **Aceptación:** match esperado y no match de un producto parecido.
 
@@ -667,17 +720,18 @@ Va después de C7 (ver Secuenciación en `ROADMAP.md`).
 
 ### [x] Config `PANEL_ENABLED`
 
-- **Archivos:** `config/config.go`, `.env.example`, `main.go`.
+- **Archivos:** `internal/config/config.go`, `.env.example`,
+  `cmd/server/main.go`.
 - **Fix:** panel apagado por defecto; si se activa, exigir bind loopback.
 - **Hecho 2026-12-03:** `config.Load` parsea el booleano de forma estricta y
-  exige bind loopback cuando está activo (`config/config.go:129`). Evidencia:
+  exige bind loopback cuando está activo (`internal/config/config.go:129`). Evidencia:
   `TestLoadPanelAceptaLoopback`, `TestLoadPanelRechazaBindNoLoopback` y
   `TestLoadRechazaPanelEnabledInvalido`. Prueba real: `PANEL_ENABLED=true
   SERVER_BIND=''` sale con código 1 y un mensaje accionable.
 
 ### [ ] Montar las rutas del panel
 
-- **Archivos:** `main.go`, `handlers/panel.go`.
+- **Archivos:** `cmd/server/main.go`, `internal/handlers/panel.go`.
 - **Fix:** con `PANEL_ENABLED=false` no registrar rutas de panel; con `true`,
   montar el handler una sola vez y servir la página "panel desactivado" en `/`.
 - **Aceptación:** `PANEL_ENABLED=false` responde 404 en `/watchlist` y
@@ -686,7 +740,7 @@ Va después de C7 (ver Secuenciación en `ROADMAP.md`).
 
 ### [ ] Handler del panel
 
-- **Archivo:** `handlers/panel.go`.
+- **Archivo:** `internal/handlers/panel.go`.
 - **Contenido:** `GET /`, `POST /watchlist`, `POST /watchlist/{id}/delete`,
   `GET /cves/{cve_id}`.
 - **Aceptación:** tests `httptest` con store falso; alta y baja cambian el HTML;
@@ -703,10 +757,10 @@ Va después de C7 (ver Secuenciación en `ROADMAP.md`).
 
 ### [ ] Filtros y paginación del panel
 
-- **Archivo:** `handlers/panel.go`.
+- **Archivo:** `internal/handlers/panel.go`.
 - **Contenido:** severidad, desde, hasta y límite 100, más `Ver más` por fecha
   (`hasta = fecha de la última fila`). No usar el cursor de
-  `handlers/pagination.go`: el orden empieza por severidad y no es expresable
+  `internal/handlers/pagination.go`: el orden empieza por severidad y no es expresable
   como keyset.
 - **Aceptación:** filtros combinados devuelven el subconjunto correcto; el panel
   no trae más de 100 filas.
@@ -743,6 +797,8 @@ Va después de C7 (ver Secuenciación en `ROADMAP.md`).
 
 ## Hecho
 
+- [x] Track C: C0 (estructura, SQLite), C1 (ámbito de escucha) y C2
+  (detección con Trivy) cerrados con evidencia en sus entradas.
 - [x] Demo de inventario local cerrada (pre-C0): `go run . tui` e
   `inventory --json` con systemd, dpkg, podman y `ss`, catálogo offline del
   Debian Security Tracker y 12 productos curados. Cambio OpenSpec archivado como

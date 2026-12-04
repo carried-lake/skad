@@ -6,9 +6,11 @@ la revisión.
 
 Lo que sigue vigente vive en:
 
+- [`../../README.md`](../../README.md) — setup, configuración, API y operación.
 - [`../../DESIGN.md`](../../DESIGN.md) — decisiones del panel (Track A).
 - [`../../ROADMAP.md`](../../ROADMAP.md) — dirección, fases y secuenciación.
 - [`../../TODO.md`](../../TODO.md) — trabajo ejecutable con evidencia.
+- [`../demo/README.md`](../demo/README.md) — demo local, flags y lectura de datos.
 
 ## Índice
 

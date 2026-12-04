@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/fabian/api-noticias-y-cves/internal/discovery"
 	"github.com/fabian/api-noticias-y-cves/internal/inventory"
 )
 
@@ -86,6 +87,19 @@ func TestVistaSinMapeoYSinCatalogo(t *testing.T) {
 	view = renderASCII(model.render())
 	if !contains(view, "sin catálogo") {
 		t.Fatalf("falta sin catálogo:\n%s", view)
+	}
+}
+
+func TestDetalleMuestraAmbitoDeEscucha(t *testing.T) {
+	model := testModel()
+	model.services[0].Ports = []int{80}
+	model.services[0].Listening = []discovery.ListeningPort{{
+		Port: 80, Scope: discovery.ScopeTodas, Addresses: []string{"0.0.0.0"},
+	}}
+
+	view := renderASCII(model.render())
+	if !contains(view, "Puertos: 80 (todas)") {
+		t.Fatalf("el detalle no muestra el ámbito:\n%s", view)
 	}
 }
 

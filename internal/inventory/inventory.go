@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/fabian/api-noticias-y-cves/internal/catalog"
+	"github.com/fabian/api-noticias-y-cves/internal/detect"
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
 	"github.com/fabian/api-noticias-y-cves/internal/store"
 )
@@ -22,6 +23,7 @@ const (
 // Orígenes del catálogo cargado.
 const (
 	SourceFixtures = "fixtures"
+	SourceTrivy    = "trivy"
 	SourceNone     = "none"
 )
 
@@ -33,6 +35,8 @@ type Options struct {
 	Fixtures bool
 	// Runner permite inyectar un descubrimiento falso en los tests.
 	Runner discovery.Runner
+	// Scanner permite inyectar Trivy en los tests; nil usa el binario real.
+	Scanner *detect.Scanner
 	// Saver persiste el escaneo al terminar; nil desactiva el historial.
 	Saver Saver
 }
@@ -54,9 +58,9 @@ type Bundle struct {
 // Close se mantiene para la TUI; el catálogo JSON no retiene recursos.
 func (b *Bundle) Close() {}
 
-// Load descubre servicios y carga el catálogo. Un fallo del catálogo no
-// invalida el inventario: se degrada a SourceNone y queda como warning, para
-// que la TUI pueda mostrar un banner.
+// Load descubre servicios y carga la detección de CVEs (Trivy o catálogo JSON
+// con --fixtures). Un fallo de la fuente no invalida el inventario: se degrada
+// a warning para que la TUI pueda mostrar un banner.
 func Load(ctx context.Context, opts Options) (*Bundle, error) {
 	if opts.MappingPath == "" {
 		opts.MappingPath = DefaultMappingPath
@@ -86,15 +90,116 @@ func Load(ctx context.Context, opts Options) (*Bundle, error) {
 		Warnings:  append([]string{}, inv.Warnings...),
 	}
 
-	if err := bundle.loadCatalog(ctx, opts); err != nil {
-		return nil, err
+	if opts.Fixtures {
+		if err := bundle.loadCatalog(ctx, opts); err != nil {
+			return nil, err
+		}
+	} else if err := bundle.loadDetect(ctx, opts, mapping); err != nil {
+		bundle.Warnings = append(bundle.Warnings,
+			"detección Trivy no disponible: "+err.Error()+"; usando catálogo JSON")
+		if err := bundle.loadCatalog(ctx, opts); err != nil {
+			return nil, err
+		}
 	}
+
 	if opts.Saver != nil {
 		if err := saveScan(ctx, opts.Saver, bundle); err != nil {
 			bundle.Warnings = append(bundle.Warnings, "no se pudo guardar el escaneo: "+err.Error())
 		}
 	}
 	return bundle, nil
+}
+
+func (b *Bundle) loadDetect(ctx context.Context, opts Options, mapping *discovery.Mapping) error {
+	scanner := opts.Scanner
+	if scanner == nil {
+		scanner = detect.NewScanner(detect.Options{Runner: opts.Runner})
+	}
+
+	host, err := scanner.Rootfs(ctx)
+	if err != nil {
+		return fmt.Errorf("host: %w", err)
+	}
+	reports := []detect.Report{*host}
+
+	imageProduct := make(map[string]string)
+	scanned := make(map[string]bool)
+	for _, service := range b.Inventory.All {
+		if service.Kind != discovery.KindContainer || service.Image == "" {
+			continue
+		}
+		if scanned[service.Image] {
+			continue
+		}
+		scanned[service.Image] = true
+
+		report, err := scanner.Image(ctx, service.Image)
+		if err != nil {
+			b.Warnings = append(b.Warnings, fmt.Sprintf("Trivy no pudo escanear %s: %v", service.Name, err))
+			continue
+		}
+		reports = append(reports, *report)
+		if service.Product != "" {
+			imageProduct[service.Image] = service.Product
+		}
+	}
+
+	resolve := func(report detect.Report, vulnerability detect.Vulnerability) string {
+		if report.Kind == detect.KindImage {
+			return imageProduct[report.Target]
+		}
+		for _, candidate := range []string{vulnerability.SourcePackage, vulnerability.Package} {
+			if product, ok := mapping.ProductBySource(candidate); ok {
+				return product.Key
+			}
+		}
+		return vulnerability.SourcePackage
+	}
+
+	detectStore := detect.NewStore(reports, resolve)
+
+	covered := make([]string, 0, len(b.Inventory.All))
+	for i := range b.Inventory.All {
+		service := &b.Inventory.All[i]
+		if service.Product == "" {
+			continue
+		}
+		if service.Kind == discovery.KindContainer {
+			if _, ok := imageProduct[service.Image]; ok {
+				service.Catalog = true
+				covered = append(covered, service.Product)
+			}
+			continue
+		}
+		// El escaneo del host cubre todos los paquetes del sistema.
+		service.Catalog = true
+		covered = append(covered, service.Product)
+	}
+	detectStore.Cover(covered...)
+
+	counts, err := detectStore.Counts(ctx)
+	if err != nil {
+		return err
+	}
+	b.use(detectStore, counts, SourceTrivy)
+
+	for _, report := range reports {
+		for _, warning := range report.Warnings {
+			if !containsString(b.Warnings, warning) {
+				b.Warnings = append(b.Warnings, warning)
+			}
+		}
+	}
+	return nil
+}
+
+func containsString(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
 }
 
 func saveScan(ctx context.Context, saver Saver, bundle *Bundle) error {

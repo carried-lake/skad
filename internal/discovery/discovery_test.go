@@ -147,20 +147,54 @@ func TestParseSearchOwnersVariosPaquetes(t *testing.T) {
 	}
 }
 
-func TestParseListeningDedupYOrden(t *testing.T) {
-	sockets := `LISTEN 0 4096 0.0.0.0:445 0.0.0.0:*
+func TestParseListeningAmbitoYDedupe(t *testing.T) {
+	sockets := `LISTEN 0 4096 0.0.0.0:23 0.0.0.0:*
+LISTEN 0 4096 127.0.0.1:5432 0.0.0.0:*
+LISTEN 0 4096 [::]:22 [::]:*
 LISTEN 0 511 *:80 *:*
+LISTEN 0 4096 127.0.0.1:80 0.0.0.0:*
+LISTEN 0 4096 [::1]:631 [::]:*
+LISTEN 0 4096 192.168.1.20:8080 0.0.0.0:*
+LISTEN 0 4096 0.0.0.0:445 0.0.0.0:*
 LISTEN 0 4096 [::]:445 [::]:*
 LISTEN 0 4096 [::ffff:127.0.0.1]:3306 *:*
-LISTEN 0 4096 127.0.0.1:631 0.0.0.0:*
 `
 	ports, err := parseListening([]byte(sockets))
 	if err != nil {
 		t.Fatalf("parseListening: %v", err)
 	}
-	want := []int{80, 445, 631, 3306}
+	want := []ListeningPort{
+		{Port: 22, Scope: ScopeTodas, Addresses: []string{"::"}},
+		{Port: 23, Scope: ScopeTodas, Addresses: []string{"0.0.0.0"}},
+		{Port: 80, Scope: ScopeTodas, Addresses: []string{"*", "127.0.0.1"}},
+		{Port: 445, Scope: ScopeTodas, Addresses: []string{"0.0.0.0", "::"}},
+		{Port: 631, Scope: ScopeLoopback, Addresses: []string{"::1"}},
+		{Port: 3306, Scope: ScopeLoopback, Addresses: []string{"::ffff:127.0.0.1"}},
+		{Port: 5432, Scope: ScopeLoopback, Addresses: []string{"127.0.0.1"}},
+		{Port: 8080, Scope: ScopeRed, Addresses: []string{"192.168.1.20"}},
+	}
 	if !reflect.DeepEqual(ports, want) {
+		t.Fatalf("ports = %#v, quiero %#v", ports, want)
+	}
+}
+
+func TestIntersectPortsConservaAmbito(t *testing.T) {
+	listening := []ListeningPort{
+		{Port: 80, Scope: ScopeTodas, Addresses: []string{"0.0.0.0"}},
+		{Port: 443, Scope: ScopeRed, Addresses: []string{"192.168.1.20"}},
+		{Port: 8080, Scope: ScopeLoopback, Addresses: []string{"127.0.0.1"}},
+	}
+	declared := []int{443, 80}
+
+	ports := intersectPorts(declared, listening)
+	if want := []int{443, 80}; !reflect.DeepEqual(ports, want) {
 		t.Fatalf("ports = %v, quiero %v", ports, want)
+	}
+
+	details := intersectListening(declared, listening)
+	want := []ListeningPort{listening[1], listening[0]}
+	if !reflect.DeepEqual(details, want) {
+		t.Fatalf("listening = %#v, quiero %#v", details, want)
 	}
 }
 
@@ -273,6 +307,13 @@ Id=systemd-journald.service
 	}
 	if want := []int{80, 443}; !reflect.DeepEqual(apache.Ports, want) {
 		t.Errorf("ports = %v, quiero %v", apache.Ports, want)
+	}
+	wantListening := []ListeningPort{
+		{Port: 80, Scope: ScopeTodas, Addresses: []string{"*"}},
+		{Port: 443, Scope: ScopeTodas, Addresses: []string{"0.0.0.0"}},
+	}
+	if !reflect.DeepEqual(apache.Listening, wantListening) {
+		t.Errorf("listening = %#v, quiero %#v", apache.Listening, wantListening)
 	}
 }
 

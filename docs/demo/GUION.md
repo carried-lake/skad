@@ -108,6 +108,20 @@ La TUI no abre Postgres: usa `demo/catalog.json`. La cabecera conserva
 Si el catálogo no se puede leer, la TUI muestra el aviso y no se queda en
 blanco.
 
+## Detección real (opcional)
+
+La grabación usa `--fixtures`, pero el binario ya detecta con Trivy cuando se
+omite ese flag. Para mostrarlo en vivo:
+
+```bash
+./scripts/install-trivy.sh
+go run ./cmd/tui
+```
+
+La cabecera muestra la fecha de la base de Trivy y `compras-mysql8` deja de
+mostrar `—`: pasa a `467/467` con la versión que corrige en cada CVE. Si no hay
+red, se usa el caché y se avisa; si Trivy no está, se vuelve al catálogo JSON.
+
 ## Si falla algo
 
 - **No arranca la TUI**: comprobar que se ejecuta desde la raíz del repo, donde
@@ -126,4 +140,5 @@ blanco.
 - La severidad es la urgencia de Debian, no una puntuación CVSS.
 - El estado se calculó al generar el snapshot con `dpkg --compare-versions`.
 - Los contenedores muestran imagen y tag; sin catálogo, `—`.
+- Los puertos muestran su ámbito: `80 (todas)`, `631 (loopback)`.
 - No hay sincronización en vivo ni llamadas de red durante la demo.

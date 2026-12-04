@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fabian/api-noticias-y-cves/internal/detect"
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
 	"github.com/fabian/api-noticias-y-cves/internal/store"
 )
@@ -45,6 +46,14 @@ const testMapping = `{
     "images": [],
     "ports": [80, 443],
     "catalog": true
+  },
+  "mysql": {
+    "label": "MySQL",
+    "sources": ["mysql-server"],
+    "units": ["mysql"],
+    "images": ["mysql"],
+    "ports": [3306],
+    "catalog": false
   }
 }`
 
@@ -123,11 +132,14 @@ func TestContratoJSONDelInventario(t *testing.T) {
 	inv := &discovery.Inventory{
 		Snapshot: "2026-12-03",
 		Services: []discovery.Service{{
-			Name:     "apache2",
-			Kind:     discovery.KindSystemd,
-			Version:  "2.4.66",
-			Product:  "apache2",
-			Ports:    []int{80},
+			Name:    "apache2",
+			Kind:    discovery.KindSystemd,
+			Version: "2.4.66",
+			Product: "apache2",
+			Ports:   []int{80},
+			Listening: []discovery.ListeningPort{{
+				Port: 80, Scope: discovery.ScopeTodas, Addresses: []string{"0.0.0.0"},
+			}},
 			CVEs:     0,
 			Reviewed: 261,
 			Unit:     "apache2.service",
@@ -161,11 +173,14 @@ func TestContratoJSONDelInventario(t *testing.T) {
 	if err := json.Unmarshal(top["services"], &services); err != nil {
 		t.Fatalf("services: %v", err)
 	}
-	want := []string{"name", "kind", "version", "product", "ports", "cves", "reviewed"}
+	want := []string{"name", "kind", "version", "product", "ports", "listening", "cves", "reviewed"}
 	for _, key := range want {
 		if _, ok := services[0][key]; !ok {
 			t.Fatalf("falta services[0].%s: %s", key, raw)
 		}
+	}
+	if got := string(services[0]["listening"]); !strings.Contains(got, `"scope":"todas"`) {
+		t.Fatalf("listening sin ámbito: %s", got)
 	}
 	for _, key := range []string{"unit", "image", "label", "mapped", "catalog"} {
 		if _, ok := services[0][key]; ok {
@@ -297,5 +312,129 @@ func TestLoadConSaverRotoAgregaWarning(t *testing.T) {
 	}
 	if bundle.Inventory == nil {
 		t.Fatal("el inventario debe seguir disponible")
+	}
+}
+
+func detectionRunner(t *testing.T, trivy []byte) *fakeRunner {
+	t.Helper()
+	return &fakeRunner{outputs: map[string][]byte{
+		"systemctl list-units": []byte(`[{"unit":"apache2.service","description":"Apache"}]`),
+		"systemctl show": []byte(`Id=apache2.service
+ExecStart={ path=/usr/sbin/apache2 ; argv[]=/usr/sbin/apache2 -k start ; }
+
+`),
+		"dpkg-query -W": []byte("apache2\tapache2\t2.4.71-1~deb13u1\n"),
+		"dpkg-query -S": []byte("apache2: /usr/sbin/apache2\n"),
+		"ss -ltnH":      []byte("LISTEN 0 511 0.0.0.0:80 0.0.0.0:*\n"),
+		"podman ps":     []byte(`[{"Names":["compras-mysql8"],"Image":"docker.io/library/mysql:8.0.31","State":"running","Ports":null}]`),
+		"trivy version": []byte(`{"Version":"0.77.0"}`),
+		"trivy rootfs":  trivy,
+		"trivy image":   trivy,
+	}}
+}
+
+func TestLoadConDeteccionTrivyMarcaElContenedor(t *testing.T) {
+	fixture, err := os.ReadFile("../detect/testdata/trivy-report.json")
+	if err != nil {
+		t.Fatalf("leer fixture de Trivy: %v", err)
+	}
+	cacheDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(cacheDir, "db"), 0o700); err != nil {
+		t.Fatalf("crear caché: %v", err)
+	}
+	metadata := `{"Version":2,"UpdatedAt":"2026-12-04T07:08:40Z"}`
+	if err := os.WriteFile(filepath.Join(cacheDir, "db", "metadata.json"), []byte(metadata), 0o600); err != nil {
+		t.Fatalf("escribir metadata: %v", err)
+	}
+
+	runner := detectionRunner(t, fixture)
+	bundle, err := Load(context.Background(), Options{
+		MappingPath: writeFile(t, "mapping.json", testMapping),
+		CatalogPath: writeFile(t, "catalog.json", testCatalog),
+		Runner:      runner,
+		Scanner: detect.NewScanner(detect.Options{
+			Runner:   runner,
+			CacheDir: cacheDir,
+		}),
+	})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	defer bundle.Close()
+
+	if bundle.Source != SourceTrivy {
+		t.Fatalf("origen = %q, quiero %q", bundle.Source, SourceTrivy)
+	}
+	if bundle.Snapshot != "2026-12-04" {
+		t.Fatalf("snapshot = %q", bundle.Snapshot)
+	}
+
+	var apache, mysql *discovery.Service
+	for i := range bundle.Inventory.Services {
+		service := &bundle.Inventory.Services[i]
+		switch service.Name {
+		case "apache2":
+			apache = service
+		case "compras-mysql8":
+			mysql = service
+		}
+	}
+	if apache == nil || mysql == nil {
+		t.Fatalf("servicios = %+v", bundle.Inventory.Services)
+	}
+	if !apache.Catalog || apache.CVEs == 0 {
+		t.Fatalf("apache = %+v", apache)
+	}
+	if !mysql.Catalog || mysql.CVEs == 0 || mysql.Reviewed == 0 {
+		t.Fatalf("mysql = %+v", mysql)
+	}
+
+	cves, err := bundle.Catalog.ByProducts(context.Background(), []string{"mysql"})
+	if err != nil {
+		t.Fatalf("ByProducts: %v", err)
+	}
+	if len(cves) != 3 {
+		t.Fatalf("CVEs de mysql = %d, quiero 3", len(cves))
+	}
+	if cves[0].FixedVersion == "" {
+		t.Fatalf("primera CVE sin versión que corrige: %+v", cves[0])
+	}
+}
+
+func TestLoadDeteccionFallaUsaCatalogoJSON(t *testing.T) {
+	runner := &fakeRunner{outputs: map[string][]byte{
+		"systemctl list-units": []byte(`[{"unit":"apache2.service","description":"Apache"}]`),
+		"systemctl show": []byte(`Id=apache2.service
+ExecStart={ path=/usr/sbin/apache2 ; argv[]=/usr/sbin/apache2 -k start ; }
+
+`),
+		"dpkg-query -W": []byte("apache2\tapache2\t2.4.66-1\n"),
+		"dpkg-query -S": []byte("apache2: /usr/sbin/apache2\n"),
+		"ss -ltnH":      []byte("LISTEN 0 511 0.0.0.0:80 0.0.0.0:*\n"),
+		"podman ps":     []byte(`[]`),
+	}}
+
+	bundle, err := Load(context.Background(), Options{
+		MappingPath: writeFile(t, "mapping.json", testMapping),
+		CatalogPath: writeFile(t, "catalog.json", testCatalog),
+		Runner:      runner,
+		Scanner:     detect.NewScanner(detect.Options{Runner: runner, CacheDir: t.TempDir()}),
+	})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	defer bundle.Close()
+
+	if bundle.Source != SourceFixtures {
+		t.Fatalf("origen = %q, quiero %q", bundle.Source, SourceFixtures)
+	}
+	found := false
+	for _, warning := range bundle.Warnings {
+		if strings.Contains(warning, "Trivy") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("falta el warning de Trivy: %v", bundle.Warnings)
 	}
 }

@@ -260,12 +260,8 @@ func (m Model) renderDetail(width, height int) string {
 	lines = append(lines, m.field("Producto", product, contentW))
 
 	ports := "—"
-	if len(service.Ports) > 0 {
-		parts := make([]string, 0, len(service.Ports))
-		for _, port := range service.Ports {
-			parts = append(parts, fmt.Sprintf("%d", port))
-		}
-		ports = strings.Join(parts, ", ")
+	if labels := service.PortLabels(); len(labels) > 0 {
+		ports = strings.Join(labels, ", ")
 	}
 	lines = append(lines, m.field("Puertos", ports, contentW))
 

@@ -99,7 +99,7 @@ func printInventory(w io.Writer, bundle *inventory.Bundle) {
 			service.Kind,
 			orDash(discovery.ShortVersion(service.Version)),
 			orDash(service.Product),
-			formatPorts(service.Ports),
+			formatPorts(service.PortLabels()),
 			counts,
 		)
 	}
@@ -121,13 +121,9 @@ func orDash(value string) string {
 	return value
 }
 
-func formatPorts(ports []int) string {
+func formatPorts(ports []string) string {
 	if len(ports) == 0 {
 		return "—"
 	}
-	parts := make([]string, 0, len(ports))
-	for _, port := range ports {
-		parts = append(parts, fmt.Sprintf("%d", port))
-	}
-	return strings.Join(parts, ",")
+	return strings.Join(ports, ",")
 }

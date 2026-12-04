@@ -104,20 +104,13 @@ hallazgos nuevos, resueltos y cambiados.
 
 ### Requirement: Filtro de severidad configurable
 
-La TUI SHALL filtrar los hallazgos por un nivel mínimo de severidad
-configurable, con ALTA por defecto y los niveles, en orden, CRÍTICA, ALTA,
-MEDIA, BAJA y TODAS. El nivel SHALL configurarse con `--min-severity=<nivel>`
-en `tui` e `inventory` o con la variable `TUI_MIN_SEVERITY`, y el flag SHALL
-ganar sobre la variable. Un valor inválido SHALL impedir el arranque con un
-mensaje que nombre el flag o la variable. El nivel activo SHALL verse siempre
-en la cabecera, la tecla `s` SHALL rotarlo en caliente y el footer y la ayuda
-SHALL documentarla. Los hallazgos ocultos SHALL resumirse al pie de cada lista
-por severidad, sin desaparecer sin aviso. Un hallazgo en KEV o con noticia de
-explotación SHALL mostrarse siempre, con una marca que explique por qué
-aparece. Los hallazgos sin severidad SHALL ocultarse salvo con nivel TODAS y
-SHALL contarse aparte. `inventory --json` SHALL aceptar el mismo flag y
-agregar a los totales cuántos hallazgos quedaron ocultos por nivel. La lista
-SHALL hacer scroll dentro de su panel, sin paginar ni cortar filas.
+La TUI SHALL filtrar por un nivel mínimo de severidad configurable, con ALTA
+por defecto: CRÍTICA, ALTA, MEDIA, BAJA y TODAS. El nivel SHALL configurarse
+con `--min-severity=<nivel>` en `tui` e `inventory` o con `TUI_MIN_SEVERITY`,
+y el flag SHALL ganar. Un valor inválido SHALL impedir el arranque con un
+mensaje que nombre el flag o la variable. El nivel activo SHALL verse en la
+cabecera, la tecla `s` SHALL rotarlo en caliente y el footer y la ayuda SHALL
+documentarla.
 
 #### Scenario: Arranque sin configuración
 
@@ -143,6 +136,14 @@ SHALL hacer scroll dentro de su panel, sin paginar ni cortar filas.
 - **THEN** el nivel rota de CRÍTICA a ALTA, MEDIA, BAJA, TODAS y de vuelta a CRÍTICA
 - **AND** la cabecera y la línea de ocultos se recalculan
 
+### Requirement: Visibilidad de hallazgos filtrados
+
+La TUI SHALL resumir al pie de cada lista los hallazgos ocultos por severidad,
+sin hacerlos desaparecer sin aviso. Un hallazgo en KEV o con noticia de
+explotación SHALL mostrarse siempre, con una marca que explique por qué
+aparece. Los hallazgos sin severidad SHALL ocultarse salvo con nivel TODAS y
+SHALL contarse aparte.
+
 #### Scenario: Excepción de KEV
 
 - **WHEN** un CVE de severidad MEDIA está en KEV y el nivel es ALTA
@@ -153,6 +154,12 @@ SHALL hacer scroll dentro de su panel, sin paginar ni cortar filas.
 
 - **WHEN** hay hallazgos por debajo del umbral
 - **THEN** una línea al pie de cada lista los cuenta por severidad, por ejemplo "12 medias · 30 bajas · 5 sin severidad ocultas (s para cambiar)"
+
+### Requirement: Totales y navegación del filtro
+
+`inventory --json` SHALL aceptar el mismo flag de severidad y agregar a los
+totales cuántos hallazgos quedaron ocultos por nivel. La lista SHALL hacer
+scroll dentro de su panel, sin paginar ni cortar filas.
 
 #### Scenario: Totales ocultos en JSON
 
