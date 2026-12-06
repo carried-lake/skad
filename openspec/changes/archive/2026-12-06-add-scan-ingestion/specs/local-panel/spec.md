@@ -46,13 +46,12 @@ y `cve_id` ascendente, y SHALL tener como máximo 100 filas.
 
 ### Requirement: Frescura y sync manual
 
-El panel SHALL mostrar la última corrida de sincronización de CVEs registrada en
-`sync_runs` y SHALL distinguir nunca sincronizado, última corrida correcta y
-última corrida fallida. Además, SHALL mostrar por host la frescura del último
-escaneo ingerido: fecha del escaneo, servicios mapeados y sin mapear, y la fecha
-de cada fuente informada por el escáner, separada de la frescura global de CVEs.
-`POST /panel/sync` SHALL disparar una ingesta manual de CVEs, registrar su
-resultado en `sync_runs` y no duplicar una ingesta ya en curso.
+El panel SHALL mostrar la última corrida de sync de CVEs desde `sync_runs`,
+distinguiendo nunca sincronizado, corrida correcta y corrida fallida. También
+SHALL mostrar por host la frescura del último escaneo: fecha, mapeados/sin
+mapear y fecha de cada fuente, separada de la sync global de CVEs. `POST
+/panel/sync` SHALL disparar una sync manual, registrarla en `sync_runs` y no
+duplicar una ya en curso.
 
 #### Scenario: Sin sincronizaciones
 
