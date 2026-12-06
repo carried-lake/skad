@@ -11,6 +11,25 @@ estado por fase en [`ROADMAP.md`](ROADMAP.md).
 Ordenado por prioridad. Un ítem no se marca hecho sin evidencia: test que falla
 antes, test que pasa después o comando ejecutado con su salida.
 
+## C10: escáner nativo en Windows
+
+Implementado 2026-12-06 con el change `add-windows-scanner` (descubrimiento
+nativo, MSRC, fixtures, TUI y CI de compilación cruzada). La verificación
+automática está verde; falta la aceptación manual en hardware real.
+
+### [ ] Aceptación manual en VM Windows 11 amd64
+
+- **Alcance:** ejecutar `tui.exe inventory --json`, la TUI, `--fixtures
+  --distro=windows`, `triage` y dos escaneos para el diff; repetir una corrida
+  sin administrador. Guardar comandos y salida como evidencia.
+- **Fuera de alcance:** portar el panel/Postgres a Windows, escaneo remoto,
+  Windows Containers, WSL y CVEs de software no-Microsoft u Office/M365.
+- **Criterio de aceptación:** servicios, software y puertos aparecen con
+  `distro=windows` y `package_backend=registry`; MSRC cuenta CVEs por build;
+  sin administrador la revisión SSH se declara incompleta y el inventario sigue.
+- **Prerrequisito:** C9.
+- **Nota:** no bloquea el resto de F4/F5; es la evidencia pendiente de C10.
+
 ## F7: ingestión de escaneos en el servidor
 
 Cerrado 2026-12-06 con el change `add-scan-ingestion`. Cerró la parte pendiente

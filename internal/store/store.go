@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -107,13 +108,23 @@ type Store interface {
 
 // DefaultPath devuelve el archivo SQLite local del escáner.
 func DefaultPath() (string, error) {
-	if dir := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); dir != "" {
-		return filepath.Join(dir, "api-noticias-y-cves", "scans.db"), nil
-	}
-
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("store: resolver el directorio de datos: %w", err)
 	}
-	return filepath.Join(home, ".local", "share", "api-noticias-y-cves", "scans.db"), nil
+	return defaultPath(runtime.GOOS, os.Getenv, home), nil
+}
+
+// defaultPath resuelve la ruta por SO; es pura para poder testear Windows.
+func defaultPath(goos string, getenv func(string) string, home string) string {
+	if goos == "windows" {
+		if dir := strings.TrimSpace(getenv("LocalAppData")); dir != "" {
+			return filepath.Join(dir, "api-noticias-y-cves", "scans.db")
+		}
+		return filepath.Join(home, "AppData", "Local", "api-noticias-y-cves", "scans.db")
+	}
+	if dir := strings.TrimSpace(getenv("XDG_DATA_HOME")); dir != "" {
+		return filepath.Join(dir, "api-noticias-y-cves", "scans.db")
+	}
+	return filepath.Join(home, ".local", "share", "api-noticias-y-cves", "scans.db")
 }

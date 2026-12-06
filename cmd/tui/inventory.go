@@ -38,7 +38,7 @@ func demoOptions(fs *flag.FlagSet) demoFlags {
 		CatalogPath: fs.String("catalog", inventory.DefaultCatalogPath, "ruta del catálogo JSON"),
 		DBPath:      fs.String("db", "", "archivo SQLite para el historial (por defecto en el directorio de datos)"),
 		MinSeverity: fs.String("min-severity", "", "severidad mínima: critica, alta, media, baja o todas (default ALTA)"),
-		Distro:      fs.String("distro", "", "familia de distro: auto, debian o arch (DISTRO)"),
+		Distro:      fs.String("distro", "", "familia de distro: auto, debian, arch o windows (DISTRO)"),
 		Host:        fs.String("host", "", "host del escaneo (por defecto el hostname de la máquina)"),
 	}
 }
@@ -96,6 +96,7 @@ func runInventory(args []string) int {
 		Distro:          distro,
 		CatalogExplicit: flagWasSet(fs, "catalog"),
 		Saver:           local,
+		CacheStore:      local,
 		Enricher:        newEnricher(local, *flags.Fixtures),
 		News:            newNews(local, *flags.Fixtures),
 		Exposure:        &exposure.Options{},

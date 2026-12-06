@@ -17,6 +17,7 @@ import (
 	"github.com/fabian/api-noticias-y-cves/internal/enrich"
 	"github.com/fabian/api-noticias-y-cves/internal/exposure"
 	"github.com/fabian/api-noticias-y-cves/internal/history"
+	"github.com/fabian/api-noticias-y-cves/internal/msrc"
 	"github.com/fabian/api-noticias-y-cves/internal/news"
 	"github.com/fabian/api-noticias-y-cves/internal/priority"
 	"github.com/fabian/api-noticias-y-cves/internal/store"
@@ -24,9 +25,11 @@ import (
 
 // Rutas por defecto de los artefactos de la demo.
 const (
-	DefaultMappingPath = "demo/mapping.json"
-	DefaultCatalogPath = "demo/catalog.json"
-	DefaultFixturePath = "demo/host-fixtures.json"
+	DefaultMappingPath        = "demo/mapping.json"
+	DefaultCatalogPath        = "demo/catalog.json"
+	DefaultFixturePath        = "demo/host-fixtures.json"
+	DefaultWindowsFixturePath = "demo/windows-fixtures.json"
+	DefaultMSRCFixturePath    = "demo/msrc-fixtures.json"
 )
 
 // Orígenes del catálogo cargado.
@@ -34,6 +37,7 @@ const (
 	SourceFixtures = "fixtures"
 	SourceTrivy    = "trivy"
 	SourceCatalog  = "catalog"
+	SourceMSRC     = "msrc"
 	SourceNone     = "none"
 )
 
@@ -43,9 +47,13 @@ type Options struct {
 	CatalogPath string
 	// FixturePath apunta al host sintético de la demo.
 	FixturePath string
+	// WindowsFixturePath apunta al host Windows sintético.
+	WindowsFixturePath string
+	// MSRCFixturePath apunta al catálogo MSRC sintético.
+	MSRCFixturePath string
 	// Fixtures fuerza el host y el catálogo JSON de demo/.
 	Fixtures bool
-	// Distro fuerza la familia: auto (vacío), debian o arch.
+	// Distro fuerza la familia: auto (vacío), debian, arch o windows.
 	Distro string
 	// CatalogExplicit indica que el usuario pasó --catalog.
 	CatalogExplicit bool
@@ -53,6 +61,8 @@ type Options struct {
 	Runner discovery.Runner
 	// Scanner permite inyectar Trivy en los tests; nil usa el binario real.
 	Scanner *detect.Scanner
+	// CacheStore guarda el caché MSRC; nil desactiva el caché de esa fuente.
+	CacheStore CacheStore
 	// Saver persiste el escaneo al terminar; nil desactiva el historial.
 	Saver Saver
 	// Enricher agrega KEV y EPSS; nil desactiva el enriquecimiento.
@@ -75,6 +85,12 @@ type Options struct {
 type Saver interface {
 	SaveScan(ctx context.Context, scan store.Scan) (int64, error)
 	LatestScan(ctx context.Context) (*store.Scan, error)
+}
+
+// CacheStore es la parte de store.Store que usa MSRC para su caché diario.
+type CacheStore interface {
+	Cache(ctx context.Context, name string) (*store.Cache, error)
+	SaveCache(ctx context.Context, entry store.Cache) error
 }
 
 // Bundle es el resultado de Load: inventario + catálogo listo para consultar.
@@ -185,7 +201,13 @@ func Load(ctx context.Context, opts Options) (*Bundle, error) {
 		return nil, err
 	}
 
-	inv, err := discovery.DiscoverWith(ctx, runner, mapping, selection)
+	var inv *discovery.Inventory
+	var windowsData discovery.WindowsData
+	if selection.Family == discovery.FamilyWindows {
+		inv, windowsData, err = discoverWindowsInventory(ctx, opts, mapping, selection)
+	} else {
+		inv, err = discovery.DiscoverWith(ctx, runner, mapping, selection)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -200,9 +222,13 @@ func Load(ctx context.Context, opts Options) (*Bundle, error) {
 	}
 
 	if opts.Fixtures {
-		if err := bundle.loadCatalog(ctx, opts, SourceFixtures); err != nil {
+		if selection.Family == discovery.FamilyWindows {
+			bundle.loadWindowsDetection(ctx, opts, windowsData, true)
+		} else if err := bundle.loadCatalog(ctx, opts, SourceFixtures); err != nil {
 			return nil, err
 		}
+	} else if selection.Family == discovery.FamilyWindows {
+		bundle.loadWindowsDetection(ctx, opts, windowsData, false)
 	} else if err := bundle.loadDetect(ctx, opts, mapping); err != nil {
 		bundle.Warnings = append(bundle.Warnings,
 			"detección Trivy no disponible: "+err.Error())
@@ -213,7 +239,7 @@ func Load(ctx context.Context, opts Options) (*Bundle, error) {
 
 	bundle.enrich(ctx, opts.Enricher)
 	bundle.loadNews(ctx, opts.News)
-	bundle.reviewExposure(ctx, opts.Exposure, runner)
+	bundle.reviewExposure(ctx, fixtureExposure(opts, selection.Family), runner)
 	bundle.buildPriority(ctx, opts)
 
 	if opts.Saver != nil {
@@ -227,6 +253,12 @@ func Load(ctx context.Context, opts Options) (*Bundle, error) {
 // resolveSelection usa el host de fixtures o detecta la familia del host real.
 func resolveSelection(ctx context.Context, opts Options) (discovery.Runner, discovery.Selection, error) {
 	if opts.Fixtures {
+		if strings.EqualFold(opts.Distro, discovery.DistroWindows) {
+			return nil, discovery.Selection{
+				Family: discovery.FamilyWindows,
+				Source: discovery.SourceFixtures,
+			}, nil
+		}
 		runner := opts.Runner
 		if runner == nil {
 			path := opts.FixturePath
@@ -255,6 +287,103 @@ func resolveSelection(ctx context.Context, opts Options) (discovery.Runner, disc
 		return nil, discovery.Selection{}, err
 	}
 	return runner, selection, nil
+}
+
+// discoverWindowsInventory usa fixtures o el colector nativo; fuera de Windows
+// el error conserva ErrWindowsOnly y sugiere la demo.
+func discoverWindowsInventory(ctx context.Context, opts Options, mapping *discovery.Mapping, selection discovery.Selection) (*discovery.Inventory, discovery.WindowsData, error) {
+	if opts.Fixtures {
+		path := opts.WindowsFixturePath
+		if path == "" {
+			path = DefaultWindowsFixturePath
+		}
+		data, err := discovery.LoadWindowsFixture(path)
+		if err != nil {
+			return nil, data, err
+		}
+		inv, err := discovery.DiscoverWindowsWith(ctx, data, mapping)
+		if err != nil {
+			return nil, data, err
+		}
+		inv.PackageSource = discovery.SourceFixtures
+		return inv, data, nil
+	}
+
+	inv, data, err := discovery.DiscoverWindowsData(ctx, mapping)
+	if err != nil {
+		return nil, data, fmt.Errorf("%w (usá --fixtures --distro=windows para la demo)", err)
+	}
+	if strings.EqualFold(selection.Source, discovery.SourceOverride) {
+		inv.PackageSource = discovery.SourceOverride
+	} else {
+		inv.PackageSource = discovery.SourceGOOS
+	}
+	return inv, data, nil
+}
+
+// loadWindowsDetection carga MSRC o el catálogo explícito; nunca usa Trivy ni el
+// catálogo Debian, y ante un fallo de MSRC deja el host sin conteos.
+func (b *Bundle) loadWindowsDetection(ctx context.Context, opts Options, data discovery.WindowsData, fixtures bool) {
+	if opts.CatalogExplicit {
+		b.Warnings = append(b.Warnings,
+			"catálogo explícito: puede no corresponder a Windows")
+		if err := b.loadCatalog(ctx, opts, SourceCatalog); err != nil {
+			b.degradeMSRC(err)
+		}
+		return
+	}
+
+	line, err := msrc.ProductLine(data.Host.ProductName, data.Host.DisplayVersion)
+	if err != nil {
+		b.degradeMSRC(err)
+		return
+	}
+	architecture, err := msrc.Architecture(data.Host.Architecture)
+	if err != nil {
+		b.degradeMSRC(err)
+		return
+	}
+
+	dataset, err := b.msrcDataset(ctx, opts, line, architecture, fixtures)
+	if err != nil {
+		b.degradeMSRC(err)
+		return
+	}
+	detection, err := msrc.BuildCatalog(dataset, data.Host.Build)
+	if err != nil {
+		b.degradeMSRC(err)
+		return
+	}
+	counts, err := detection.Counts(ctx)
+	if err != nil {
+		b.degradeMSRC(err)
+		return
+	}
+	b.use(detection, counts, SourceMSRC)
+	b.Sources = append(b.Sources, store.Source{Name: SourceMSRC, UpdatedAt: dataset.FetchedAt})
+}
+
+func (b *Bundle) msrcDataset(ctx context.Context, opts Options, line, architecture string, fixtures bool) (msrc.Dataset, error) {
+	if fixtures {
+		path := opts.MSRCFixturePath
+		if path == "" {
+			path = DefaultMSRCFixturePath
+		}
+		fixture, err := msrc.LoadFixture(path)
+		if err != nil {
+			return msrc.Dataset{}, err
+		}
+		return fixture.Dataset(line, architecture)
+	}
+	client := msrc.NewClient(msrc.HTTPDownloader{}, opts.CacheStore)
+	return client.Fetch(ctx, line, architecture)
+}
+
+func (b *Bundle) degradeMSRC(err error) {
+	b.Warnings = append(b.Warnings, "MSRC no disponible: "+err.Error()+"; el host queda sin datos de CVEs")
+	if b.Inventory != nil {
+		b.Inventory.SetCounts(nil)
+	}
 }
 
 // loadFallbackCatalog respeta --catalog explícito y evita el catálogo Debian en
@@ -589,6 +718,19 @@ func cveEvidence(cve catalog.CVE) string {
 	return cve.CVEID + " · corrige " + cve.FixedVersion
 }
 
+// fixtureExposure evita I/O del host en la demo Windows: conserva las
+// revisiones por puerto pero desactiva SSH.
+func fixtureExposure(opts Options, family string) *exposure.Options {
+	if !opts.Fixtures || family != discovery.FamilyWindows || opts.Exposure == nil {
+		return opts.Exposure
+	}
+	settings := *opts.Exposure
+	settings.Keys = exposure.NoKeys{}
+	settings.Access = exposure.NoAccess{}
+	settings.Runner = nil
+	return &settings
+}
+
 // reviewExposure ejecuta las revisiones del host y degrada sus avisos.
 func (b *Bundle) reviewExposure(ctx context.Context, opts *exposure.Options, runner discovery.Runner) {
 	if opts == nil {
@@ -670,7 +812,7 @@ func (b *Bundle) enrich(ctx context.Context, enricher *enrich.Enricher) {
 	}
 	if result != nil {
 		b.Catalog = enrich.Wrap(b.Catalog, result.Marks)
-		b.Sources = append([]store.Source{}, result.Sources...)
+		b.Sources = append(b.Sources, result.Sources...)
 		b.Warnings = append(b.Warnings, result.Warnings...)
 	}
 }

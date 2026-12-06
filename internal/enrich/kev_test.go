@@ -69,8 +69,8 @@ func TestParseKEVDemoFixture(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseKEV: %v", err)
 	}
-	if len(catalog.Entries) != 3 {
-		t.Fatalf("entradas = %d, quiero 3", len(catalog.Entries))
+	if len(catalog.Entries) != 4 {
+		t.Fatalf("entradas = %d, quiero 4", len(catalog.Entries))
 	}
 	entry, ok := catalog.Entries["CVE-2024-38475"]
 	if !ok {
@@ -78,5 +78,8 @@ func TestParseKEVDemoFixture(t *testing.T) {
 	}
 	if entry.DateAdded != time.Date(2025, 5, 1, 0, 0, 0, 0, time.UTC) {
 		t.Fatalf("fecha de alta = %v", entry.DateAdded)
+	}
+	if _, ok := catalog.Entries["CVE-2026-0001"]; !ok {
+		t.Fatal("falta la CVE Windows de la demo")
 	}
 }

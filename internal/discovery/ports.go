@@ -22,6 +22,8 @@ type ListeningPort struct {
 	Port      int      `json:"port"`
 	Scope     string   `json:"scope"`
 	Addresses []string `json:"addresses"`
+	// PIDs dueños del socket en Windows; no forma parte del contrato JSON.
+	PIDs []uint32 `json:"-"`
 }
 
 // parseListening lee `ss -ltnH` y devuelve los puertos TCP en escucha, sin

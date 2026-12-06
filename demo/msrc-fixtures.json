@@ -1,0 +1,52 @@
+{
+  "fetched_at": "2026-12-06T10:00:00Z",
+  "vulnerabilities": [
+    {
+      "cveNumber": "CVE-2026-0001",
+      "cveTitle": "Windows 11 elevación de privilegios en el kernel",
+      "severity": "Critical",
+      "baseScore": 9.8,
+      "releaseDate": "2026-11-12T08:00:00Z",
+      "exploited": false
+    },
+    {
+      "cveNumber": "CVE-2026-0002",
+      "cveTitle": "Windows 11 denegación de servicio en el spooler",
+      "severity": "Important",
+      "baseScore": 7.5,
+      "releaseDate": "2026-10-08T08:00:00Z",
+      "exploited": false
+    },
+    {
+      "cveNumber": "CVE-2026-0003",
+      "cveTitle": "Aplicación Microsoft sin build numérico",
+      "severity": "Moderate",
+      "baseScore": 5.5,
+      "releaseDate": "2026-09-08T08:00:00Z",
+      "exploited": false
+    }
+  ],
+  "affected_products": [
+    {
+      "cveNumber": "CVE-2026-0001",
+      "baseProductName": "Windows 11 Version 24H2",
+      "architecture": "x64",
+      "fixedBuildNumber": "26100.2000",
+      "article": "5000001"
+    },
+    {
+      "cveNumber": "CVE-2026-0002",
+      "baseProductName": "Windows 11 Version 24H2",
+      "architecture": "x64",
+      "fixedBuildNumber": "26100.1000",
+      "article": "5000002"
+    },
+    {
+      "cveNumber": "CVE-2026-0003",
+      "baseProductName": "Windows 11 Version 24H2",
+      "architecture": "x64",
+      "fixedBuildNumber": "https://support.microsoft.com/help/5000003",
+      "article": "5000003"
+    }
+  ]
+}

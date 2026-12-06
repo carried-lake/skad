@@ -591,6 +591,10 @@ func (m Model) renderDetail(width, height int) string {
 	)
 	if service.Kind == discovery.KindContainer {
 		lines = append(lines, m.field("Imagen", orDash(service.Image), contentW))
+	} else if service.Kind == discovery.KindWindowsService {
+		lines = append(lines, m.field("Servicio", orDash(service.Unit), contentW))
+	} else if service.Kind == discovery.KindWindowsHost {
+		lines = append(lines, m.field("Host", orDash(service.Unit), contentW))
 	} else {
 		lines = append(lines, m.field("Unidad", orDash(service.Unit), contentW))
 	}
@@ -617,6 +621,8 @@ func (m Model) renderDetail(width, height int) string {
 		state = "— · sin mapeo"
 	case service.Catalog:
 		state = fmt.Sprintf("%d afectan / %d revisadas", service.CVEs, service.Reviewed)
+	case service.Kind == discovery.KindWindowsHost || service.Kind == discovery.KindWindowsService:
+		state = "— · sin datos"
 	}
 	stateLine := styleMuted.Render("Estado: ") + state
 	if service.Catalog && service.CVEs == 0 {
@@ -655,6 +661,10 @@ func (m Model) renderDetail(width, height int) string {
 	switch {
 	case !service.Mapped:
 		lines = append(lines, styleMuted.Render("Sin mapeo: este servicio no está en el catálogo curado."))
+	case !service.Catalog && service.Kind == discovery.KindWindowsHost:
+		lines = append(lines, styleMuted.Render("Sin datos: la fuente MSRC no está disponible."))
+	case !service.Catalog && service.Kind == discovery.KindWindowsService:
+		lines = append(lines, styleMuted.Render("Sin datos de CVEs para este software."))
 	case !service.Catalog:
 		lines = append(lines, styleMuted.Render("Sin catálogo para este producto."))
 	case len(cves) == 0:

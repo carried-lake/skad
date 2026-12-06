@@ -2,7 +2,7 @@
   "title": "CISA Catalog of Known Exploited Vulnerabilities",
   "catalogVersion": "2026.12.03",
   "dateReleased": "2026-12-03T17:50:29.3601Z",
-  "count": 3,
+  "count": 4,
   "vulnerabilities": [
     {
       "cveID": "CVE-2024-38475",
@@ -51,6 +51,19 @@
       "cwes": [
         "CWE-330"
       ]
+    },
+    {
+      "cveID": "CVE-2026-0001",
+      "vendorProject": "Microsoft",
+      "product": "Windows 11",
+      "vulnerabilityName": "Microsoft Windows Kernel Privilege Elevation Vulnerability",
+      "dateAdded": "2026-11-20",
+      "shortDescription": "Microsoft Windows 11 contains a privilege elevation vulnerability in the kernel that allows a local attacker to gain SYSTEM privileges.",
+      "requiredAction": "Apply mitigations per vendor instructions or discontinue use of the product if mitigations are unavailable.",
+      "dueDate": "2026-12-11",
+      "knownRansomwareCampaignUse": "Unknown",
+      "forensicTriage": "No",
+      "notes": "Demo Windows fixture. No corresponde a una CVE real."
     }
   ]
 }

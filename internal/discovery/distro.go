@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 )
 
@@ -11,17 +12,20 @@ import (
 const (
 	FamilyDebian  = "debian"
 	FamilyArch    = "arch"
+	FamilyWindows = "windows"
 	FamilyUnknown = "unknown"
 
-	DistroAuto   = "auto"
-	DistroDebian = "debian"
-	DistroArch   = "arch"
+	DistroAuto    = "auto"
+	DistroDebian  = "debian"
+	DistroArch    = "arch"
+	DistroWindows = "windows"
 )
 
 // Orígenes de la selección de familia.
 const (
 	SourceOSRelease = "os-release"
 	SourceOverride  = "override"
+	SourceGOOS      = "goos"
 	SourceProbe     = "probe"
 	SourceFixtures  = "fixtures"
 )
@@ -44,14 +48,16 @@ type Selection struct {
 }
 
 // DetectOptions controla la detección. OSRelease permite inyectar el contenido
-// para los tests; vacío lee OSReleasePath (o /etc/os-release).
+// para los tests; vacío lee OSReleasePath (o /etc/os-release). GOOS vacío usa
+// runtime.GOOS.
 type DetectOptions struct {
 	Override      string
+	GOOS          string
 	OSReleasePath string
 	OSRelease     []byte
 }
 
-// Detect aplica override, /etc/os-release y probe, en ese orden.
+// Detect aplica override, GOOS, /etc/os-release y probe, en ese orden.
 func Detect(ctx context.Context, runner Runner, opts DetectOptions) (Selection, error) {
 	override := strings.ToLower(strings.TrimSpace(opts.Override))
 	switch override {
@@ -60,9 +66,19 @@ func Detect(ctx context.Context, runner Runner, opts DetectOptions) (Selection, 
 		return selection(FamilyDebian, SourceOverride), nil
 	case DistroArch:
 		return selection(FamilyArch, SourceOverride), nil
+	case DistroWindows:
+		return selection(FamilyWindows, SourceOverride), nil
 	default:
 		return Selection{}, fmt.Errorf(
-			"discovery: --distro/DISTRO inválido: %q (valores: auto, debian, arch)", opts.Override)
+			"discovery: --distro/DISTRO inválido: %q (valores: auto, debian, arch, windows)", opts.Override)
+	}
+
+	goos := opts.GOOS
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	if strings.EqualFold(goos, "windows") {
+		return selection(FamilyWindows, SourceGOOS), nil
 	}
 
 	data := opts.OSRelease

@@ -1,0 +1,41 @@
+{
+  "host": {
+    "product_name": "Windows 11 Pro",
+    "display_version": "24H2",
+    "build": "26100.1500",
+    "architecture": "x64",
+    "edition": "Professional"
+  },
+  "services": [
+    {
+      "name": "sshd",
+      "display_name": "OpenSSH SSH Server",
+      "state": "running",
+      "image_path": "C:\\Program Files\\OpenSSH\\sshd.exe",
+      "pid": 1234
+    },
+    {
+      "name": "Spooler",
+      "display_name": "Print Spooler",
+      "state": "running",
+      "image_path": "C:\\Windows\\System32\\spoolsv.exe",
+      "pid": 4321
+    }
+  ],
+  "software": [
+    {
+      "name": "OpenSSH for Windows",
+      "version": "9.5.0.0",
+      "publisher": "Microsoft",
+      "install_location": "C:\\Program Files\\OpenSSH"
+    }
+  ],
+  "listeners": [
+    {
+      "port": 22,
+      "address": "0.0.0.0",
+      "pid": 1234
+    }
+  ],
+  "warnings": []
+}

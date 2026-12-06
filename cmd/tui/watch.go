@@ -73,6 +73,7 @@ func watchCommand(args []string, out, errOut io.Writer) int {
 				Distro:          opts.Distro,
 				CatalogExplicit: opts.CatalogExplicit,
 				Saver:           local,
+				CacheStore:      local,
 				Enricher:        newEnricher(local, opts.Fixtures),
 				News:            newNews(local, opts.Fixtures),
 				Exposure:        &exposure.Options{},

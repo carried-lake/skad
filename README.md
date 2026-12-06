@@ -13,9 +13,10 @@ cursor, backfill de CVEs viejas y dos comandos de demo local (`inventory` y
 del host (Telnet, SSH sin uso y servicios en todas las interfaces). La detección
 usa Trivy (host y contenedores) y cae al catálogo JSON de `demo/` con
 `--fixtures`, en Debian sin Trivy o con `--catalog` explícito. El descubrimiento
-de paquetes es nativo en Debian (`dpkg`) y Arch (`pacman`), con detección de la
-familia, override `--distro=auto|debian|arch` y `DISTRO`. El inventario local
-distingue el ámbito de escucha de cada puerto (`loopback`, `red` o `todas`).
+de paquetes es nativo en Debian (`dpkg`), Arch (`pacman`) y Windows (registro y
+SCM), con detección de la familia, override `--distro=auto|debian|arch|windows`
+y `DISTRO`. El inventario local distingue el ámbito de escucha de cada puerto
+(`loopback`, `red` o `todas`). En Windows la detección de CVEs usa MSRC.
 
 El proyecto está en construcción: la API, los syncs, el enriquecimiento de CVEs,
 el matching de la watchlist y el panel local (F3) funcionan. El panel permite
@@ -254,12 +255,14 @@ Schedulers:
 
 Antes de leer paquetes, el inventario detecta la familia en este orden:
 
-1. Override explícito `--distro=debian|arch` o `DISTRO=debian|arch`. El flag
-   gana sobre la variable.
-2. `/etc/os-release`: `ID` e `ID_LIKE`. Se reconocen Debian/Ubuntu/Linux Mint y
+1. Override explícito `--distro=debian|arch|windows` o
+   `DISTRO=debian|arch|windows`. El flag gana sobre la variable.
+2. `GOOS`: si el binario corre en Windows, la familia es `windows` y el backend
+   es el registro (`package_backend=registry`).
+3. `/etc/os-release`: `ID` e `ID_LIKE`. Se reconocen Debian/Ubuntu/Linux Mint y
    Arch/CachyOS/Manjaro/EndeavourOS/Artix.
-3. Probe de `dpkg-query --version` y luego `pacman --version`.
-4. Si nada responde, la familia queda `unknown`: el inventario sigue con
+4. Probe de `dpkg-query --version` y luego `pacman --version`.
+5. Si nada responde, la familia queda `unknown`: el inventario sigue con
    systemd, puertos y contenedores, sin versiones y con un aviso.
 
 Debian se lee con `dpkg-query -W`/`-S` (sin cambios). Arch se lee con `pacman
@@ -269,14 +272,63 @@ de Arch (`apache`, `httpd`, `sshd`, `smbd`, `cupsd`, `mariadbd`, etc.) sin
 duplicar productos ni CVEs.
 
 `inventory --json` agrega `distro`, `package_backend` y `package_source`
-(`os-release`, `override`, `probe` o `fixtures`) sin quitar campos. La cabecera
-de la TUI muestra `arch/pacman`, `debian/dpkg` o `fixtures/debian`.
+(`os-release`, `goos`, `override`, `probe` o `fixtures`) sin quitar campos. La
+cabecera de la TUI muestra `arch/pacman`, `debian/dpkg`, `windows/registry` o
+sus variantes de fixtures.
 
 Con `--fixtures` el inventario es determinista: usa el host Debian sintético de
 `demo/host-fixtures.json` (unidades, sistema, paquetes, dueños, sockets y
 contenedores) y no ejecuta comandos de descubrimiento del host real, sin
 importar el SO. `skad --demo` es la única vía que fuerza fixtures; `skad --run`
 usa siempre el backend nativo.
+
+### Windows nativo
+
+`cmd/tui` corre en Windows 10 22H2, Windows 11 y Windows Server 2019/2022/2025
+(x64 y ARM64) sin CGO. El descubrimiento es nativo, no remoto:
+
+- servicios Win32 en ejecución desde el Service Control Manager (SCM), con
+  nombre, estado, ejecutable y PID; se excluyen drivers y servicios detenidos;
+- software instalado desde las claves `Uninstall` de `HKLM` de 64 bits,
+  `WOW6432Node` y `HKCU`, que resuelve versiones y aliases del mapping;
+- sockets TCP en escucha IPv4/IPv6 con `GetExtendedTcpTable` y PID dueño;
+- producto host `windows` con versión, build (`CurrentBuildNumber` + `UBR`),
+  arquitectura y CPE.
+
+Compilación y ejecución en una máquina Windows:
+
+```powershell
+go build -o tui.exe ./cmd/tui
+.\tui.exe inventory --json
+.\tui.exe inventory --distro=windows
+.\tui.exe
+```
+
+Permisos: servicios, software y puertos funcionan como usuario estándar en la
+medida en que el sistema permita leerlos. Si el SCM, el registro o una clave no
+se pueden leer, el inventario continúa y agrega un aviso. La revisión de “SSH
+sin uso” necesita leer `authorized_keys` de OpenSSH for Windows y el registro de
+seguridad (evento 4624); sin administrador o sin auditoría de inicio de sesión
+queda incompleta y no se reportan usuarios como inactivos.
+
+CVEs: el host y su build se evalúan con **MSRC Security Update Guide**, no con
+Trivy ni con el catálogo Debian. La consulta se cachea en SQLite durante 24
+horas (`msrc:meta:v1` y `msrc:affected:<línea>:<arquitectura>:v1`). Sin red se
+usa el caché, aunque esté vencido, y la TUI muestra la fecha usada; sin red ni
+caché los conteos quedan en `—` con un aviso y nunca en `0`. El software que no
+es de Microsoft, o cuyo fix MSRC no es un build numérico (Office/M365), se
+inventaría y muestra `—`; no se inventan conteos.
+
+Demo determinista en Linux/CI, sin comandos del host ni red:
+
+```bash
+go run ./cmd/tui inventory --fixtures --distro=windows --json
+go run ./cmd/tui --fixtures --distro=windows
+```
+
+Usa `demo/windows-fixtures.json` y `demo/msrc-fixtures.json` con un host Windows
+11 24H2, OpenSSH y un listener en `todas`. El ámbito `todas` es una señal de
+exposición, no una prueba de firewall/NAT.
 
 ### Detección con Trivy
 

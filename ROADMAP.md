@@ -46,14 +46,17 @@ operativo y qué límites siguen abiertos.
 - **Escáner (`cmd/tui`):** descubrimiento systemd/dpkg/pacman/podman/`ss`,
   detección con Trivy, KEV/EPSS, exposición del host, historial y diff, TUI
   priorizada, alertas del CSIRT, vigilancia continua con webhook/syslog y
-  triage.
+  triage. En Windows descubre servicios, software y puertos de forma nativa y
+  detecta CVEs con MSRC.
 - **Límites abiertos:** el catálogo offline es una foto del Debian trixie; en
-  Arch las CVEs dependen de Trivy; las noticias de HN no están ligadas a ningún
-  CVE; no hay comprobación de firewall/NAT/IP pública y el ámbito `todas` es una
-  señal, no una prueba. `API_KEY` es única para API y panel; el rate limit usa
+  Arch las CVEs dependen de Trivy; en Windows dependen de la cobertura de MSRC y
+  del mapping curado; las noticias de HN no están ligadas a ningún CVE; no hay
+  comprobación de firewall/NAT/IP pública y el ámbito `todas` es una señal, no
+  una prueba. `API_KEY` es única para API y panel; el rate limit usa
   `RemoteAddr`; el detalle de error crudo debería ocultarse con bind público
   (T13). F2 y F4 están parciales: la ingestión de escaneos y el deploy opcional
-  se detallan en sus fases.
+  se detallan en sus fases. La aceptación manual de C10 en una VM Windows sigue
+  pendiente.
 
 ## Principios
 
@@ -447,6 +450,37 @@ panel y la ingestión de escaneos están hechos.
 - **Riesgos:** formato de `pacman` distinto entre versiones y paquetes sin
   mapeo. Mitigación: fixtures reales, aliases y salida `—` cuando no hay match.
 
+### C10 · Escáner nativo en Windows
+
+- **Estado:** implementado 2026-12-06 con el change `add-windows-scanner`;
+  builds cruzados verdes y demo determinista en CI. La aceptación manual en una
+  VM Windows 11 amd64 queda pendiente de ejecutar y guardar como evidencia.
+- **Objetivo:** paridad C1–C6 en Windows: qué está expuesto, qué CVEs explotables
+  tiene y qué cambió desde el último escaneo, sin escaneo remoto.
+- **Alcance:** familia `windows` por `GOOS` y override; descubrimiento nativo de
+  servicios Win32 (SCM), software (registro de 64/32 bits y usuario), puertos TCP
+  (`GetExtendedTcpTable`) y producto host; mapping con CPE; detección de CVEs
+  con MSRC por build (caché diaria); exposición Win32 y SSH con `4624`;
+  `package_backend=registry`; historial en `%LocalAppData%`; fixtures
+  `demo/windows-fixtures.json` y `demo/msrc-fixtures.json`; TUI con
+  `windows/registry` y la fuente MSRC; CI de compilación cruzada amd64/arm64.
+- **Fuera de alcance:** portar `cmd/server`/Postgres a Windows; escaneo
+  remoto/WinRM; Trivy sobre el host Windows; NVD/CPE como fuente de detección;
+  Windows Containers, WSL y subsistemas Linux; CVEs de software no-Microsoft o
+  de Office/M365 (MSRC publica una URL, no un build numérico); Windows 7/8/8.1 y
+  x86 de 32 bits; prueba de firewall/NAT/IP pública.
+- **Criterio de salida:** en Windows 11 amd64, `inventory --json` descubre
+  servicios y puertos con `distro=windows` y `package_backend=registry`, MSRC
+  cuenta CVEs revisadas/afectadas por build y la TUI muestra la fuente; con y
+  sin administrador el inventario sigue y declara las revisiones incompletas;
+  `inventory --fixtures --distro=windows --json` es determinista en Linux/CI;
+  `go test ./... -race`, `go vet ./...`, `gofmt` y los builds cruzados Windows
+  amd64/arm64 pasan.
+- **Prerrequisitos:** C0, C9.
+- **Riesgos:** cobertura y formato de MSRC, permisos variables del SCM/registro,
+  mapping de software incompleto y `wevtutil` localizado. Mitigación: fixtures,
+  caché, degradación con avisos, parsers puros y la unidad de aceptación en VM.
+
 ## Track B: Calidad / deuda técnica (transversal)
 
 - **B1 · Paginación y NULLs.** **Cerrado** con P0: cursor con fechas nulas y
@@ -485,6 +519,7 @@ panel y la ingestión de escaneos están hechos.
 | Hecho | F3 | Panel local server-rendered (`cmd/server`), con watchlist, filtros, detalle y frescura. |
 | Hecho | C8 | Ejecución continua, avisos y envío a Wazuh. |
 | Hecho | C9 | Descubrimiento nativo en Arch (`pacman`) y demo determinista. |
+| Hecho; VM pendiente | C10 | Escáner nativo en Windows, MSRC y demo con fixtures; aceptación manual en VM Windows 11 pendiente. |
 | Parcial (opcional) | F4 | Auth, CSRF, rate limit y headers listos; Dockerfile, systemd, backup y métricas quedan opcionales. |
 | Hecho | F7 | Ingestión de escaneos en el servidor (Postgres) y alimentación de la watchlist; cerró F2. |
 | Después | F5 | Alertas por email sobre el outbox de C8. |
@@ -508,6 +543,8 @@ dependencias, no una obligación rígida.
   OpenCVE, al menos hasta después de C8.
 - Escaneo remoto de muchas máquinas por SSH al estilo Vuls: el binario corre en
   cada máquina.
+- Portar `cmd/server`, Postgres, el panel o su deploy a Windows; Windows
+  Containers, WSL y subsistemas Linux.
 
 ## Referencias
 

@@ -1,0 +1,30 @@
+INVENTARIO LOCAL  ·  win-lab                                                                        
+0 actuar · 1 revisar · severidad ≥ ALTA · 1 exposición                                              
+snapshot 2026-12-06 (msrc) · fixtures/windows                                                       
+Fuentes: MSRC 2026-12-06                                                                            
+╭──────────────────────────────────────────────────────╮╭──────────────────────────────────────────╮
+│  HALLAZGOS · ≥ ALTA                                  ││  CVE-2026-0001                           │
+│ ACTUAR AHORA (0)                                     ││ CVE-2026-0001  ·  CRÍTICA                │
+│ Nada urgente: ningún hallazgo cumple la regla de Ac… ││ Acción: Revisar después                  │
+│                                                      ││ Triage: NUEVO                            │
+│ REVISAR DESPUÉS (1)                                  ││ Servicio: windows · 22/todas             │
+│ ▸ CRÍTICA windows   22/todas  CVE-2026-0001          ││ Estado: afecta                           │
+│ 1 media oculta (s para cambiar)                      ││ Versión corregida: KB5000001 (26100.200… │
+│                                                      ││                                          │
+│                                                      ││ Fuentes                                  │
+│                                                      ││ msrc: CRÍTICA                            │
+│                                                      ││ Catálogo (msrc): CRÍTICA                 │
+│                                                      ││ KEV: sin datos                           │
+│                                                      ││ EPSS: sin datos                          │
+│                                                      ││ CSIRT Chile: sin datos                   │
+│                                                      ││                                          │
+│                                                      ││ Resumen                                  │
+│                                                      ││ Windows 11 elevación de privilegios en   │
+│                                                      ││ el kernel                                │
+│                                                      ││                                          │
+│                                                      ││                                          │
+│                                                      ││                                          │
+│                                                      ││                                          │
+╰──────────────────────────────────────────────────────╯╰──────────────────────────────────────────╯
+[j/k] mover  [tab] panel  [enter] CVE  [/] filtrar  [a] todas  [s] severidad  [v] vista             
+[n] novedades  [r] recargar  [?] ayuda  [q] salir                                                   

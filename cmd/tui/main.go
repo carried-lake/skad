@@ -38,5 +38,7 @@ func usage() {
   inventory  inventario local de servicios y CVEs (--json, --fixtures, --distro, --host, --min-severity)
   triage     lista o cambia el estado de un hallazgo (--set, --state, --note, --json)
   watch      vigilancia periódica con avisos al SIEM (--once, --interval, --webhook, --syslog, --distro)
+
+--distro acepta auto, debian, arch o windows (--distro=windows --fixtures corre la demo Windows).
 `)
 }

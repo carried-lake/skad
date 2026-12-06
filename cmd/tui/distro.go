@@ -17,9 +17,9 @@ func resolveDistro(flagValue string, getenv func(string) string) (string, error)
 		value = discovery.DistroAuto
 	}
 	switch value {
-	case discovery.DistroAuto, discovery.DistroDebian, discovery.DistroArch:
+	case discovery.DistroAuto, discovery.DistroDebian, discovery.DistroArch, discovery.DistroWindows:
 		return value, nil
 	default:
-		return "", fmt.Errorf("--distro/DISTRO inválido: %q (valores: auto, debian, arch)", value)
+		return "", fmt.Errorf("--distro/DISTRO inválido: %q (valores: auto, debian, arch, windows)", value)
 	}
 }

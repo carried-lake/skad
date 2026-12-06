@@ -81,6 +81,7 @@ func runTUI(args []string) int {
 			Distro:          distro,
 			CatalogExplicit: flagWasSet(fs, "catalog"),
 			Saver:           local,
+			CacheStore:      local,
 			Enricher:        newEnricher(local, *flags.Fixtures),
 			News:            newNews(local, *flags.Fixtures),
 			Exposure:        &exposure.Options{},

@@ -6,7 +6,12 @@
     "units": ["apache2", "httpd"],
     "images": [],
     "catalog": true,
-    "cpe": {"vendor": "apache", "product": "http_server"}
+    "cpe": {"vendor": "apache", "product": "http_server"},
+    "windows": {
+      "services": ["Apache2.4"],
+      "executables": ["httpd.exe"],
+      "software": ["Apache HTTP Server"]
+    }
   },
   "samba": {
     "label": "Samba",
@@ -60,7 +65,12 @@
     "units": ["ssh", "sshd"],
     "images": [],
     "catalog": false,
-    "cpe": {"vendor": "openbsd", "product": "openssh"}
+    "cpe": {"vendor": "openbsd", "product": "openssh"},
+    "windows": {
+      "services": ["sshd"],
+      "executables": ["sshd.exe"],
+      "software": ["OpenSSH for Windows", "OpenSSH-Win64"]
+    }
   },
   "postgresql": {
     "label": "PostgreSQL",
@@ -106,5 +116,19 @@
     "images": ["httpd"],
     "catalog": false,
     "cpe": {"vendor": "apache", "product": "http_server"}
+  },
+  "windows": {
+    "label": "Windows",
+    "ports": [],
+    "sources": [],
+    "units": [],
+    "images": [],
+    "catalog": true,
+    "cpe": {"vendor": "microsoft", "product": "windows"},
+    "windows": {
+      "services": [],
+      "executables": [],
+      "software": ["Windows 10", "Windows 11", "Windows Server 2019", "Windows Server 2022", "Windows Server 2025"]
+    }
   }
 }

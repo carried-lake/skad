@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -58,6 +59,25 @@ type KeySource interface {
 	Keys(ctx context.Context) ([]KeyUser, []string)
 }
 
+// AccessSource abstrae la fuente de últimos accesos SSH.
+type AccessSource interface {
+	LastAccess(ctx context.Context, users []string) (AccessLog, []string)
+}
+
+// NoKeys desactiva la lectura de llaves en la demo determinista.
+type NoKeys struct{}
+
+// Keys implementa KeySource sin tocar el host.
+func (NoKeys) Keys(context.Context) ([]KeyUser, []string) { return nil, nil }
+
+// NoAccess desactiva las fuentes de últimos accesos en la demo.
+type NoAccess struct{}
+
+// LastAccess implementa AccessSource sin ejecutar comandos.
+func (NoAccess) LastAccess(context.Context, []string) (AccessLog, []string) {
+	return AccessLog{}, nil
+}
+
 // HomeKeys lee authorized_keys de los home indicados. Homes admite globs; si
 // está vacío usa /root y /home/*.
 type HomeKeys struct {
@@ -70,8 +90,10 @@ type Options struct {
 	InactiveDays int
 	// Runner ejecuta lastlog, lastlog2 y last; nil usa el runner real.
 	Runner discovery.Runner
-	// Keys lee authorized_keys; nil usa HomeKeys con las rutas del sistema.
+	// Keys lee authorized_keys; nil usa HomeKeys o WindowsKeys según el SO.
 	Keys KeySource
+	// Access lee los últimos accesos; nil usa lastlog/wtmp o el registro 4624.
+	Access AccessSource
 	// Now permite fijar el reloj en los tests.
 	Now func() time.Time
 }
@@ -89,7 +111,7 @@ func Review(ctx context.Context, inv *discovery.Inventory, opts Options) ([]Find
 		opts.Runner = discovery.ExecRunner{}
 	}
 	if opts.Keys == nil {
-		opts.Keys = HomeKeys{}
+		opts.Keys = defaultKeys()
 	}
 	if opts.Now == nil {
 		opts.Now = time.Now
@@ -112,6 +134,9 @@ func ReviewTelnet(services []discovery.Service, listening []discovery.ListeningP
 	covered := false
 
 	for _, service := range services {
+		if service.Kind == discovery.KindWindowsHost {
+			continue
+		}
 		for _, port := range service.Listening {
 			if port.Port != 23 {
 				continue
@@ -155,6 +180,9 @@ func ReviewAllInterfaces(services []discovery.Service, listening []discovery.Lis
 	covered := make(map[int]bool)
 
 	for _, service := range services {
+		if service.Kind == discovery.KindWindowsHost {
+			continue
+		}
 		key := service.Product
 		if key == "" {
 			key = service.Name
@@ -209,7 +237,7 @@ func ReviewSSH(ctx context.Context, services []discovery.Service, opts Options) 
 		opts.InactiveDays = DefaultInactiveDays
 	}
 	if opts.Keys == nil {
-		opts.Keys = HomeKeys{}
+		opts.Keys = defaultKeys()
 	}
 	if opts.Now == nil {
 		opts.Now = time.Now
@@ -219,12 +247,12 @@ func ReviewSSH(ctx context.Context, services []discovery.Service, opts Options) 
 	if len(keys) == 0 {
 		return nil, warnings
 	}
-	if opts.Runner == nil {
-		warnings = append(warnings, "SSH: sin runner para leer los últimos accesos")
-		return nil, warnings
-	}
 
-	access, accessWarnings := loadAccess(ctx, opts.Runner, opts.InactiveDays, opts.Now)
+	users := make([]string, 0, len(keys))
+	for _, key := range keys {
+		users = append(users, key.User)
+	}
+	access, accessWarnings := accessSource(opts).LastAccess(ctx, users)
 	warnings = append(warnings, accessWarnings...)
 	if access.Source == "" {
 		return nil, warnings
@@ -274,6 +302,48 @@ type AccessRecord struct {
 type AccessLog struct {
 	Source  string
 	Records map[string]AccessRecord
+}
+
+// defaultKeys elige las rutas de llaves según el sistema operativo.
+func defaultKeys() KeySource {
+	if runtime.GOOS == "windows" {
+		return WindowsKeys{}
+	}
+	return HomeKeys{}
+}
+
+// accessSource elige lastlog/wtmp en Linux y el registro 4624 en Windows.
+func accessSource(opts Options) AccessSource {
+	if opts.Access != nil {
+		return opts.Access
+	}
+	if runtime.GOOS == "windows" {
+		return WindowsAccess{Runner: opts.Runner, Days: opts.InactiveDays, Now: opts.Now}
+	}
+	return LinuxAccess{Runner: opts.Runner, Days: opts.InactiveDays, Now: opts.Now}
+}
+
+// LinuxAccess conserva la cadena lastlog, lastlog2 y wtmp.
+type LinuxAccess struct {
+	Runner discovery.Runner
+	Days   int
+	Now    func() time.Time
+}
+
+// LastAccess implementa AccessSource en Linux.
+func (l LinuxAccess) LastAccess(ctx context.Context, users []string) (AccessLog, []string) {
+	if l.Runner == nil {
+		return AccessLog{}, []string{"SSH: sin runner para leer los últimos accesos"}
+	}
+	now := l.Now
+	if now == nil {
+		now = time.Now
+	}
+	days := l.Days
+	if days <= 0 {
+		days = DefaultInactiveDays
+	}
+	return loadAccess(ctx, l.Runner, days, now)
 }
 
 func loadAccess(ctx context.Context, runner discovery.Runner, days int, now func() time.Time) (AccessLog, []string) {

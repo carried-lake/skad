@@ -72,11 +72,14 @@ func TestParseEPSSDemoFixture(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseEPSS: %v", err)
 	}
-	if len(catalog.Scores) != 5 {
-		t.Fatalf("scores = %d, quiero 5", len(catalog.Scores))
+	if len(catalog.Scores) != 6 {
+		t.Fatalf("scores = %d, quiero 6", len(catalog.Scores))
 	}
 	entry := catalog.Scores["CVE-2021-42013"]
 	if entry.Score != 0.99964 {
 		t.Fatalf("score = %v", entry.Score)
+	}
+	if _, ok := catalog.Scores["CVE-2026-0001"]; !ok {
+		t.Fatal("falta el EPSS de la CVE Windows de la demo")
 	}
 }

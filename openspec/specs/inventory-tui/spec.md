@@ -12,15 +12,16 @@ consistente que no pierde información al cambiar de tamaño o desactivar color.
 
 La TUI SHALL mostrar una cabecera con hostname, cantidad de hallazgos en
 "Actuar ahora" y "Revisar después", la fecha de cada fuente y la
-familia/backend de paquetes usados (`debian/dpkg`, `arch/pacman` o
-`fixtures/debian`); una vista principal con dos listas, **Actuar ahora** y
-**Revisar después**; un panel de detalle; y un footer con atajos. La vista de
-inventario por servicio SHALL seguir disponible con un atajo.
+familia/backend de paquetes usados (`debian/dpkg`, `arch/pacman`,
+`windows/registry` o sus variantes de fixtures); una vista principal con dos
+listas, **Actuar ahora** y **Revisar después**; un panel de detalle; y un footer
+con atajos. La vista de inventario por servicio SHALL seguir disponible con un
+atajo.
 
 #### Scenario: Cabecera con totales
 
 - **WHEN** la TUI carga un escaneo
-- **THEN** la cabecera muestra cuántos hallazgos hay en cada lista, la fecha de la base de Trivy, KEV, EPSS y CSIRT, y la familia/backend de paquetes
+- **THEN** la cabecera muestra cuántos hallazgos hay en cada lista, la fecha de la base de detección, KEV, EPSS y CSIRT, y la familia/backend de paquetes
 
 #### Scenario: Listas priorizadas
 
@@ -37,6 +38,18 @@ inventario por servicio SHALL seguir disponible con un atajo.
 - **WHEN** se abre la vista de inventario por servicio y hay al menos un servicio visible
 - **THEN** el panel izquierdo lista nombre, versión corta, `afectan/revisadas` e ícono
 - **AND** el panel derecho muestra tipo, unidad o imagen, versión completa, producto, puertos con su ámbito y estado
+
+#### Scenario: Cabecera en Windows
+
+- **WHEN** la TUI carga un inventario Windows real
+- **THEN** la cabecera muestra `windows/registry`
+- **AND** la fecha de la fuente MSRC aparece junto a las demás fuentes
+
+#### Scenario: Detalle de servicio Windows
+
+- **WHEN** se selecciona un servicio Windows o el host `windows`
+- **THEN** el detalle muestra `Servicio` o `Host` en vez de `Unidad`
+- **AND** conserva nombre, versión, producto, puertos y estado
 
 ### Requirement: Navegación y acciones
 
@@ -63,10 +76,10 @@ ayuda y salir mediante atajos de teclado.
 
 ### Requirement: Detalle de CVEs
 
-El detalle SHALL mostrar por separado lo que dice cada fuente (distro o
-trivy-db, NVD, KEV, EPSS y CSIRT), la versión instalada, la versión que corrige
-y el ámbito de escucha del servicio; el popup SHALL mostrar la descripción
-completa y permitir desplazarla.
+El detalle SHALL mostrar por separado lo que dice cada fuente (distro,
+trivy-db, MSRC, NVD, KEV, EPSS y CSIRT), la versión instalada, la versión que
+corrige y el ámbito de escucha del servicio; el popup SHALL mostrar la
+descripción completa y permitir desplazarla.
 
 #### Scenario: Detalle de un producto con CVEs
 
@@ -77,6 +90,11 @@ completa y permitir desplazarla.
 
 - **WHEN** se selecciona un CVE presente en KEV con EPSS conocido
 - **THEN** el detalle muestra la severidad de cada fuente, la fecha de alta en KEV, el EPSS y la versión que corrige
+
+#### Scenario: Detalle de una CVE de Windows
+
+- **WHEN** se selecciona una CVE detectada por MSRC
+- **THEN** el detalle muestra la severidad de `msrc`, el KB o build que corrige y la fecha del caché MSRC
 
 #### Scenario: Detalle de un CVE alertado en Chile
 
@@ -92,7 +110,7 @@ completa y permitir desplazarla.
 #### Scenario: Detalle de un hallazgo de exposición
 
 - **WHEN** se selecciona un hallazgo de Telnet o de SSH sin uso
-- **THEN** el detalle muestra la evidencia y la fuente usada (por ejemplo, `wtmp`)
+- **THEN** el detalle muestra la evidencia y la fuente usada (por ejemplo, `wtmp` o `security-log-4624`)
 
 #### Scenario: Descripción larga en el popup
 
@@ -108,8 +126,9 @@ completa y permitir desplazarla.
 ### Requirement: Estados de degradación
 
 La TUI SHALL representar explícitamente la carga, la falta de base de datos, el
-servicio sin mapping, el producto sin catálogo, la ausencia de CVEs, el filtro
-sin resultados y la terminal demasiado pequeña.
+servicio sin mapping, el producto sin catálogo, la ausencia de CVEs, la fuente
+de detección no disponible, el filtro sin resultados y la terminal demasiado
+pequeña.
 
 #### Scenario: Base de datos caída
 
@@ -120,6 +139,12 @@ sin resultados y la terminal demasiado pequeña.
 
 - **WHEN** el servicio seleccionado no pertenece al mapping curado
 - **THEN** el detalle muestra `sin mapeo` y `—` en el estado, sin conteos inventados
+
+#### Scenario: MSRC no disponible
+
+- **WHEN** el inventario Windows no pudo usar MSRC ni su caché
+- **THEN** el detalle muestra `sin datos` para las CVEs del host
+- **AND** un banner explica que la fuente MSRC no está disponible
 
 #### Scenario: Terminal pequeña
 

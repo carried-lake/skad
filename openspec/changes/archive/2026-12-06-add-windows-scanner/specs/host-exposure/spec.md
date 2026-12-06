@@ -1,0 +1,49 @@
+# Spec Delta: host-exposure
+
+## MODIFIED Requirements
+
+### Requirement: Accesos SSH sin uso
+
+El sistema SHALL reportar con severidad media las llaves de `authorized_keys` y
+los usuarios con acceso SSH sin conexión registrada en más de un umbral
+configurable (2 años por defecto). En Linux SHALL usar `lastlog`, `lastlog2` o
+`wtmp`; en Windows SHALL usar el registro de eventos de seguridad (4624) y las
+rutas de OpenSSH for Windows. SHALL indicar qué fuente usó.
+
+#### Scenario: Usuario sin conexión en más de dos años
+
+- **WHEN** un usuario con llaves en `authorized_keys` tiene su último acceso hace más de 2 años
+- **THEN** se reporta un hallazgo de severidad media con el usuario, la fecha y la fuente
+
+#### Scenario: Sin registro de accesos
+
+- **WHEN** no está disponible ninguna de las fuentes de últimos accesos
+- **THEN** el sistema lo informa y no reporta usuarios como inactivos
+
+#### Scenario: OpenSSH for Windows con registro disponible
+
+- **WHEN** existe `authorized_keys` de OpenSSH y el evento 4624 muestra el último acceso hace más de 2 años
+- **THEN** se reporta el hallazgo con la fuente `security-log-4624`
+
+#### Scenario: OpenSSH for Windows sin auditoría
+
+- **WHEN** el registro de seguridad no está disponible o la auditoría de inicio de sesión está deshabilitada
+- **THEN** la revisión queda incompleta y no se reporta al usuario como inactivo
+
+### Requirement: Permisos declarados
+
+El sistema SHALL funcionar sin privilegios de root o administrador y SHALL
+declarar qué revisiones quedaron incompletas por falta de permisos (por ejemplo,
+leer el `authorized_keys` de otros usuarios, `wtmp` o el registro de seguridad de
+Windows), en vez de reportarlas como sin hallazgos.
+
+#### Scenario: Ejecución sin root
+
+- **WHEN** el escáner corre como usuario normal y no puede leer el `authorized_keys` de otro usuario
+- **THEN** la revisión de SSH se marca como incompleta e indica el permiso que faltó
+
+#### Scenario: Windows sin administrador
+
+- **WHEN** el escáner corre en Windows como usuario estándar y no puede leer el registro de seguridad
+- **THEN** servicios, software y puertos se conservan
+- **AND** la revisión de SSH se marca como incompleta con la fuente que faltó
