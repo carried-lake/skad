@@ -1,6 +1,6 @@
 INVENTARIO LOCAL  ·  demo-host                                                                      
 2 actuar · 1 revisar · severidad ≥ ALTA                                                             
-snapshot 2026-12-03 (fixtures)                                                                      
+snapshot 2026-12-03 (fixtures) · fixtures/debian                                                    
 Fuentes: —                                                                                          
 ⚠ catálogo JSON (fixtures) · sin base de datos                                                      
 ╭──────────────────────────────────────────────────────╮╭──────────────────────────────────────────╮

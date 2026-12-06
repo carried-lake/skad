@@ -25,12 +25,14 @@ import (
 const (
 	DefaultMappingPath = "demo/mapping.json"
 	DefaultCatalogPath = "demo/catalog.json"
+	DefaultFixturePath = "demo/host-fixtures.json"
 )
 
 // Orígenes del catálogo cargado.
 const (
 	SourceFixtures = "fixtures"
 	SourceTrivy    = "trivy"
+	SourceCatalog  = "catalog"
 	SourceNone     = "none"
 )
 
@@ -38,8 +40,14 @@ const (
 type Options struct {
 	MappingPath string
 	CatalogPath string
-	// Fixtures fuerza el catálogo JSON y falla si no se puede cargar.
+	// FixturePath apunta al host sintético de la demo.
+	FixturePath string
+	// Fixtures fuerza el host y el catálogo JSON de demo/.
 	Fixtures bool
+	// Distro fuerza la familia: auto (vacío), debian o arch.
+	Distro string
+	// CatalogExplicit indica que el usuario pasó --catalog.
+	CatalogExplicit bool
 	// Runner permite inyectar un descubrimiento falso en los tests.
 	Runner discovery.Runner
 	// Scanner permite inyectar Trivy en los tests; nil usa el binario real.
@@ -138,12 +146,12 @@ func Load(ctx context.Context, opts Options) (*Bundle, error) {
 		return nil, err
 	}
 
-	runner := opts.Runner
-	if runner == nil {
-		runner = discovery.ExecRunner{}
+	runner, selection, err := resolveSelection(ctx, opts)
+	if err != nil {
+		return nil, err
 	}
 
-	inv, err := discovery.Discover(ctx, runner, mapping)
+	inv, err := discovery.DiscoverWith(ctx, runner, mapping, selection)
 	if err != nil {
 		return nil, err
 	}
@@ -155,13 +163,13 @@ func Load(ctx context.Context, opts Options) (*Bundle, error) {
 	}
 
 	if opts.Fixtures {
-		if err := bundle.loadCatalog(ctx, opts); err != nil {
+		if err := bundle.loadCatalog(ctx, opts, SourceFixtures); err != nil {
 			return nil, err
 		}
 	} else if err := bundle.loadDetect(ctx, opts, mapping); err != nil {
 		bundle.Warnings = append(bundle.Warnings,
-			"detección Trivy no disponible: "+err.Error()+"; usando catálogo JSON")
-		if err := bundle.loadCatalog(ctx, opts); err != nil {
+			"detección Trivy no disponible: "+err.Error())
+		if err := bundle.loadFallbackCatalog(ctx, opts, selection.Family); err != nil {
 			return nil, err
 		}
 	}
@@ -177,6 +185,59 @@ func Load(ctx context.Context, opts Options) (*Bundle, error) {
 		}
 	}
 	return bundle, nil
+}
+
+// resolveSelection usa el host de fixtures o detecta la familia del host real.
+func resolveSelection(ctx context.Context, opts Options) (discovery.Runner, discovery.Selection, error) {
+	if opts.Fixtures {
+		runner := opts.Runner
+		if runner == nil {
+			path := opts.FixturePath
+			if path == "" {
+				path = DefaultFixturePath
+			}
+			fixture, err := discovery.LoadFixtureRunner(path, nil)
+			if err != nil {
+				return nil, discovery.Selection{}, err
+			}
+			runner = fixture
+		}
+		return runner, discovery.Selection{
+			Family:  discovery.FamilyDebian,
+			Backend: discovery.DpkgBackend{},
+			Source:  discovery.SourceFixtures,
+		}, nil
+	}
+
+	runner := opts.Runner
+	if runner == nil {
+		runner = discovery.ExecRunner{}
+	}
+	selection, err := discovery.Detect(ctx, runner, discovery.DetectOptions{Override: opts.Distro})
+	if err != nil {
+		return nil, discovery.Selection{}, err
+	}
+	return runner, selection, nil
+}
+
+// loadFallbackCatalog respeta --catalog explícito y evita el catálogo Debian en
+// familias que no son Debian.
+func (b *Bundle) loadFallbackCatalog(ctx context.Context, opts Options, family string) error {
+	if opts.CatalogExplicit {
+		if family != discovery.FamilyDebian {
+			b.Warnings = append(b.Warnings,
+				"catálogo explícito: puede no corresponder a la distro "+family)
+		}
+		return b.loadCatalog(ctx, opts, SourceCatalog)
+	}
+	if family == discovery.FamilyDebian {
+		b.Warnings = append(b.Warnings, "usando catálogo JSON de respaldo")
+		return b.loadCatalog(ctx, opts, SourceFixtures)
+	}
+	b.Warnings = append(b.Warnings,
+		"catálogo Debian no aplica a la familia "+family+"; instalá Trivy o pasá --catalog")
+	b.Inventory.SetCounts(nil)
+	return nil
 }
 
 func (b *Bundle) loadDetect(ctx context.Context, opts Options, mapping *discovery.Mapping) error {
@@ -505,7 +566,7 @@ func (b *Bundle) reviewExposure(ctx context.Context, opts *exposure.Options, run
 	b.Warnings = append(b.Warnings, warnings...)
 }
 
-func (b *Bundle) loadCatalog(ctx context.Context, opts Options) error {
+func (b *Bundle) loadCatalog(ctx context.Context, opts Options, source string) error {
 	store := catalog.NewJSON(opts.CatalogPath)
 	if err := store.Load(ctx); err != nil {
 		if opts.Fixtures {
@@ -526,7 +587,7 @@ func (b *Bundle) loadCatalog(ctx context.Context, opts Options) error {
 		return nil
 	}
 
-	b.use(store, counts, SourceFixtures)
+	b.use(store, counts, source)
 	return nil
 }
 

@@ -27,6 +27,21 @@ func renderASCII(value string) string {
 	return ansi.Strip(builder.String())
 }
 
+func TestCabeceraMuestraBackend(t *testing.T) {
+	model := testModel()
+	model.distro = "arch"
+	model.packageBackend = "pacman"
+	model.packageSource = "os-release"
+
+	view := renderASCII(model.render())
+	if !contains(view, "arch/pacman") {
+		t.Fatalf("la cabecera no muestra arch/pacman:\n%s", view)
+	}
+	if contains(view, "fixtures/debian") {
+		t.Fatalf("la cabecera no debe decir fixtures/debian:\n%s", view)
+	}
+}
+
 func TestGolden100x30(t *testing.T) {
 	model := priorityTestModel()
 	model.width = 100

@@ -63,7 +63,8 @@ func discoverFixture(t *testing.T, list, show, packages, owners, sockets, contai
 	if err != nil {
 		t.Fatalf("cargar mapping: %v", err)
 	}
-	inv, err := Discover(context.Background(), fixtureRunner(t, list, show, packages, owners, sockets, containers), mapping)
+	inv, err := DiscoverWith(context.Background(), fixtureRunner(t, list, show, packages, owners, sockets, containers), mapping,
+		Selection{Family: FamilyDebian, Backend: DpkgBackend{}, Source: SourceOSRelease})
 	if err != nil {
 		t.Fatalf("Discover: %v", err)
 	}
@@ -497,7 +498,8 @@ func TestDiscoverSinPuertosAgregaWarning(t *testing.T) {
 		}
 		return nil, nil
 	}}
-	inv, err := Discover(context.Background(), runner, mapping)
+	inv, err := DiscoverWith(context.Background(), runner, mapping,
+		Selection{Family: FamilyDebian, Backend: DpkgBackend{}, Source: SourceOSRelease})
 	if err != nil {
 		t.Fatalf("Discover: %v", err)
 	}

@@ -11,15 +11,16 @@ consistente que no pierde información al cambiar de tamaño o desactivar color.
 ### Requirement: Layout de inventario
 
 La TUI SHALL mostrar una cabecera con hostname, cantidad de hallazgos en
-"Actuar ahora" y "Revisar después", y la fecha de cada fuente; una vista
-principal con dos listas, **Actuar ahora** y **Revisar después**; un panel de
-detalle; y un footer con atajos. La vista de inventario por servicio SHALL
-seguir disponible con un atajo.
+"Actuar ahora" y "Revisar después", la fecha de cada fuente y la
+familia/backend de paquetes usados (`debian/dpkg`, `arch/pacman` o
+`fixtures/debian`); una vista principal con dos listas, **Actuar ahora** y
+**Revisar después**; un panel de detalle; y un footer con atajos. La vista de
+inventario por servicio SHALL seguir disponible con un atajo.
 
 #### Scenario: Cabecera con totales
 
 - **WHEN** la TUI carga un escaneo
-- **THEN** la cabecera muestra cuántos hallazgos hay en cada lista y la fecha de la base de Trivy, KEV, EPSS y CSIRT
+- **THEN** la cabecera muestra cuántos hallazgos hay en cada lista, la fecha de la base de Trivy, KEV, EPSS y CSIRT, y la familia/backend de paquetes
 
 #### Scenario: Listas priorizadas
 

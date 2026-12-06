@@ -46,9 +46,9 @@ Si un puerto escucha en más de un ámbito, SHALL reportarse el más amplio.
 ### Requirement: Resuelve el producto curado
 
 El sistema SHALL mapear cada servicio a un producto del catálogo usando la
-unidad, el `ExecStart`, el paquete `dpkg`, el repositorio de la imagen o el
-nombre de la unidad como respaldo. Un servicio sin coincidencia SHALL marcarse
-como no mapeado.
+unidad, el `ExecStart`, el paquete de la distribución (`dpkg` en Debian,
+`pacman` en Arch), el repositorio de la imagen o el nombre de la unidad como
+respaldo. Un servicio sin coincidencia SHALL marcarse como no mapeado.
 
 #### Scenario: Unidad systemd con paquete Debian
 
@@ -70,7 +70,9 @@ como no mapeado.
 El sistema SHALL obtener las CVEs de cada servicio desde la detección por
 versión exacta (`vuln-detection`) y SHALL calcular por producto cuántas CVEs
 afectan a la versión instalada. El catálogo JSON curado SHALL seguir
-disponible como respaldo offline y para `--fixtures`.
+disponible como respaldo offline en Debian, como demo con `--fixtures` y como
+`--catalog` explícito; SHALL NOT usarse implícitamente como catálogo de un host
+Arch.
 
 #### Scenario: Producto con CVEs revisadas
 
@@ -93,8 +95,8 @@ El sistema SHALL poder cargar el catálogo desde un archivo JSON o desde
 Postgres, y `cmd/server` SHALL preferir Postgres cuando haya `DATABASE_URL`,
 degradando al JSON con un aviso si la base no responde. El binario `cmd/tui`
 SHALL funcionar sin Postgres: SHALL guardar escaneos y cachés en SQLite local y
-SHALL usar el catálogo JSON solo como respaldo offline o con `--fixtures`.
-`cmd/tui` SHALL NOT importar el driver de Postgres.
+SHALL usar el catálogo JSON como respaldo offline en Debian, con `--fixtures`
+o con `--catalog` explícito. `cmd/tui` SHALL NOT importar el driver de Postgres.
 
 #### Scenario: Base de datos disponible
 
@@ -111,15 +113,22 @@ SHALL usar el catálogo JSON solo como respaldo offline o con `--fixtures`.
 - **WHEN** se ejecuta `cmd/tui` en una máquina sin Postgres ni `DATABASE_URL`
 - **THEN** el inventario funciona y guarda su estado en el archivo SQLite local
 
-#### Scenario: Ejecución con fixtures
-
-- **WHEN** se pasa `--fixtures`
-- **THEN** el sistema usa exclusivamente los fixtures de `demo/` y no hace llamadas de red
-
 #### Scenario: Dependencias del binario
 
 - **WHEN** se ejecuta `go list -deps ./cmd/tui`
 - **THEN** la salida no incluye `github.com/jackc/pgx`
+
+### Requirement: Demo determinista con fixtures
+
+Con `--fixtures`, el inventario SHALL ser determinista: host Debian de
+`demo/host-fixtures.json` más catálogo JSON, sin comandos de descubrimiento del
+host real.
+
+#### Scenario: Ejecución con fixtures
+
+- **WHEN** se pasa `--fixtures`
+- **THEN** el sistema usa exclusivamente el host y los fixtures de `demo/`
+- **AND** no ejecuta comandos de descubrimiento del host ni hace llamadas de red
 
 ### Requirement: Expone el inventario por CLI
 
@@ -127,8 +136,8 @@ El sistema SHALL ofrecer un comando `inventory` en `cmd/tui` con salida de
 texto y `--json`, sin exigir `DATABASE_URL`, y SHALL permitir cambiar las rutas
 de mapping y catálogo con `--mapping` y `--catalog`. El JSON SHALL conservar
 los campos actuales y SHALL agregar el ámbito de cada puerto, los hallazgos de
-exposición, la clasificación de prioridad y la alerta del CSIRT que menciona
-cada CVE.
+exposición, la clasificación de prioridad, la alerta del CSIRT que menciona
+cada CVE y la familia/backend de paquetes usados.
 
 #### Scenario: Inventario JSON
 
@@ -136,6 +145,7 @@ cada CVE.
 - **THEN** la salida es un JSON con snapshot, servicios y totales
 - **AND** cada servicio incluye nombre, tipo, versión, producto, puertos, CVEs y revisadas
 - **AND** cada puerto incluye su ámbito y cada hallazgo su prioridad
+- **AND** el nivel superior incluye `distro`, `package_backend` y `package_source`
 
 #### Scenario: CVE alertada en Chile
 

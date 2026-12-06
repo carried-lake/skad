@@ -91,6 +91,10 @@ type Model struct {
 	sources  []store.Source
 	warnings []string
 
+	distro         string
+	packageBackend string
+	packageSource  string
+
 	popup       *catalog.CVE
 	popupScroll int
 	help        bool

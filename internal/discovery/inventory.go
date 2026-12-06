@@ -56,9 +56,12 @@ type Totals struct {
 // servicios mapeados (la vista relevante por defecto); All agrega las unidades
 // no internas sin mapeo.
 type Inventory struct {
-	Snapshot string    `json:"snapshot"`
-	Services []Service `json:"services"`
-	Totals   Totals    `json:"totals"`
+	Snapshot       string    `json:"snapshot"`
+	Distro         string    `json:"distro,omitempty"`
+	PackageBackend string    `json:"package_backend,omitempty"`
+	PackageSource  string    `json:"package_source,omitempty"`
+	Services       []Service `json:"services"`
+	Totals         Totals    `json:"totals"`
 
 	All       []Service       `json:"-"`
 	Listening []ListeningPort `json:"-"`
@@ -92,11 +95,13 @@ func (inv *Inventory) SetCounts(counts map[string]Count) {
 		count, ok := counts[service.Product]
 		if !ok {
 			service.CVEs, service.Reviewed = 0, 0
+			service.Catalog = false
 			continue
 		}
 		service.CVEs, service.Reviewed = count.Affecting, count.Reviewed
+		service.Catalog = true
 
-		if service.Catalog && !seen[service.Product] {
+		if !seen[service.Product] {
 			seen[service.Product] = true
 			inv.Totals.Reviewed += count.Reviewed
 			inv.Totals.Affecting += count.Affecting
@@ -124,8 +129,18 @@ func ShortVersion(version string) string {
 	return version
 }
 
-// Discover ejecuta systemctl, dpkg-query, ss y podman, y arma el inventario.
+// Discover ejecuta el descubrimiento autodetectando la familia de la distro.
 func Discover(ctx context.Context, runner Runner, mapping *Mapping) (*Inventory, error) {
+	selection, err := Detect(ctx, runner, DetectOptions{})
+	if err != nil {
+		return nil, err
+	}
+	return DiscoverWith(ctx, runner, mapping, selection)
+}
+
+// DiscoverWith ejecuta systemctl, el backend de paquetes, ss y podman, y arma
+// el inventario. Si no hay backend o falla, continúa sin versiones.
+func DiscoverWith(ctx context.Context, runner Runner, mapping *Mapping, selection Selection) (*Inventory, error) {
 	if runner == nil {
 		return nil, errors.New("discovery: runner nil")
 	}
@@ -139,8 +154,11 @@ func Discover(ctx context.Context, runner Runner, mapping *Mapping) (*Inventory,
 	}
 
 	inv := &Inventory{
-		Services: []Service{},
-		All:      []Service{},
+		Services:       []Service{},
+		All:            []Service{},
+		Distro:         selection.Family,
+		PackageBackend: backendName(selection.Backend),
+		PackageSource:  selection.Source,
 	}
 
 	listening, err := listListeningPorts(ctx, runner)
@@ -150,27 +168,12 @@ func Discover(ctx context.Context, runner Runner, mapping *Mapping) (*Inventory,
 	}
 	inv.Listening = listening
 
-	packages, err := readPackages(ctx, runner)
-	if err != nil {
-		return nil, err
-	}
+	packages, owners := readBackendData(ctx, runner, selection.Backend, units, inv)
 	byPackage := make(map[string]Package, len(packages))
 	for _, pkg := range packages {
 		byPackage[pkg.PackageName()] = pkg
 	}
 	versions := sourceVersions(packages)
-
-	var paths []string
-	for _, unit := range units {
-		if isInternal(unit.Name) {
-			continue
-		}
-		paths = append(paths, unit.Paths()...)
-	}
-	owners, err := readOwners(ctx, runner, paths)
-	if err != nil {
-		return nil, err
-	}
 
 	seen := make(map[string]bool)
 	for _, unit := range units {
@@ -211,6 +214,42 @@ func Discover(ctx context.Context, runner Runner, mapping *Mapping) (*Inventory,
 		Mapped:   len(inv.Services),
 	}
 	return inv, nil
+}
+
+func backendName(backend PackageBackend) string {
+	if backend == nil {
+		return ""
+	}
+	return backend.Name()
+}
+
+// readBackendData degrada a warning si no hay backend o el comando falla.
+func readBackendData(ctx context.Context, runner Runner, backend PackageBackend, units []Unit, inv *Inventory) ([]Package, map[string]string) {
+	const noBackend = "sin backend de paquetes (dpkg/pacman); versiones no disponibles"
+	if backend == nil {
+		inv.Warnings = append(inv.Warnings, noBackend)
+		return nil, map[string]string{}
+	}
+
+	var paths []string
+	for _, unit := range units {
+		if isInternal(unit.Name) {
+			continue
+		}
+		paths = append(paths, unit.Paths()...)
+	}
+
+	packages, err := backend.Packages(ctx, runner)
+	if err != nil {
+		inv.Warnings = append(inv.Warnings, noBackend+": "+err.Error())
+		return nil, map[string]string{}
+	}
+	owners, err := backend.Owners(ctx, runner, paths)
+	if err != nil {
+		inv.Warnings = append(inv.Warnings, noBackend+": "+err.Error())
+		return packages, map[string]string{}
+	}
+	return packages, owners
 }
 
 func addService(inv *Inventory, seen map[string]bool, service Service) {

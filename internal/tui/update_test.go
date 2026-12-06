@@ -60,10 +60,13 @@ func testBundle() *inventory.Bundle {
 	}
 
 	inv := &discovery.Inventory{
-		Snapshot: "2026-12-03",
-		Services: append([]discovery.Service{}, services[:3]...),
-		All:      services,
-		Totals:   discovery.Totals{Services: 3, All: 4, Mapped: 3, Reviewed: 467, Affecting: 0},
+		Snapshot:       "2026-12-03",
+		Distro:         discovery.FamilyDebian,
+		PackageBackend: "dpkg",
+		PackageSource:  discovery.SourceFixtures,
+		Services:       append([]discovery.Service{}, services[:3]...),
+		All:            services,
+		Totals:         discovery.Totals{Services: 3, All: 4, Mapped: 3, Reviewed: 467, Affecting: 0},
 	}
 	return &inventory.Bundle{
 		Inventory: inv,

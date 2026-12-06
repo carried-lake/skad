@@ -207,6 +207,7 @@ func TestLoadSinCatalogoDegradaSinError(t *testing.T) {
 	bundle, err := Load(context.Background(), Options{
 		MappingPath: writeFile(t, "mapping.json", testMapping),
 		CatalogPath: filepath.Join(t.TempDir(), "no-existe.json"),
+		Distro:      discovery.DistroDebian,
 		Runner:      runner,
 	})
 	if err != nil {
@@ -458,6 +459,7 @@ func TestLoadConDeteccionTrivyMarcaElContenedor(t *testing.T) {
 	bundle, err := Load(context.Background(), Options{
 		MappingPath: writeFile(t, "mapping.json", testMapping),
 		CatalogPath: writeFile(t, "catalog.json", testCatalog),
+		Distro:      discovery.DistroDebian,
 		Runner:      runner,
 		Scanner: detect.NewScanner(detect.Options{
 			Runner:   runner,
@@ -626,6 +628,7 @@ ExecStart={ path=/usr/sbin/apache2 ; argv[]=/usr/sbin/apache2 -k start ; }
 	bundle, err := Load(context.Background(), Options{
 		MappingPath: writeFile(t, "mapping.json", testMapping),
 		CatalogPath: writeFile(t, "catalog.json", testCatalog),
+		Distro:      discovery.DistroDebian,
 		Runner:      runner,
 		Scanner:     detect.NewScanner(detect.Options{Runner: runner, CacheDir: t.TempDir()}),
 	})

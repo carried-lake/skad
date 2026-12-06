@@ -113,6 +113,21 @@ func readPackages(ctx context.Context, runner Runner) ([]Package, error) {
 	return parsePackageList(out)
 }
 
+// DpkgBackend implementa PackageBackend para Debian.
+type DpkgBackend struct{}
+
+func (DpkgBackend) Family() string { return FamilyDebian }
+
+func (DpkgBackend) Name() string { return "dpkg" }
+
+func (DpkgBackend) Packages(ctx context.Context, runner Runner) ([]Package, error) {
+	return readPackages(ctx, runner)
+}
+
+func (DpkgBackend) Owners(ctx context.Context, runner Runner, paths []string) (map[string]string, error) {
+	return readOwners(ctx, runner, paths)
+}
+
 // readOwners pregunta por todas las rutas en una sola llamada. Si dpkg-query
 // devuelve error pero alcanzó a escribir dueños, se usan igualmente.
 func readOwners(ctx context.Context, runner Runner, paths []string) (map[string]string, error) {

@@ -2,8 +2,8 @@
   "apache2": {
     "label": "Apache HTTP Server",
     "ports": [80, 443],
-    "sources": ["apache2"],
-    "units": ["apache2"],
+    "sources": ["apache2", "apache"],
+    "units": ["apache2", "httpd"],
     "images": [],
     "catalog": true
   },
@@ -35,7 +35,7 @@
     "label": "CUPS",
     "ports": [631],
     "sources": ["cups"],
-    "units": ["cups", "cups-browsed"],
+    "units": ["cups", "cups-browsed", "cupsd"],
     "images": [],
     "catalog": true
   },
@@ -91,7 +91,7 @@
     "label": "Apache httpd (contenedor)",
     "ports": [80, 443],
     "sources": [],
-    "units": ["httpd"],
+    "units": [],
     "images": ["httpd"],
     "catalog": false
   }

@@ -4,8 +4,12 @@ Spike de demo sobre `api-noticias-y-cves`. Descubre los servicios systemd y los
 contenedores de la máquina, busca su versión y cruza el resultado contra CVEs.
 También revisa tres brechas de configuración sin CVE (Telnet, SSH sin uso y
 servicios en todas las interfaces) y las muestra como hallazgos de exposición.
-Con `--fixtures` usa el catálogo JSON curado de Debian (snapshot `2026-12-03`);
-sin ese flag y con Trivy 0.77.0 usa detección real del host y de cada imagen.
+Con `--fixtures` usa un host Debian sintético determinista
+(`demo/host-fixtures.json`) y el catálogo JSON curado de Debian (snapshot
+`2026-12-03`); no ejecuta comandos de descubrimiento del host real, así que el
+resultado es el mismo en Arch, Debian o macOS. Sin ese flag y con Trivy 0.77.0
+usa detección real del host y de cada imagen, leyendo paquetes con `dpkg` en
+Debian o `pacman` en Arch.
 
 La demo de respaldo es honesta por diseño: con `--fixtures` la máquina está al
 día, así que el resultado esperado es **0 CVEs con parche pendiente** y **831
@@ -31,11 +35,31 @@ go run ./cmd/tui --fixtures --min-severity=media
 go run ./cmd/tui inventory --fixtures --json --min-severity=media
 ```
 
-`tui` e `inventory` usan `demo/catalog.json` cuando reciben `--fixtures`. Sin
-`--fixtures` ejecutan Trivy: `rootfs /` para el host y `image` por contenedor.
+`tui` e `inventory` usan `demo/host-fixtures.json` y `demo/catalog.json` cuando
+reciben `--fixtures`. Sin `--fixtures` ejecutan Trivy: `rootfs /` para el host y
+`image` por contenedor.
 La base Postgres queda para `cmd/server`. Cada corrida guarda el escaneo en
 SQLite (`~/.local/share/api-noticias-y-cves/scans.db`, o `$XDG_DATA_HOME/...`):
 no hace falta Postgres y el binario usa un driver sin CGO.
+
+## Distribuciones soportadas
+
+El inventario detecta la familia antes de leer paquetes: `--distro` o `DISTRO`
+primero, luego `/etc/os-release` (`ID`/`ID_LIKE`) y por último el probe de
+`dpkg-query`/`pacman`. Soporta Debian/Ubuntu y Arch/CachyOS/Manjaro/EndeavourOS/
+Artix.
+
+| Familia | Paquetes | Dueños de `ExecStart` | Backend |
+| --- | --- | --- | --- |
+| Debian | `dpkg-query -W` | `dpkg-query -S` | `debian/dpkg` |
+| Arch | `pacman -Q` | `pacman -Qo` en una sola llamada | `arch/pacman` |
+| Desconocida | sin versiones | — | aviso y sigue con systemd/ss/podman |
+
+`--distro=auto` es el default; `--distro=debian|arch` fuerza el backend (útil
+para probar un host con el otro backend). Un valor inválido impide arrancar y
+el error nombra `--distro` y `DISTRO`. En Arch el catálogo Debian no se aplica
+implícitamente: sin Trivy los conteos quedan en `—` con un aviso, salvo
+`--catalog` explícito, que se marca con origen `catalog`.
 
 ## Detección real con Trivy
 
@@ -52,8 +76,9 @@ go run ./cmd/tui                    # la misma detección en la TUI
   del sistema y de lenguaje.
 - La cabecera muestra la fecha de la base de Trivy (`snapshot`). Si no hay red
   pero el caché existe, se reintenta con `--skip-db-update` y se avisa.
-- Si Trivy falta o falla, el inventario sigue visible con el catálogo JSON y un
-  warning; no se inventa un cero.
+- Si Trivy falta o falla, el inventario sigue visible: en Debian se usa el
+  catálogo JSON de respaldo, en Arch los conteos quedan en `—` y un warning
+  accionable pide Trivy o `--catalog`; no se inventa un cero.
 - Los JSON reales de referencia están en `demo/trivy-rootfs.json` y
   `demo/trivy-image-mysql8.json`.
 
@@ -164,7 +189,8 @@ diff con `n`, incluidos los campos que cambiaron.
 
 | Flag | Efecto |
 | --- | --- |
-| `--fixtures` | Fuerza el catálogo JSON y falla si no se puede cargar. |
+| `--fixtures` | Usa el host Debian de `demo/host-fixtures.json` y el catálogo JSON; no toca el host real. |
+| `--distro` | Familia de paquetes: `auto` (default), `debian` o `arch`; `DISTRO` hace lo mismo y el flag gana. |
 | `--no-color` | Fuerza el perfil ASCII: elimina color, conserva texto y negritas. |
 | `--mapping` | Ruta alternativa para `demo/mapping.json`. |
 | `--catalog` | Ruta alternativa para `demo/catalog.json`. |

@@ -19,27 +19,53 @@ import (
 	"github.com/fabian/api-noticias-y-cves/internal/priority"
 )
 
-// demoOptions comparte los flags de inventario y TUI.
-func demoOptions(fs *flag.FlagSet) (*bool, *string, *string, *string, *string) {
-	fixtures := fs.Bool("fixtures", false, "usar el catálogo JSON de demo/catalog.json")
-	mappingPath := fs.String("mapping", inventory.DefaultMappingPath, "ruta del mapping curado")
-	catalogPath := fs.String("catalog", inventory.DefaultCatalogPath, "ruta del catálogo JSON")
-	dbPath := fs.String("db", "", "archivo SQLite para el historial (por defecto en el directorio de datos)")
-	minSeverity := fs.String("min-severity", "", "severidad mínima: critica, alta, media, baja o todas (default ALTA)")
-	return fixtures, mappingPath, catalogPath, dbPath, minSeverity
+// demoFlags comparte los flags de inventario y TUI.
+type demoFlags struct {
+	Fixtures    *bool
+	MappingPath *string
+	CatalogPath *string
+	DBPath      *string
+	MinSeverity *string
+	Distro      *string
+}
+
+func demoOptions(fs *flag.FlagSet) demoFlags {
+	return demoFlags{
+		Fixtures:    fs.Bool("fixtures", false, "usar el host y el catálogo JSON de demo/"),
+		MappingPath: fs.String("mapping", inventory.DefaultMappingPath, "ruta del mapping curado"),
+		CatalogPath: fs.String("catalog", inventory.DefaultCatalogPath, "ruta del catálogo JSON"),
+		DBPath:      fs.String("db", "", "archivo SQLite para el historial (por defecto en el directorio de datos)"),
+		MinSeverity: fs.String("min-severity", "", "severidad mínima: critica, alta, media, baja o todas (default ALTA)"),
+		Distro:      fs.String("distro", "", "familia de distro: auto, debian o arch (DISTRO)"),
+	}
+}
+
+func flagWasSet(fs *flag.FlagSet, name string) bool {
+	set := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			set = true
+		}
+	})
+	return set
 }
 
 func runInventory(args []string) int {
 	fs := flag.NewFlagSet("inventory", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	jsonOut := fs.Bool("json", false, "emitir el inventario como JSON")
-	fixtures, mappingPath, catalogPath, dbPath, minSeverity := demoOptions(fs)
+	flags := demoOptions(fs)
 
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 
-	level, err := resolveMinSeverity(*minSeverity)
+	level, err := resolveMinSeverity(*flags.MinSeverity)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 2
+	}
+	distro, err := resolveDistro(*flags.Distro, os.Getenv)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 2
@@ -48,7 +74,7 @@ func runInventory(args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	local, err := openStore(*dbPath)
+	local, err := openStore(*flags.DBPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
@@ -56,14 +82,16 @@ func runInventory(args []string) int {
 	defer local.Close()
 
 	bundle, err := inventory.Load(ctx, inventory.Options{
-		MappingPath: *mappingPath,
-		CatalogPath: *catalogPath,
-		Fixtures:    *fixtures,
-		Saver:       local,
-		Enricher:    newEnricher(local, *fixtures),
-		News:        newNews(local, *fixtures),
-		Exposure:    &exposure.Options{},
-		MinSeverity: level,
+		MappingPath:     *flags.MappingPath,
+		CatalogPath:     *flags.CatalogPath,
+		Fixtures:        *flags.Fixtures,
+		Distro:          distro,
+		CatalogExplicit: flagWasSet(fs, "catalog"),
+		Saver:           local,
+		Enricher:        newEnricher(local, *flags.Fixtures),
+		News:            newNews(local, *flags.Fixtures),
+		Exposure:        &exposure.Options{},
+		MinSeverity:     level,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)

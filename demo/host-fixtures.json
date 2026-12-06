@@ -1,0 +1,14 @@
+{
+  "units": [
+    {"unit": "apache2.service", "description": "The Apache HTTP Server"},
+    {"unit": "cups.service", "description": "CUPS Scheduler"},
+    {"unit": "ssh.service", "description": "OpenBSD Secure Shell server"},
+    {"unit": "smbd.service", "description": "Samba SMB Daemon"},
+    {"unit": "telnetd.service", "description": "Telnet server"}
+  ],
+  "show": "Id=apache2.service\nExecStart={ path=/usr/sbin/apache2 ; argv[]=/usr/sbin/apache2 -k start ; ignore_errors=no }\n\nId=cups.service\nExecStart={ path=/usr/sbin/cupsd ; argv[]=/usr/sbin/cupsd -l ; ignore_errors=no }\n\nId=ssh.service\nExecStart={ path=/usr/sbin/sshd ; argv[]=/usr/sbin/sshd -D ; ignore_errors=no }\n\nId=smbd.service\nExecStart={ path=/usr/sbin/smbd ; argv[]=/usr/sbin/smbd --foreground ; ignore_errors=no }\n\nId=telnetd.service\nExecStart={ path=/usr/sbin/in.telnetd ; argv[]=/usr/sbin/in.telnetd ; ignore_errors=no }\n",
+  "packages": "apache2-bin\tapache2\t2.4.71-1~deb13u1\ncups\tcups\t2.4.10-3+deb13u2\nopenssh-server\topenssh\t1:9.9p1-1\nsamba\tsamba (4.22.11+dfsg-1)\t2:4.22.11+dfsg-0+deb13u1\ntelnetd\ttelnetd\t0.17-48\n",
+  "owners": "apache2-bin: /usr/sbin/apache2\ncups: /usr/sbin/cupsd\nopenssh-server: /usr/sbin/sshd\nsamba: /usr/sbin/smbd\ntelnetd: /usr/sbin/in.telnetd\n",
+  "sockets": "LISTEN 0 4096 0.0.0.0:80 0.0.0.0:*\nLISTEN 0 4096 [::]:80 [::]:*\nLISTEN 0 4096 127.0.0.1:631 0.0.0.0:*\nLISTEN 0 4096 0.0.0.0:22 0.0.0.0:*\nLISTEN 0 4096 0.0.0.0:139 0.0.0.0:*\nLISTEN 0 4096 0.0.0.0:445 0.0.0.0:*\nLISTEN 0 4096 0.0.0.0:23 0.0.0.0:*\n",
+  "containers": []
+}

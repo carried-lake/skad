@@ -25,14 +25,16 @@ import (
 
 // watchOptions es la configuración ya resuelta de `tui watch`.
 type watchOptions struct {
-	Config      watch.Config
-	Once        bool
-	DBPath      string
-	MappingPath string
-	CatalogPath string
-	Fixtures    bool
-	MinSeverity priority.Level
-	LogPath     string
+	Config          watch.Config
+	Once            bool
+	DBPath          string
+	MappingPath     string
+	CatalogPath     string
+	Fixtures        bool
+	Distro          string
+	CatalogExplicit bool
+	MinSeverity     priority.Level
+	LogPath         string
 }
 
 // runWatch implementa `tui watch`.
@@ -65,14 +67,16 @@ func watchCommand(args []string, out, errOut io.Writer) int {
 	deps := watch.Deps{
 		Load: func(ctx context.Context) (*inventory.Bundle, error) {
 			return inventory.Load(ctx, inventory.Options{
-				MappingPath: opts.MappingPath,
-				CatalogPath: opts.CatalogPath,
-				Fixtures:    opts.Fixtures,
-				Saver:       local,
-				Enricher:    newEnricher(local, opts.Fixtures),
-				News:        newNews(local, opts.Fixtures),
-				Exposure:    &exposure.Options{},
-				MinSeverity: opts.MinSeverity,
+				MappingPath:     opts.MappingPath,
+				CatalogPath:     opts.CatalogPath,
+				Fixtures:        opts.Fixtures,
+				Distro:          opts.Distro,
+				CatalogExplicit: opts.CatalogExplicit,
+				Saver:           local,
+				Enricher:        newEnricher(local, opts.Fixtures),
+				News:            newNews(local, opts.Fixtures),
+				Exposure:        &exposure.Options{},
+				MinSeverity:     opts.MinSeverity,
 			})
 		},
 		Store:         local,
@@ -142,16 +146,22 @@ func parseWatchOptions(args []string, getenv func(string) string, errOut io.Writ
 	syslogAddr := fs.String("syslog", envCfg.SyslogAddr, "syslog del SIEM (udp://host:puerto o tcp://host:puerto)")
 	dbPath := fs.String("db", "", "archivo SQLite (por defecto en el directorio de datos)")
 	logPath := fs.String("log", filepath.Join("logs", "watch.log"), "archivo de log de watch")
-	fixtures := fs.Bool("fixtures", false, "usar el catálogo JSON de demo/catalog.json")
+	fixtures := fs.Bool("fixtures", false, "usar el host y el catálogo JSON de demo/")
 	mappingPath := fs.String("mapping", inventory.DefaultMappingPath, "ruta del mapping curado")
 	catalogPath := fs.String("catalog", inventory.DefaultCatalogPath, "ruta del catálogo JSON")
 	minSeverity := fs.String("min-severity", "", "severidad mínima: critica, alta, media, baja o todas")
+	distro := fs.String("distro", "", "familia de distro: auto, debian o arch (DISTRO)")
 
 	if err := fs.Parse(args); err != nil {
 		return watchOptions{}, 2
 	}
 
 	level, err := resolveMinSeverity(*minSeverity)
+	if err != nil {
+		fmt.Fprintln(errOut, "error:", err)
+		return watchOptions{}, 2
+	}
+	resolvedDistro, err := resolveDistro(*distro, getenv)
 	if err != nil {
 		fmt.Fprintln(errOut, "error:", err)
 		return watchOptions{}, 2
@@ -172,14 +182,16 @@ func parseWatchOptions(args []string, getenv func(string) string, errOut io.Writ
 	}
 
 	return watchOptions{
-		Config:      cfg,
-		Once:        *once,
-		DBPath:      *dbPath,
-		MappingPath: *mappingPath,
-		CatalogPath: *catalogPath,
-		Fixtures:    *fixtures,
-		MinSeverity: level,
-		LogPath:     *logPath,
+		Config:          cfg,
+		Once:            *once,
+		DBPath:          *dbPath,
+		MappingPath:     *mappingPath,
+		CatalogPath:     *catalogPath,
+		Fixtures:        *fixtures,
+		Distro:          resolvedDistro,
+		CatalogExplicit: flagWasSet(fs, "catalog"),
+		MinSeverity:     level,
+		LogPath:         *logPath,
 	}, 0
 }
 

@@ -59,6 +59,9 @@ func (m Model) withInventory(bundle *inventory.Bundle) Model {
 	m.source = bundle.Source
 	m.sources = append([]store.Source{}, bundle.Sources...)
 	m.warnings = append([]string{}, bundle.Warnings...)
+	m.distro = bundle.Inventory.Distro
+	m.packageBackend = bundle.Inventory.PackageBackend
+	m.packageSource = bundle.Inventory.PackageSource
 	m.candidates = append([]priority.Candidate{}, bundle.Candidates...)
 	m.diff = bundle.Diff
 	m.level = m.level.Normalize()

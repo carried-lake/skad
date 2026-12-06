@@ -81,6 +81,9 @@ func (m Model) renderHeader() string {
 	}
 
 	line3 := fmt.Sprintf("snapshot %s (%s)", snapshot, source)
+	if label := m.packageLabel(); label != "" {
+		line3 += " · " + label
+	}
 	if m.view == viewInventory {
 		line3 = fmt.Sprintf("%d/%d relevantes · %d afectan · %d revisadas · %s",
 			m.totals.Services, m.totals.All, m.totals.Affecting, m.totals.Reviewed, line3)
@@ -93,6 +96,20 @@ func (m Model) renderHeader() string {
 		truncate(styleMuted.Render(line3), m.width),
 		truncate(styleMuted.Render(line4), m.width),
 	)
+}
+
+// packageLabel resume la familia y el backend usados.
+func (m Model) packageLabel() string {
+	if m.distro == "" {
+		return ""
+	}
+	if m.packageSource == discovery.SourceFixtures {
+		return "fixtures/" + m.distro
+	}
+	if m.packageBackend != "" {
+		return m.distro + "/" + m.packageBackend
+	}
+	return m.distro
 }
 
 func (m Model) renderBanner() string {

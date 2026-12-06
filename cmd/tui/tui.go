@@ -21,14 +21,19 @@ import (
 func runTUI(args []string) int {
 	fs := flag.NewFlagSet("tui", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	fixtures, mappingPath, catalogPath, dbPath, minSeverity := demoOptions(fs)
+	flags := demoOptions(fs)
 	noColor := fs.Bool("no-color", false, "desactivar colores (también NO_COLOR=1)")
 
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 
-	level, err := resolveMinSeverity(*minSeverity)
+	level, err := resolveMinSeverity(*flags.MinSeverity)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 2
+	}
+	distro, err := resolveDistro(*flags.Distro, os.Getenv)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 2
@@ -50,7 +55,7 @@ func runTUI(args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	local, err := openStore(*dbPath)
+	local, err := openStore(*flags.DBPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
@@ -65,14 +70,16 @@ func runTUI(args []string) int {
 	}
 	model := tui.NewModel(ctx, tui.Options{
 		Inventory: inventory.Options{
-			MappingPath: *mappingPath,
-			CatalogPath: *catalogPath,
-			Fixtures:    *fixtures,
-			Saver:       local,
-			Enricher:    newEnricher(local, *fixtures),
-			News:        newNews(local, *fixtures),
-			Exposure:    &exposure.Options{},
-			MinSeverity: level,
+			MappingPath:     *flags.MappingPath,
+			CatalogPath:     *flags.CatalogPath,
+			Fixtures:        *flags.Fixtures,
+			Distro:          distro,
+			CatalogExplicit: flagWasSet(fs, "catalog"),
+			Saver:           local,
+			Enricher:        newEnricher(local, *flags.Fixtures),
+			News:            newNews(local, *flags.Fixtures),
+			Exposure:        &exposure.Options{},
+			MinSeverity:     level,
 		},
 		Hostname:    hostname,
 		NoColor:     *noColor,
@@ -81,7 +88,7 @@ func runTUI(args []string) int {
 	})
 	defer model.Close()
 
-	slog.Info("TUI preparada", "hostname", hostname, "fixtures", *fixtures)
+	slog.Info("TUI preparada", "hostname", hostname, "fixtures", *flags.Fixtures)
 	if err := tui.Run(model); err != nil {
 		slog.Error("TUI terminó con error", "error", err)
 		fmt.Fprintln(os.Stderr, "error:", err)
