@@ -1,0 +1,8 @@
+# docs/done
+
+Historial de ítems cerrados, movido desde `TODO.md` para mantener el TODO corto
+y accionable.
+
+- [2026-12-06-historial.md](2026-12-06-historial.md): snapshot completo con la
+  evidencia de P0-P2, C0-C9, F2 (store/matching/seed), F3 y F4 (auth). El TODO
+  vigente es [`../../TODO.md`](../../TODO.md).

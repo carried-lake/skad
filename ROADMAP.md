@@ -33,64 +33,27 @@ estudiar tres proyectos de referencia:
 
 ## Estado actual
 
-- `GET /api/noticias` con cursor, filtros por categoría, fuente y rango de fechas.
-- `GET /api/cves` con cursor, filtros por severidad, producto y rango de fechas.
-- `POST /api/noticias`, `POST /api/cves`, `POST /api/noticias/sync`,
-  `POST /api/cves/sync`.
-- Sync de HN por categorías con rate limit y workers; sync de NVD por ventana de
-  días.
-- Auth Bearer solo para métodos que mutan estado; GET público.
-- P0 de correctitud cerrado: paginación con fechas nulas, escaneo de `NULL`,
-  lotes de sync transaccionales, drenaje de schedulers, sync exclusivo por tipo,
-  auth 503/401, fechas y severidad normalizadas, e índices de cursor alineados
-  con el orden keyset.
-- Logs JSON a stdout y archivo diario; apagado ordenado básico.
-- Tests unitarios verdes; `go vet` y `gofmt` limpios.
-- README con setup, migraciones, endpoints y límites conocidos.
-- CI de GitLab con tests, vet, gofmt y build.
-- `/health` hace ping a la base y responde 503 si no está disponible.
-- Configuración validada al arranque y timeouts/límite de body en el servidor.
-- P2 cerrado: vendor/product, todos los CPE y CVSS score/vector se guardan;
-  `backfill-cves` enriquece filas viejas.
-- Demo de inventario local cerrada (`go run ./cmd/tui` e `inventory --json`):
-  systemd, dpkg, podman y `ss`, cruzados contra un catálogo offline del Debian
-  Security Tracker (snapshot 2026-12-03, 12 productos curados en
-  `demo/mapping.json`).
-- C0 cerrado: `cmd/tui` y `cmd/server` separados, lógica en `internal/` e
-  historial local en SQLite (`internal/store`) con `--db`, sin CGO y sin
-  Postgres. La implementación Postgres de `store.Store` sigue pendiente: F2/F3 usan el store de watchlist.
-- C1 cerrado: cada puerto lleva `listening` con `port`, `scope` y `addresses`;
-  `ports` se conserva por compatibilidad y la TUI muestra `80 (todas)` o
-  `631 (loopback)`.
-- C2 cerrado: `internal/detect` ejecuta Trivy 0.77.0 (checksum fijado) sobre el
-  host y cada contenedor, traduce CVE/paquete/versión instalada/versión que
-  corrige/severidad por fuente y reemplaza el catálogo fijo. `--fixtures` y el
-  catálogo JSON siguen como respaldo offline; `compras-mysql8` ya muestra sus
-  hallazgos.
-- C3 cerrado: `internal/enrich` descarga KEV y EPSS, los cachea en SQLite con
-  refresco diario y expone la fecha de cada fuente; la TUI marca `KEV` y EPSS.
-- C4 cerrado: `internal/exposure` revisa Telnet, SSH sin uso y servicios en
-  todas las interfaces; `inventory --json` agrega `findings` y la TUI los
-  muestra junto a los CVEs.
-- C5 cerrado: cada escaneo se guarda en SQLite; `inventory --json` agrega
-  `changes` con los hallazgos nuevos, resueltos y cambiados, y el primer
-  escaneo informa "sin escaneo anterior".
-- C6 cerrado: la TUI abre en **Actuar ahora** / **Revisar después**, con filtro
-  de severidad, línea de ocultos, detalle por fuente y vista de novedades.
-- C7 cerrado: las CVEs alertadas por el CSIRT Nacional se marcan con `CL` y
-  suben a "Actuar ahora" cuando además están expuestas.
-- F2 cerrado: `internal/watchlist` resuelve el store normalizado y el matching
-  `exact`/`vendor`/`alias`, con seed de PHP, Apache y PostgreSQL. La
-  alimentación automática de la watchlist desde el escaneo queda pendiente.
-- F3 cerrado: panel server-rendered en loopback con alta/baja de watchlist,
-  filtros, detalle, paginación por cursor propio y frescura desde `sync_runs`.
-  Sin auth todavía (F4).
-- Límites que siguen abiertos: el catálogo offline de `--fixtures` es una foto
-  fija del Debian Security Tracker y solo para Debian trixie; la detección real
-  depende de Trivy y de su base; las noticias de Hacker News no están ligadas a
-  ningún CVE; no hay comprobación de firewall/NAT/IP pública. El ámbito `todas`
-  es una señal, no una prueba de exposición a internet. C7, F2 y F3 están
-  cerrados; C8 (SIEM) también quedó cerrado y F4 (auth) sigue después.
+El estado por fase (hecho, parcial, pendiente) vive en la
+[Secuenciación](#secuenciación) y en la sección de cada fase. Acá queda qué hay
+operativo y qué límites siguen abiertos.
+
+- **API:** `GET`/`POST /api/noticias` y `/api/cves`, sync de HN y NVD, auth
+  Bearer para mutaciones, paginación keyset, `/health` con ping a Postgres, logs
+  JSON y CI de GitLab.
+- **Panel (`cmd/server`):** watchlist con matching `exact`/`vendor`/`alias`,
+  filtros, detalle, frescura desde `sync_runs`, y login con `API_KEY`, CSRF,
+  rate limit y headers. `PANEL_ENABLED=false` por defecto.
+- **Escáner (`cmd/tui`):** descubrimiento systemd/dpkg/pacman/podman/`ss`,
+  detección con Trivy, KEV/EPSS, exposición del host, historial y diff, TUI
+  priorizada, alertas del CSIRT, vigilancia continua con webhook/syslog y
+  triage.
+- **Límites abiertos:** el catálogo offline es una foto del Debian trixie; en
+  Arch las CVEs dependen de Trivy; las noticias de HN no están ligadas a ningún
+  CVE; no hay comprobación de firewall/NAT/IP pública y el ámbito `todas` es una
+  señal, no una prueba. `API_KEY` es única para API y panel; el rate limit usa
+  `RemoteAddr`; el detalle de error crudo debería ocultarse con bind público
+  (T13). F2 y F4 están parciales: la ingestión de escaneos y el deploy opcional
+  se detallan en sus fases.
 
 ## Principios
 
@@ -114,7 +77,8 @@ estudiar tres proyectos de referencia:
   redirects alcanzan.
 - **Matching explicable.** Vendor, product y alias normalizados. Sin ML ni score
   inventado.
-- **Local-first.** El panel corre en loopback. Auth entra antes de exponerlo.
+- **Local-first.** El panel corre en loopback por defecto; para exponerlo exige
+  auth y TLS delante.
 - **Tests y CI desde la base.** Un cambio sin test no está terminado.
 - **Proyecto de aprendizaje.** Prima lo idiomático de Go y lo simple de operar.
 
@@ -172,8 +136,8 @@ estudiar tres proyectos de referencia:
 
 ### F2 · Watchlist y matching
 
-- **Estado:** cerrado 2026-12-04 (store, matching y seed). Falta la
-  alimentación automática de la watchlist desde el escaneo.
+- **Estado:** parcial (2026-12-04). Store, matching y seed cerrados; la
+  alimentación automática de la watchlist desde el escaneo pasa a **F7**.
 - **Objetivo:** que el sistema sepa qué tecnologías vigilás y encuentre las CVEs
   que las afectan sin duplicados.
 - **Alcance:**
@@ -185,7 +149,8 @@ estudiar tres proyectos de referencia:
 - **Fuera:** panel HTML, auth, notificaciones.
 - **Criterio de salida:** con PHP, Apache y PostgreSQL cargados, al menos una CVE
   real matchea; una CVE con varios productos aparece una vez; exact, vendor y
-  alias tienen tests; quitar una etiqueta quita sus matches.
+  alias tienen tests; quitar una etiqueta quita sus matches. La ingestión desde
+  el escaneo se valida en F7.
 - **Prerrequisitos:** F1.
 - **Riesgos:** vendors y products inconsistentes ("apache" vs "http_server");
   aliases mal cargados. Mitigación: seed mínimo y tests con datos reales.
@@ -194,16 +159,17 @@ estudiar tres proyectos de referencia:
   entrada `exact` de la máquina, y esas entradas se reemplazan en cada escaneo
   (como el `PUT` de suscripciones de la API v2 de OpenCVE). La watchlist manual
   queda para lo que el escaneo no ve (SaaS, appliances, software de otras
-  máquinas).
+  máquinas). La implementación de esta alimentación se planifica en **F7**.
 
 ### F3 · Panel local
 
 - **Estado:** hecho 2026-12-04. `internal/handlers/panel.go` sirve el panel con
   templates embebidos, filtros, alta/baja, detalle, frescura desde `sync_runs` y
-  paginación por cursor propio. Sigue sin auth y solo en loopback.
+  paginación por cursor propio. F4 agregó login, CSRF, rate limit y headers.
 - **Objetivo:** ver y editar la watchlist desde el navegador, sin SQL.
 - **Alcance:**
-  - `PANEL_ENABLED=false` por defecto; al activarlo, bind loopback obligatorio.
+  - `PANEL_ENABLED=false` por defecto; bind loopback por defecto y público solo
+    con auth (F4).
   - `GET /` con dos columnas: "Tu stack" y "CVEs que te afectan".
   - Formularios POST para alta y baja de watchlist.
   - Filtros de severidad y rango de fechas; detalle `GET /cves/{cve_id}`.
@@ -215,7 +181,8 @@ estudiar tres proyectos de referencia:
   etiquetas; `PANEL_ENABLED=false` no monta rutas de panel.
 - **Prerrequisitos:** F2.
 - **Riesgos:** exponer el panel por accidente; HTML acoplado a Go; join lento.
-  Mitigación: bind loopback, límite de 100 filas y tests de performance.
+  Mitigación: loopback por defecto, auth para público, límite de 100 filas y
+  tests de performance.
 - **Implementación (2026-12-04):** `internal/handlers/panel.go` con templates y
   CSS en `internal/handlers/templates|static` (por `//go:embed`). Rutas:
   `GET /`, `POST /watchlist`, `GET|POST /watchlist/{id}/delete`,
@@ -223,7 +190,10 @@ estudiar tres proyectos de referencia:
   paginación usa un cursor propio `(ranking, fecha, cve_id)` en vez de `hasta`.
   El sync del panel es síncrono con `TryLock`; la ventana por defecto de 30 días
   no se implementó y `desde`/`hasta` son filtros opcionales. `PANEL_SINCE`
-  inserta la fila divisoria sin guardar estado de lectura. Sigue sin auth.
+  inserta la fila divisoria sin guardar estado de lectura. F4 agregó la capa de
+  auth sin cambiar estas rutas. La verificación manual de T11 y el ocultamiento
+  del detalle de error con bind público (T13) quedan como seguimiento en
+  `TODO.md`.
 
 ### F4 · Endurecer y desplegar (opcional)
 
@@ -238,18 +208,26 @@ estudiar tres proyectos de referencia:
 - **Prerrequisitos:** F3.
 - **Riesgos:** auth casera, CORS, sesión. Mitigación: preferir reverse proxy
   antes que inventar un sistema de cuentas.
+- **Estado (2026-12-06):** parcial. Auth hecha con el change `add-panel-auth`:
+  `API_KEY` como credencial, sesión en memoria de 12 h con cookie
+  HttpOnly/SameSite, CSRF por formulario, 5 logins y 120 requests por minuto por
+  IP, y headers CSP, `nosniff`, `X-Frame-Options`, `Referrer-Policy` y
+  `no-store`. Dockerfile, systemd del panel, backup de Supabase y métricas
+  básicas quedan como **opcionales**, solo si se decide exponer el panel; no
+  bloquean F5.
 
-### F5 · Alertas (futuro)
+### F5 · Alertas por email (futuro)
 
-- **Objetivo:** avisar cuando aparece una CVE que matchea la watchlist.
-- **Alcance:** email o webhook; cola de envío; dedupe; preferencias; plantillas;
-  historial de entregas.
-- **Fuera:** dashboard multiusuario.
-- **Criterio de salida:** una CVE nueva genera un aviso, sin duplicados, y el
-  usuario puede ver qué se envió.
-- **Prerrequisitos:** F2 y F3.
-- **Riesgos:** deliverability, spam, idempotencia. Mitigación: empezar por
-  webhook y agregar email después.
+- **Objetivo:** avisar por email cuando una CVE nueva matchea la watchlist.
+- **Alcance:** canal email sobre el outbox, dedupe y triage que ya existen en
+  C8; preferencias por etiqueta y severidad; plantillas; historial de entregas
+  visible. Webhook y syslog ya están hechos y no se reimplementan.
+- **Fuera:** canales Slack, Discord o Teams; dashboard multiusuario.
+- **Criterio de salida:** una CVE nueva que matchea genera un email, sin
+  duplicados, y el historial muestra qué se envió y cuándo.
+- **Prerrequisitos:** F2 (cerrada por F7), F3 y C8.
+- **Riesgos:** deliverability, spam, idempotencia. Mitigación: reutilizar el
+  outbox de C8 y empezar por un único destinatario.
 
 ### F6 · Noticias y CVEs (absorbida por C7)
 
@@ -260,18 +238,48 @@ estudiar tres proyectos de referencia:
 - **Lo que se conserva de la versión anterior:** reglas y alias primero, LLM
   solo si hace falta; sin análisis de sentimiento.
 
+### F7 · Ingestión de escaneos en el servidor
+
+- **Estado:** pendiente. Se ejecuta antes que F5 porque cierra la parte
+  pendiente de F2.
+- **Objetivo:** que el panel se alimente del escaneo y no solo de la watchlist
+  manual.
+- **Alcance:**
+  - Implementación Postgres de `store.Store` (o adaptador equivalente) para
+    persistir escaneos y su diff.
+  - Punto de ingestión del JSON de `inventory` (endpoint autenticado o comando
+    de importación) con contrato versionado.
+  - Reemplazo atómico de las entradas `exact` del host en cada escaneo, como
+    decidió F2.
+  - Frescura por host en el panel: último escaneo y fecha de cada fuente.
+  - Tests de contrato entre el JSON del escáner y la ingestión.
+- **Fuera:** escaneo remoto por SSH a muchas máquinas; multiusuario.
+- **Criterio de salida:** un `inventory --json` ingerido aparece en el panel
+  como watchlist `exact` del host; dos ingestas seguidas no duplican entradas y
+  el panel muestra la frescura del último escaneo.
+- **Prerrequisitos:** C5, C8 y F3.
+- **Preguntas abiertas antes de planificar:**
+  - Modelo de datos: origen y host del escaneo, y unicidad de etiquetas
+    (`host + servicio` frente a `label` global).
+  - Mapeo de paquete a CPE: quién traduce `vendor`/`product` y qué pasa con los
+    paquetes sin match.
+  - Contrato del JSON: versión, estabilidad y campos obligatorios.
+- **Riesgos:** divergencia entre el esquema SQLite y Postgres. Mitigación:
+  contrato JSON único y tests de contrato.
+
 ## Track C: Escáner local (primera demo usable)
 
 Objetivo del track: que `cmd/tui`, copiado a una VM, responda en una pantalla
 qué está expuesto, qué tiene CVEs con explotación activa y qué está mal
 configurado, y qué cambió desde el último escaneo. **C0 a C6 forman la primera
-demo usable**; C0 a C8, F2 y F3 ya están cerrados.
+demo usable**; C0 a C9 están cerrados. De F2 y F3, el store, el matching y el
+panel están hechos; la ingestión de escaneos en el servidor pasa a F7.
 
 ### C0 · Estructura de repo y almacenamiento local
 
 - **Objetivo:** separar binarios sin romper lo que existe.
 - **Estado:** hecho 2026-12-04. La implementación Postgres de `store.Store`
-  sigue pendiente, para cuando `cmd/server` persista escaneos.
+  sigue pendiente y se planifica en F7, cuando `cmd/server` persista escaneos.
 - **Alcance:** `cmd/tui` y `cmd/server`; paquetes compartidos en `internal/`
   (`discovery` y `store` hoy; `detect`, `enrich`, `exposure` y `news` llegan en
   C2-C7); interfaz `store.Store` con implementación SQLite (driver sin CGO,
@@ -413,34 +421,53 @@ demo usable**; C0 a C8, F2 y F3 ya están cerrados.
   fuentes, escanear, comparar, avisar); dos niveles de aviso (alerta inmediata y
   resumen diario); salida por webhook o syslog hacia Wazuh; estados de triage
   (nuevo, en revisión, mitigado, riesgo aceptado).
+- **Criterio de salida:** `tui watch --once` guarda el escaneo, encola solo los
+  hallazgos nuevos o cambiados de "Actuar ahora", los entrega por webhook o
+  syslog y no los repite tras un reinicio; tests de ciclo, outbox, dedupe y
+  resumen verdes.
+- **Fuera:** email, preferencias, plantillas e historial de entregas (van a
+  F5); canales Slack, Discord o Teams.
 - **Prerrequisitos:** C5, C6.
 - **Riesgos:** ruido. Mitigación: solo "Actuar ahora" genera alerta inmediata.
 
+### C9 · Descubrimiento nativo en Arch (`pacman`)
+
+- **Estado:** hecho 2026-12-06 con el change `add-arch-support`.
+- **Objetivo:** descubrir paquetes y servicios en Arch y derivadas sin depender
+  de dpkg ni del catálogo Debian.
+- **Alcance:** detección de familia por `/etc/os-release` con override
+  `--distro`/`DISTRO`; backend `pacman` (`-Q`, `-Qo`); aliases Arch en
+  `demo/mapping.json`; fixtures deterministas en `demo/host-fixtures.json`;
+  `skad --run` usa el backend nativo y `skad --demo` es la única vía de
+  fixtures.
+- **Fuera:** otras familias (rpm, apk); versiones de AUR.
+- **Criterio de salida:** en CachyOS `inventory --json` devuelve
+  `distro=arch`, `package_backend=pacman` y `package_source=os-release`;
+  `inventory --fixtures --json` es reproducible; tests de descubrimiento,
+  inventario y TUI verdes.
+- **Prerrequisitos:** C0.
+- **Riesgos:** formato de `pacman` distinto entre versiones y paquetes sin
+  mapeo. Mitigación: fixtures reales, aliases y salida `—` cuando no hay match.
+
 ## Track B: Calidad / deuda técnica (transversal)
 
-- **B1 · Paginación y NULLs.** Corregir el cursor cuando `fecha_publicacion` es
-  nula y evitar escanear `NULL` en `time.Time`. Criterio: tests de cursor y de
-  filas sin fecha.
-- **B2 · Ingesta idempotente.** Propagar errores de batch, usar transacciones y
-  no contar como éxito lo que falló. Criterio: un batch con una fila mala no
-  miente.
-- **B3 · Schedulers y shutdown.** Single-flight para que sync manual y
-  programado no se pisen; `WaitGroup` para drenar antes de cerrar el pool.
-  Criterio: dos syncs simultáneos no duplican trabajo; el proceso termina limpio.
-- **B4 · Observabilidad.** Request ID, logs de sync con conteos y errores,
-  retención de logs, health con latencia de base. Criterio: un fallo se puede
-  rastrear desde el log.
-- **B5 · Tests y CI.** Unitarios de handlers y matching, integración opcional,
-  pipeline de GitLab. Criterio: cada PR corre tests, vet, gofmt y build.
-- **B6 · Seguridad.** Bind por defecto seguro, límite de body, timeouts de
-  servidor, headers, revisión de CORS. Criterio: el panel no se expone sin
-  querer.
-- **B7 · Documentación.** README, referencia de API, guía de migraciones y
-  ejemplo de seed. Criterio: alguien que no conoce el repo lo corre en menos de
-  10 minutos.
-- **B8 · Performance.** Índices que acompañen el `ORDER BY`, paginación del
-  panel, `EXPLAIN ANALYZE` de la consulta de matching. Criterio: panel bajo 1
-  segundo con 1.000 CVEs.
+- **B1 · Paginación y NULLs.** **Cerrado** con P0: cursor con fechas nulas y
+  escaneo de `NULL` con tests.
+- **B2 · Ingesta idempotente.** **Cerrado** con P0: batches transaccionales y
+  errores propagados.
+- **B3 · Schedulers y shutdown.** **Cerrado** con P0: single-flight, drenaje y
+  apagado ordenado.
+- **B4 · Observabilidad.** **Parcial:** logs JSON y `/health` con ping a la
+  base; faltan request ID, conteos de sync en el log, retención explícita y
+  latencia de base en `/health`.
+- **B5 · Tests y CI.** **Cerrado:** pipeline de GitLab con tests, vet, gofmt y
+  build.
+- **B6 · Seguridad.** **Cerrado** con P1/F4: bind seguro, límite de body,
+  timeouts, headers, auth y CSRF.
+- **B7 · Documentación.** **Parcial:** README con setup, API, migraciones y
+  seed; falta medir el arranque desde cero en menos de 10 minutos.
+- **B8 · Performance.** **Cerrado** con F3: panel bajo 1 s medido con 1.000
+  CVEs y 20 etiquetas.
 
 ## Secuenciación
 
@@ -456,13 +483,16 @@ demo usable**; C0 a C8, F2 y F3 ya están cerrados.
 | Hecho | C5 | Historial y diff de escaneos. |
 | Hecho | C6 | TUI priorizada. **Primera demo usable.** |
 | Hecho | C7 | Noticias por CVE con contexto de país (CSIRT Nacional). |
-| Parcial | F2 | Store, matching y seed de watchlist; falta la alimentación desde el escaneo. |
+| Parcial | F2 | Store, matching y seed de watchlist; la ingestión desde el escaneo pasa a F7. |
 | Hecho | F3 | Panel local server-rendered (`cmd/server`), con watchlist, filtros, detalle y frescura. |
 | Hecho | C8 | Ejecución continua, avisos y envío a Wazuh. |
-| 5 | F4, F5 | Endurecer y desplegar si aporta; alertas por email o webhook. |
-| Transversal | B1 a B8 | Deuda técnica según necesidad real. |
+| Hecho | C9 | Descubrimiento nativo en Arch (`pacman`) y demo determinista. |
+| Parcial (opcional) | F4 | Auth, CSRF, rate limit y headers listos; Dockerfile, systemd, backup y métricas quedan opcionales. |
+| Siguiente | F7 | Ingestión de escaneos en el servidor (Postgres) y alimentación de la watchlist; cierra F2. |
+| Después | F5 | Alertas por email sobre el outbox de C8. |
+| Transversal | B1 a B8 | Solo B4 y B7 siguen parciales; B1, B2, B3, B5, B6 y B8 cerrados. |
 
-B1 a B8 pueden adelantarse si desbloquean una fase. La tabla es una secuencia de
+B4 y B7 pueden adelantarse si desbloquean una fase. La tabla es una secuencia de
 dependencias, no una obligación rígida.
 
 ## Fuera de alcance
@@ -487,7 +517,9 @@ dependencias, no una obligación rígida.
   matching, UI y criterios de éxito.
 - [`docs/reviews/`](docs/reviews/README.md): revisiones de diseño e ingeniería
   del panel (histórico, 2026-12-01).
-- [`TODO.md`](TODO.md): lista accionable por prioridad, con archivos y criterios.
+- [`TODO.md`](TODO.md): lista accionable con solo lo pendiente.
+- [`docs/done/`](docs/done/README.md): historial de ítems cerrados con su
+  evidencia.
 - `feed-api/docs/designs/visibility-policy-engine.md`: diseño previo del mismo
   problema en otro repo. Se reusan las ideas de stack, match modes y dos
   columnas, no el alcance de reglas y ledger.

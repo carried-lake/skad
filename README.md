@@ -11,15 +11,18 @@ Incluye sincronización programada, sync manual autenticado, paginación por
 cursor, backfill de CVEs viejas y dos comandos de demo local (`inventory` y
 `tui`) que cruzan los servicios de la máquina contra CVEs y revisan exposición
 del host (Telnet, SSH sin uso y servicios en todas las interfaces). La detección
-usa Trivy (host y contenedores) y cae al catálogo JSON de `demo/` cuando se pide
-`--fixtures` o Trivy no está disponible. El inventario local distingue el ámbito
-de escucha de cada puerto (`loopback`, `red` o `todas`).
+usa Trivy (host y contenedores) y cae al catálogo JSON de `demo/` con
+`--fixtures`, en Debian sin Trivy o con `--catalog` explícito. El descubrimiento
+de paquetes es nativo en Debian (`dpkg`) y Arch (`pacman`), con detección de la
+familia, override `--distro=auto|debian|arch` y `DISTRO`. El inventario local
+distingue el ámbito de escucha de cada puerto (`loopback`, `red` o `todas`).
 
 El proyecto está en construcción: la API, los syncs, el enriquecimiento de CVEs,
 el matching de la watchlist y el panel local (F3) funcionan. El panel permite
 ver y editar la watchlist desde el navegador, filtrar, abrir el detalle de un
-CVE y ver la frescura del último sync; sigue sin auth y solo en loopback (ver
-[Límites conocidos](#límites-conocidos)).
+CVE y ver la frescura del último sync. Desde F4 exige login con la `API_KEY`
+(sesión HttpOnly, CSRF, rate limit y headers de seguridad); puede escuchar fuera
+de loopback siempre que se ponga detrás de TLS (ver [Panel local](#panel-local)).
 
 ## Arranque rápido
 
@@ -58,7 +61,8 @@ openssl rand -hex 32
 
 Si `API_KEY` queda vacía, la API arranca y los `GET` siguen públicos, pero todo
 `POST` responde `503` para no confundir un servidor mal configurado con un token
-inválido.
+inválido. Con `PANEL_ENABLED=true`, en cambio, `API_KEY` es obligatoria porque es
+la credencial del panel: sin ella el arranque falla.
 
 ## Requisitos
 
@@ -67,7 +71,8 @@ inválido.
 | Go | 1.26+ (`go.mod` fija `go 1.26.0`). Verificar con `go version`. |
 | Postgres | 14+; probado con 16. La migración inicial crea la extensión `pgcrypto`, así que el usuario necesita permiso para `CREATE EXTENSION` (o la extensión ya instalada). |
 | `sqlx-cli` | Opcional pero recomendado para migraciones: `cargo install sqlx-cli --no-default-features --features postgres`. Alternativa: `psql`. |
-| Trivy | Opcional para la demo. `internal/detect` exige **0.77.0** fijada por checksum; sin Trivy se usa `--fixtures` y el catálogo JSON. |
+| Trivy | Opcional para la demo. `internal/detect` exige **0.77.0** fijada por checksum; sin Trivy se usa `--fixtures`, el catálogo JSON de Debian o `--catalog`. |
+| `dpkg` o `pacman` | Opcional. El inventario detecta Debian o Arch y lee paquetes/versiones; sin backend sigue con systemd, puertos y contenedores. |
 | NVD API key | Opcional. Sin key, NVD limita a ~5 requests cada 30 s y el cliente espera 6 s entre páginas. Con key, 1 s. |
 
 En Debian/Ubuntu el paquete `golang` puede instalar un `gccgo` viejo que no
@@ -84,8 +89,9 @@ entorno del proceso. Las variables de entorno tienen prioridad sobre `.env`.
 | `DATABASE_URL` | — | **Obligatoria** para `run` y `backfill-cves`. Cadena de conexión de Postgres/Supabase. `tui` e `inventory` no la usan. |
 | `SERVER_PORT` | `8080` | Puerto HTTP. |
 | `SERVER_BIND` | vacío (todas las interfaces) | Interfaz de escucha. `.env.example` usa `127.0.0.1`; vacío escucha en todas. |
-| `API_KEY` | vacío | Token Bearer para `POST`. Si está vacío, los `POST` responden `503`. |
-| `PANEL_ENABLED` | `false` | Activa el panel local. Si es `true`, `SERVER_BIND` debe ser loopback. |
+| `API_KEY` | vacío | Token Bearer para `POST` y credencial del panel. Si está vacío, los `POST` responden `503`; con `PANEL_ENABLED=true` el arranque falla. |
+| `PANEL_ENABLED` | `false` | Activa el panel local. Exige `API_KEY`; puede escuchar en cualquier bind, pero debe ir detrás de TLS si se expone. |
+| `PANEL_COOKIE_SECURE` | `false` | Marca la cookie de sesión del panel como `Secure`. Ponelo en `true` con HTTPS (directo o reverse proxy). |
 | `PANEL_SINCE` | vacío | Fecha `YYYY-MM-DD` para la fila divisoria "Nuevas desde…". Vacío desactiva la divisoria. |
 | `TZ` | `America/Santiago` | Zona horaria con la que el panel muestra y filtra fechas. Una zona IANA inválida impide arrancar. |
 | `SHUTDOWN_TIMEOUT` | `10s` | Presupuesto máximo para drenar HTTP y syncs al recibir SIGTERM/SIGINT. Un valor inválido o no positivo impide arrancar. |
@@ -109,15 +115,16 @@ entorno del proceso. Las variables de entorno tienen prioridad sobre `.env`.
 | `WATCH_SYSLOG_ADDR` | vacío | Syslog del SIEM: `udp://host:puerto` o `tcp://host:puerto`. `--syslog` gana. |
 
 Al arrancar la API, `config.Load` valida `DATABASE_URL`, `SERVER_PORT`,
-`HN_MAX_ITEMS`, `HN_WORKERS`, `HN_RPS`, `CVE_SYNC_DAYS`, `PANEL_SINCE`, `TZ` y
-las duraciones de los schedulers. Un valor inválido impide arrancar con un
-error que nombra la variable; no se reemplaza en silencio por el default. Los
-comandos de demo usan `config.LoadOptional`, que no exige `DATABASE_URL` pero
-también rechaza valores con formato inválido.
+`HN_MAX_ITEMS`, `HN_WORKERS`, `HN_RPS`, `CVE_SYNC_DAYS`, `PANEL_SINCE`, `TZ`,
+`PANEL_COOKIE_SECURE`, `API_KEY` (cuando el panel está activo) y las duraciones
+de los schedulers. Un valor inválido impide arrancar con un error que nombra la
+variable; no se reemplaza en silencio por el default. Los comandos de demo usan
+`config.LoadOptional`, que no exige `DATABASE_URL` pero también rechaza valores
+con formato inválido.
 
-`PANEL_ENABLED=true` exige que `SERVER_BIND` sea loopback (`127.0.0.1`, `::1` o
-`localhost`). Con bind vacío o en `0.0.0.0` el arranque falla: el panel no tiene
-auth y no debe quedar expuesto a la red.
+`PANEL_ENABLED=true` exige `API_KEY` no vacía: el panel siempre pide login. El
+bind ya no está limitado a loopback, pero si el panel va a escuchar fuera de la
+máquina usá TLS (proxy inverso o terminación TLS) y `PANEL_COOKIE_SECURE=true`.
 
 ## Migraciones
 
@@ -240,6 +247,34 @@ Schedulers:
 - Al apagar, se dejan de programar ticks y se espera a que terminen los syncs en
   curso hasta `SHUTDOWN_TIMEOUT`. Recién después se cierra el pool.
 
+### Descubrimiento por distribución
+
+Antes de leer paquetes, el inventario detecta la familia en este orden:
+
+1. Override explícito `--distro=debian|arch` o `DISTRO=debian|arch`. El flag
+   gana sobre la variable.
+2. `/etc/os-release`: `ID` e `ID_LIKE`. Se reconocen Debian/Ubuntu/Linux Mint y
+   Arch/CachyOS/Manjaro/EndeavourOS/Artix.
+3. Probe de `dpkg-query --version` y luego `pacman --version`.
+4. Si nada responde, la familia queda `unknown`: el inventario sigue con
+   systemd, puertos y contenedores, sin versiones y con un aviso.
+
+Debian se lee con `dpkg-query -W`/`-S` (sin cambios). Arch se lee con `pacman
+-Q`; los dueños de cada `ExecStart` se resuelven en una sola llamada a `pacman
+-Qo`, tolerando rutas sin dueño. `demo/mapping.json` agrega los nombres reales
+de Arch (`apache`, `httpd`, `sshd`, `smbd`, `cupsd`, `mariadbd`, etc.) sin
+duplicar productos ni CVEs.
+
+`inventory --json` agrega `distro`, `package_backend` y `package_source`
+(`os-release`, `override`, `probe` o `fixtures`) sin quitar campos. La cabecera
+de la TUI muestra `arch/pacman`, `debian/dpkg` o `fixtures/debian`.
+
+Con `--fixtures` el inventario es determinista: usa el host Debian sintético de
+`demo/host-fixtures.json` (unidades, sistema, paquetes, dueños, sockets y
+contenedores) y no ejecuta comandos de descubrimiento del host real, sin
+importar el SO. `skad --demo` es la única vía que fuerza fixtures; `skad --run`
+usa siempre el backend nativo.
+
 ### Detección con Trivy
 
 Sin `--fixtures`, `inventory` y `tui` escanean el host con
@@ -261,8 +296,11 @@ El scanner rechaza versiones distintas y, en particular, `0.69.4`, `0.69.5` y
 `~/.cache/trivy` (`TRIVY_CACHE_DIR` cambia la ruta) y la cabecera de la TUI
 muestra la fecha de esa base. Si no hay red pero el caché existe, se reintenta
 con `--skip-db-update` y se avisa que se usó el caché. Si falta el binario, la
-versión no coincide o la base no se puede leer, el inventario no se pierde: se
-muestra el error y se cae a `demo/catalog.json`, igual que `--fixtures`.
+versión no coincide o la base no se puede leer, el inventario no se pierde: en
+Debian se usa `demo/catalog.json` como respaldo con un aviso; en Arch o familia
+desconocida no se carga el catálogo Debian por defecto: los conteos quedan en
+`—` con un aviso que pide Trivy o `--catalog`. Un `--catalog` explícito se
+respeta en cualquier familia y se marca con origen `catalog`.
 
 Los JSON reales usados como fixtures están en `demo/trivy-rootfs.json` y
 `demo/trivy-image-mysql8.json`; `demo/catalog.json` sigue siendo el respaldo
@@ -511,26 +549,65 @@ El panel web llega **apagado**. Para verlo, editá `.env` y reiniciá:
 
 ```bash
 PANEL_ENABLED=true
+API_KEY=cambiame-por-un-token-largo   # obligatoria: es la clave del panel
+PANEL_COOKIE_SECURE=false             # true si lo servís por HTTPS
 SERVER_BIND=127.0.0.1
 TZ=America/Santiago
 # opcional: fila divisoria "Nuevas desde…"
 PANEL_SINCE=2026-11-01
 ```
 
-`PANEL_ENABLED=true` exige loopback: con `SERVER_BIND` vacío o `0.0.0.0` el
-arranque falla. El panel **no tiene auth**; no lo expongas a la red hasta F4.
+`PANEL_ENABLED=true` exige `API_KEY` no vacía: sin credencial el arranque falla.
+El panel puede escuchar fuera de loopback, pero **no lo expongas sin TLS**:
+ponelo detrás de un reverse proxy HTTPS (Caddy, nginx, Traefik) y activá
+`PANEL_COOKIE_SECURE=true`.
+
+### Login y sesión
+
+1. Abrí `/`; sin sesión te redirige a `/login`.
+2. Pegá la `API_KEY` en el formulario. Se compara en tiempo constante.
+3. La sesión viaja en una cookie `panel_session` `HttpOnly`, `SameSite=Strict`,
+   `Path=/`, `Secure` si `PANEL_COOKIE_SECURE=true` y dura 12 horas.
+4. `Salir` (en la cabecera) invalida la sesión y borra la cookie.
+
+La sesión vive en memoria: reiniciar el servidor cierra todas las sesiones y no
+hay soporte multi-instancia. La `API_KEY` no se escribe en logs ni se repite en
+el HTML.
+
+Todo `POST` del panel exige un token CSRF ligado a la sesión; sin token o con el
+token de otra sesión responde `403`. Los formularios de alta, baja, sync y
+logout ya lo incluyen.
+
+### Rate limit y headers
+
+- Login: 5 intentos por minuto por IP. Al excederse responde `429` con
+  `Retry-After`.
+- Panel: 120 requests por minuto por IP, también `429`.
+- La IP sale de `RemoteAddr`. Detrás de un proxy todos los clientes comparten la
+  IP del proxy salvo que este reescriba el origen; el límite de login sigue
+  protegiendo.
+- Todas las respuestas del panel llevan CSP sin JavaScript, `nosniff`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
+  `Permissions-Policy` y `Cache-Control: no-store`.
 
 Rutas (solo con el panel activo):
 
-| Método | Ruta | Qué hace |
-| --- | --- | --- |
-| `GET` | `/` | Veredicto, watchlist, alta y tabla de CVEs. |
-| `POST` | `/watchlist` | Alta de etiqueta; responde `303` a `return_to`. |
-| `GET` | `/watchlist/{id}/delete` | Confirmación con el conteo de CVEs afectadas. |
-| `POST` | `/watchlist/{id}/delete` | Baja y `303` a `return_to`. |
-| `GET` | `/cves/{cve_id}` | Detalle con CVSS, productos y explicación del match. |
-| `POST` | `/panel/sync` | Sync manual de CVEs; hereda el `409` si ya hay una en curso. |
-| `GET` | `/static/panel.css` | Hoja de estilos embebida (`no-store`). |
+| Método | Ruta | Auth | Qué hace |
+| --- | --- | --- | --- |
+| `GET` | `/login` | pública | Formulario de login. |
+| `POST` | `/login` | pública (rate limit) | Valida `API_KEY`, crea sesión y `303` a `return_to`. |
+| `POST` | `/logout` | sesión + CSRF | Cierra la sesión y `303` a `/login`. |
+| `GET` | `/` | sesión | Veredicto, watchlist, alta y tabla de CVEs. |
+| `POST` | `/watchlist` | sesión + CSRF | Alta de etiqueta; responde `303` a `return_to`. |
+| `GET` | `/watchlist/{id}/delete` | sesión | Confirmación con el conteo de CVEs afectadas. |
+| `POST` | `/watchlist/{id}/delete` | sesión + CSRF | Baja y `303` a `return_to`. |
+| `GET` | `/cves/{cve_id}` | sesión | Detalle con CVSS, productos y explicación del match. |
+| `POST` | `/panel/sync` | sesión + CSRF | Sync manual de CVEs; hereda el `409` si ya hay una en curso. |
+| `GET` | `/static/panel.css` | pública | Hoja de estilos embebida (`no-store`). |
+
+Sin sesión, un `GET` responde `303` a `/login?return_to=...` y un `POST`
+responde `303` a `/login` sin ejecutar la acción. `/login` y el CSS son públicos
+para poder autenticarse.
 
 Filtros de `GET /`: `?severidad=CRITICAL|HIGH|MEDIUM|LOW`, `?desde=YYYY-MM-DD`
 y `?hasta=YYYY-MM-DD`. Se combinan con `AND` y se aplican al veredicto y a la
@@ -705,12 +782,39 @@ internal/catalog/postgres/  backend Postgres del catálogo (servidor)
 internal/tui/               interfaz de terminal (demo)
 migrations/                 esquema sqlx (up/down)
 deploy/systemd/             unidad de ejemplo para `tui watch`
-docs/                       demo, integración con Wazuh y revisiones
+docs/                       demo, Wazuh, revisiones e historial de cerrados
 ```
 
 ## Demo local (inventario + TUI)
 
-Con `--fixtures` no necesita base de datos ni red:
+### Lanzador `skad`
+
+`scripts/skad` evita memorizar comandos. Para dejarlo en el `PATH`:
+
+```bash
+ln -sf "$PWD/scripts/skad" ~/.local/bin/skad
+```
+
+Uso:
+
+```bash
+skad --run                 # TUI con el backend nativo (dpkg o pacman)
+skad --demo                # TUI con el host Debian de fixtures
+skad --inventory --json    # inventario JSON
+skad --watch --once        # una corrida de vigilancia (requiere webhook/syslog)
+skad --triage --json       # estados de triage
+```
+
+`skad --run` detecta la familia y usa el backend nativo: `dpkg` en Debian,
+`pacman` en Arch/CachyOS y derivadas. Ya no hay fallback automático a la demo:
+si el backend falla, la TUI sigue con systemd, puertos y contenedores, muestra
+un aviso y deja las versiones vacías. `skad --demo` es la única forma de pedir
+el host sintético y solo agrega `--fixtures`; ya no se necesitan stubs en el
+`PATH` ni `scripts/demo-stubs`. También podés llamar `go run ./cmd/tui`
+directamente, con `--distro=debian|arch` si querés forzar la familia.
+
+Con `--fixtures` no necesita base de datos ni red, y el resultado es idéntico
+en Arch, Debian o macOS:
 
 ```bash
 go run ./cmd/tui --fixtures
@@ -778,9 +882,10 @@ La línea de ocultos de la TUI y esos conteos salen de la misma función
 
 ## Límites conocidos
 
-- **Panel sin auth.** F3 dejó el panel server-rendered en loopback, con alta y
-  baja de watchlist, filtros, detalle y frescura. Login, CSRF y exposición fuera
-  de localhost quedan para F4; las alertas para F5.
+- **Panel con auth en memoria.** F4 agregó login con `API_KEY`, cookie HttpOnly,
+  CSRF, rate limit por IP y headers. Las sesiones viven en el proceso: reiniciar
+  cierra sesiones y no hay multi-instancia ni roles. Deploy fuera de localhost
+  exige TLS y `PANEL_COOKIE_SECURE=true`.
 - **Paginación del panel por cursor propio.** No reutiliza el keyset de la API
   porque el orden empieza por severidad; el cursor combina ranking, fecha y
   `cve_id`.
@@ -789,7 +894,7 @@ La línea de ocultos de la TUI y esos conteos salen de la misma función
   con `TryLock`.
 - **Watchlist sin alimentación desde el escaneo.** El escaneo complementa la
   watchlist, pero la creación automática de entradas `exact` desde los servicios
-  detectados sigue pendiente.
+  detectados sigue pendiente y se planifica en F7.
 - **Sync exclusivo por proceso.** El mutex evita dos syncs en la misma
   instancia, pero no coordina varias instancias contra la misma base.
 - **NVD cubre una ventana.** Cada sync pide `CVE_SYNC_DAYS` días; las CVEs
@@ -807,7 +912,12 @@ La línea de ocultos de la TUI y esos conteos salen de la misma función
   fuera (firewall, NAT o IP pública). La revisión de SSH sin uso depende de
   permisos y de que exista `lastlog`, `lastlog2` o `wtmp`; si no, queda
   incompleta con un aviso.
-- **Sin Dockerfile ni deploy.** El alcance actual es local.
+- **Dockerfile y deploy opcionales.** El alcance actual es local. Dockerfile,
+  systemd del panel, backup y métricas quedan como trabajo opcional de F4.
+- **Una sola `API_KEY`.** Es el Bearer de la API y la contraseña del panel;
+  rotarla invalida ambas credenciales.
+- **Detalle de error del panel.** Hoy el `<details>Detalle técnico</details>` se
+  muestra siempre; con bind público debería ocultarse (T13).
 - **Schedulers con primer tick diferido.** No sincronizan al arrancar; usá el
   endpoint manual si necesitás datos de inmediato.
 
@@ -817,7 +927,10 @@ La línea de ocultos de la TUI y esos conteos salen de la misma función
 | --- | --- |
 | `invalid go version '1.26.0'` | El `go` instalado es viejo (a veces `gccgo`). Instalá Go 1.26+. |
 | `config: ... inválido` al arrancar | Revisá la variable que nombra el error. `SERVER_PORT` debe ser 1–65535, `HN_MAX_ITEMS`/`HN_WORKERS`/`CVE_SYNC_DAYS` mayores que 0, `HN_RPS` un número positivo y los intervalos duraciones de Go (`1h`, `30m`). Vaciar `SYNC_INTERVAL` o `CVE_SYNC_INTERVAL` desactiva ese scheduler. |
-| `PANEL_ENABLED=true exige SERVER_BIND en loopback` | Poné `SERVER_BIND=127.0.0.1` (o `::1`/`localhost`) o dejá `PANEL_ENABLED=false`. |
+| `PANEL_ENABLED=true exige API_KEY no vacía` | Definí `API_KEY` (por ejemplo `openssl rand -hex 32`) o dejá `PANEL_ENABLED=false`. |
+| `429 Demasiados intentos de login` | Esperá el `Retry-After` (hasta 60 s); el límite es 5 intentos por minuto por IP. |
+| `403 CSRF inválido` | Recargá el formulario; el token está ligado a la sesión y no sobrevive a un reinicio. |
+| `config: PANEL_COOKIE_SECURE debe ser true o false` | Usá un booleano estricto; vacío usa `false`. |
 | `Error conectando a Supabase` | `DATABASE_URL` incorrecta, base caída o pooler mal elegido. Probá la conexión directa. |
 | `permission denied to create extension "pgcrypto"` | El usuario no puede ejecutar `CREATE EXTENSION`. Usá un rol con permisos o instalá la extensión antes. |
 | `503 Servicio no disponible: API_KEY no configurada` | Falta `API_KEY` en `.env` o en el entorno del proceso. |
@@ -827,4 +940,4 @@ La línea de ocultos de la TUI y esos conteos salen de la misma función
 | `--min-severity: valor inválido` | Usá `critica`, `alta`, `media`, `baja` o `todas`; el mensaje también lo indica. `--min-severity` gana sobre `TUI_MIN_SEVERITY`. |
 | `413 Cuerpo de la petición demasiado grande` | El body supera 1 MiB. Mandá solo los campos del registro, no adjuntos ni descripciones enormes. |
 | `detección Trivy no disponible` | Instalá Trivy 0.77.0 con `./scripts/install-trivy.sh` o usá `--fixtures`. Si el mensaje habla de la base, revisá la red o `TRIVY_CACHE_DIR`. |
-| El panel no aparece en `/` | Correcto: el panel todavía no está implementado. |
+| El panel no aparece en `/` | Con `PANEL_ENABLED=false` es correcto. Con el panel activo, sin sesión `/` redirige a `/login`; entrá con la `API_KEY`. |
