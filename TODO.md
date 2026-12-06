@@ -15,13 +15,17 @@ antes, test que pasa después o comando ejecutado con su salida.
 
 Implementado 2026-12-06 con el change `add-windows-scanner` (descubrimiento
 nativo, MSRC, fixtures, TUI y CI de compilación cruzada). La verificación
-automática está verde; falta la aceptación manual en hardware real.
+automática está verde; falta la aceptación manual en hardware real. El código
+de 5.4 (lectores nativos de llaves y `wevtutil`, elegidos por `runtime.GOOS`)
+está cerrado con build y vet cruzados; su prueba en VM se incluye en esta
+aceptación.
 
 ### [ ] Aceptación manual en VM Windows 11 amd64
 
 - **Alcance:** ejecutar `tui.exe inventory --json`, la TUI, `--fixtures
   --distro=windows`, `triage` y dos escaneos para el diff; repetir una corrida
-  sin administrador. Guardar comandos y salida como evidencia.
+  sin administrador. Guardar comandos y salida como evidencia, incluida la
+  prueba de los lectores nativos de llaves y `wevtutil` (tarea 5.4).
 - **Fuera de alcance:** portar el panel/Postgres a Windows, escaneo remoto,
   Windows Containers, WSL y CVEs de software no-Microsoft u Office/M365.
 - **Criterio de aceptación:** servicios, software y puertos aparecen con

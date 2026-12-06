@@ -111,9 +111,11 @@
   `AccessSource`, inyectarlo en `Options` y conservar `lastlog`/`lastlog2`/
   `wtmp` en Linux. Verificación: `go test ./internal/exposure -run
   'TestReviewSSH'`.
-- [ ] 5.4 Implementar los lectores nativos de llaves y `wevtutil` build-tagged;
-  comprobar `GOOS=windows go build ./internal/exposure` y probar en la VM
-  Windows con y sin administrador (evidencia de salida).
+- [x] 5.4 Implementar los lectores nativos de llaves y `wevtutil` (selección
+  por `runtime.GOOS` en `exposure.go`); verificado
+  `GOOS=windows go build ./internal/exposure`, `go vet` y `gofmt`. La prueba
+  en la VM Windows con y sin administrador (evidencia de salida) se cubre en
+  8.5.
 
 ## 6. TUI y almacenamiento
 

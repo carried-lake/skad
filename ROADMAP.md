@@ -56,7 +56,8 @@ operativo y qué límites siguen abiertos.
   `RemoteAddr`; el detalle de error crudo debería ocultarse con bind público
   (T13). F2 y F4 están parciales: la ingestión de escaneos y el deploy opcional
   se detallan en sus fases. La aceptación manual de C10 en una VM Windows sigue
-  pendiente.
+  pendiente; el código de exposición (llaves y `wevtutil`) ya está cerrado con
+  builds y vet cruzados, y solo espera esa corrida como evidencia.
 
 ## Principios
 
@@ -453,8 +454,11 @@ panel y la ingestión de escaneos están hechos.
 ### C10 · Escáner nativo en Windows
 
 - **Estado:** implementado 2026-12-06 con el change `add-windows-scanner`;
-  builds cruzados verdes y demo determinista en CI. La aceptación manual en una
-  VM Windows 11 amd64 queda pendiente de ejecutar y guardar como evidencia.
+  builds cruzados verdes y demo determinista en CI. El código de exposición
+  (5.4: `ProfileList`, `authorized_keys` y `wevtutil` elegidos por
+  `runtime.GOOS`) está cerrado con `GOOS=windows go build`/`go vet` y tests
+  puros. La aceptación manual en una VM Windows 11 amd64, con y sin
+  administrador, queda pendiente de ejecutar y guardar como evidencia.
 - **Objetivo:** paridad C1–C6 en Windows: qué está expuesto, qué CVEs explotables
   tiene y qué cambió desde el último escaneo, sin escaneo remoto.
 - **Alcance:** familia `windows` por `GOOS` y override; descubrimiento nativo de
