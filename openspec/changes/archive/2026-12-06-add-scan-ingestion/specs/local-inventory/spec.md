@@ -35,13 +35,11 @@ SHALL marcarse como no mapeado y no recibirá CPE.
 
 ### Requirement: Expone el inventario por CLI
 
-El sistema SHALL ofrecer un comando `inventory` en `cmd/tui` con salida de
-texto y `--json`, sin exigir `DATABASE_URL`, y SHALL permitir cambiar las rutas
-de mapping y catálogo con `--mapping` y `--catalog`. El JSON SHALL conservar
-los campos actuales y SHALL agregar el ámbito de cada puerto, los hallazgos de
-exposición, la clasificación de prioridad, la alerta del CSIRT que menciona
-cada CVE, la familia/backend de paquetes usados y los datos de contrato del
-escaneo: versión, host y fecha. Cada servicio SHALL incluir su CPE cuando exista.
+El sistema SHALL ofrecer `inventory` en `cmd/tui` con salida de texto y
+`--json`, sin exigir `DATABASE_URL`, con rutas configurables por `--mapping` y
+`--catalog`. El JSON SHALL conservar los campos actuales y agregar puertos,
+exposición, prioridad, alertas CSIRT, familia/backend y los datos de contrato
+del escaneo: versión, host y fecha. Cada servicio mapeado SHALL incluir su CPE.
 
 #### Scenario: Inventario JSON
 
