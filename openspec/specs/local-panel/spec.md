@@ -1,9 +1,9 @@
 # local-panel Specification
 
 ## Purpose
-Panel web server-rendered en loopback para ver qué CVEs afectan la watchlist y
-gestionar las etiquetas sin SQL, con filtros, detalle y frescura de la última
-sincronización.
+Panel web server-rendered con login, por defecto en loopback, para ver qué CVEs
+afectan la watchlist y gestionar las etiquetas sin SQL, con filtros, detalle y
+frescura de la última sincronización.
 
 ## Requirements
 
@@ -11,7 +11,9 @@ sincronización.
 
 Las rutas del panel SHALL registrarse solo cuando `PANEL_ENABLED=true`. Con el
 panel desactivado, `/` SHALL responder 404 con una página que explique cómo
-activarlo, y `/watchlist` y `/cves/{cve_id}` SHALL responder 404.
+activarlo, y `/watchlist` y `/cves/{cve_id}` SHALL responder 404. Con el panel
+activo, todas las rutas salvo `/login` y el CSS SHALL exigir una sesión
+autenticada.
 
 #### Scenario: Panel desactivado
 
@@ -22,8 +24,10 @@ activarlo, y `/watchlist` y `/cves/{cve_id}` SHALL responder 404.
 
 #### Scenario: Panel activo en loopback
 
-- **WHEN** `PANEL_ENABLED=true` y `SERVER_BIND=127.0.0.1`
-- **THEN** `/` responde 200 con el panel
+- **WHEN** `PANEL_ENABLED=true`, `API_KEY` está configurada y
+  `SERVER_BIND=127.0.0.1`
+- **THEN** `/` sin sesión responde 303 a `/login`
+- **AND** con sesión válida `/` responde 200 con el panel
 - **AND** los endpoints de `/api/*` y `/health` siguen respondiendo igual
 
 ### Requirement: Página principal del panel
@@ -58,13 +62,20 @@ y `cve_id` ascendente, y SHALL tener como máximo 100 filas.
 El panel SHALL aceptar `severidad`, `desde` y `hasta` en la query string. Los
 filtros SHALL combinarse, aplicarse a la tabla y al veredicto, y repetirse en la
 página para que el usuario vea el alcance activo. Un valor inválido SHALL
-mostrar un error de validación sin ejecutar la consulta.
+mostrar un error de validación sin ejecutar la consulta. No SHALL existir una
+ventana de fechas por defecto: sin `desde` ni `hasta`, el alcance es todo el
+histórico.
 
 #### Scenario: Filtros combinados
 
 - **WHEN** se pide `/?severidad=HIGH&desde=2026-01-01&hasta=2026-12-31`
 - **THEN** la tabla solo muestra CVEs altas publicadas en ese rango
 - **AND** la página conserva los tres valores en los controles
+
+#### Scenario: Sin filtros de fecha
+
+- **WHEN** se pide `/` sin `desde` ni `hasta`
+- **THEN** la tabla y el veredicto incluyen CVEs de cualquier fecha
 
 #### Scenario: Fecha inválida
 

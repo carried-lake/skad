@@ -9,6 +9,12 @@
 <body>
   <header class="top">
     <a href="/">Panel de CVEs</a>
+    {{if .CSRF}}
+    <form class="logout" method="post" action="/logout">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <button type="submit">Salir</button>
+    </form>
+    {{end}}
   </header>
   <main>
     {{if .Error}}

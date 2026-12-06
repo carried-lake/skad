@@ -1,0 +1,12 @@
+{{define "content"}}
+<section class="login">
+  <h1>Entrar al panel</h1>
+  <p>Usá la API key configurada en el servidor.</p>
+  <form method="post" action="/login">
+    <input type="hidden" name="return_to" value="{{.ReturnTo}}">
+    <label for="clave">Clave</label>
+    <input id="clave" name="clave" type="password" autocomplete="current-password" required autofocus>
+    <button type="submit">Entrar</button>
+  </form>
+</section>
+{{end}}

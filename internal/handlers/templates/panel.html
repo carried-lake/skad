@@ -38,6 +38,7 @@
     {{end}}
 
     <form class="alta" method="post" action="/watchlist">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
       <input type="hidden" name="return_to" value="{{.ReturnTo}}">
       <label for="label">Etiqueta</label>
       <input id="label" name="label" value="{{.Form.Label}}" required aria-invalid="{{if .FormErrors.label}}true{{else}}false{{end}}" {{if .FormErrors.label}}aria-describedby="error-label"{{end}}>
@@ -52,6 +53,7 @@
     </form>
 
     <form method="post" action="/panel/sync">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
       <input type="hidden" name="return_to" value="{{.ReturnTo}}">
       <button type="submit">Sincronizar ahora</button>
     </form>

@@ -4,12 +4,15 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/fabian/api-noticias-y-cves/internal/handlers"
+	"github.com/fabian/api-noticias-y-cves/internal/watchlist"
 )
 
 func TestSchedulerDrenaSyncEnCurso(t *testing.T) {
@@ -206,7 +209,7 @@ func TestParseDrainTimeout(t *testing.T) {
 
 func TestPanelDesactivadoResponde404(t *testing.T) {
 	mux := http.NewServeMux()
-	registrarPanel(mux, false, nil)
+	registrarPanel(mux, false, nil, nil)
 
 	for _, ruta := range []string{"/", "/watchlist", "/cves/CVE-2024-1", "/panel/sync"} {
 		rec := httptest.NewRecorder()
@@ -223,13 +226,17 @@ func TestPanelDesactivadoResponde404(t *testing.T) {
 func TestPanelActivoMontaRutas(t *testing.T) {
 	mux := http.NewServeMux()
 	panel := &handlers.PanelHandler{}
-	registrarPanel(mux, true, panel)
+	auth := handlers.NewPanelAuth("clave-prueba", false)
+	registrarPanel(mux, true, panel, auth)
 
 	casos := []struct {
 		metodo string
 		ruta   string
 		patron string
 	}{
+		{http.MethodGet, "/login", "GET /login"},
+		{http.MethodPost, "/login", "POST /login"},
+		{http.MethodPost, "/logout", "POST /logout"},
 		{http.MethodGet, "/", "GET /{$}"},
 		{http.MethodPost, "/watchlist", "POST /watchlist"},
 		{http.MethodGet, "/watchlist/uuid-1/delete", "GET /watchlist/{id}/delete"},
@@ -243,5 +250,174 @@ func TestPanelActivoMontaRutas(t *testing.T) {
 		if patron != caso.patron {
 			t.Fatalf("%s %s => %q, esperado %q", caso.metodo, caso.ruta, patron, caso.patron)
 		}
+	}
+}
+
+func TestPanelRutasRequierenCredencial(t *testing.T) {
+	mux := http.NewServeMux()
+	panel := &handlers.PanelHandler{}
+	auth := handlers.NewPanelAuth("clave-prueba", false)
+	registrarPanel(mux, true, panel, auth)
+
+	for _, ruta := range []string{"/", "/cves/CVE-2024-1", "/watchlist/uuid-1/delete"} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, ruta, nil))
+		if rec.Code != http.StatusSeeOther {
+			t.Fatalf("GET %s status = %d, esperado 303", ruta, rec.Code)
+		}
+		if loc := rec.Header().Get("Location"); !strings.HasPrefix(loc, "/login?return_to=") {
+			t.Fatalf("GET %s Location = %q", ruta, loc)
+		}
+	}
+
+	for _, ruta := range []string{"/watchlist", "/panel/sync", "/logout"} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, ruta, nil))
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/login" {
+			t.Fatalf("POST %s status = %d, Location = %q", ruta, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/login", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `action="/login"`) {
+		t.Fatalf("GET /login status = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/panel.css", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /static/panel.css status = %d", rec.Code)
+	}
+}
+
+type fakeMuxPanelStore struct {
+	created watchlist.ItemInput
+}
+
+func (f *fakeMuxPanelStore) List(context.Context) ([]watchlist.Item, error) {
+	return nil, nil
+}
+
+func (f *fakeMuxPanelStore) Create(_ context.Context, input watchlist.ItemInput) (watchlist.Item, error) {
+	f.created = input
+	return watchlist.Item{Label: input.Label}, nil
+}
+
+func (f *fakeMuxPanelStore) Delete(context.Context, string) error { return nil }
+
+func (f *fakeMuxPanelStore) MatchesPanel(context.Context, watchlist.PanelFilter) (watchlist.MatchResult, error) {
+	return watchlist.MatchResult{}, nil
+}
+
+func (f *fakeMuxPanelStore) DetalleCVE(context.Context, string) (watchlist.CVEDetalle, error) {
+	return watchlist.CVEDetalle{}, nil
+}
+
+func (f *fakeMuxPanelStore) ContarMatchesEtiqueta(context.Context, string) (int, error) {
+	return 0, nil
+}
+
+func (f *fakeMuxPanelStore) ContarCVEsSinProducto(context.Context) (int, error) { return 0, nil }
+
+func (f *fakeMuxPanelStore) UltimaSync(context.Context) (*watchlist.SyncRun, error) {
+	return nil, nil
+}
+
+func TestPanelFlujoLoginCSRFYLogout(t *testing.T) {
+	store := &fakeMuxPanelStore{}
+	mux := http.NewServeMux()
+	panel := handlers.NewPanelHandler(store, nil, time.UTC, nil)
+	auth := handlers.NewPanelAuth("clave-prueba", false)
+	registrarPanel(mux, true, panel, auth)
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/login") {
+		t.Fatalf("sin sesión: status = %d, Location = %q", rec.Code, rec.Header().Get("Location"))
+	}
+
+	rec = httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/login",
+		strings.NewReader(url.Values{"clave": {"mala"}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("login malo: status = %d", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(url.Values{
+		"clave": {"clave-prueba"}, "return_to": {"/"},
+	}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
+		t.Fatalf("login bueno: status = %d, Location = %q", rec.Code, rec.Header().Get("Location"))
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("cookies = %d, esperado 1", len(cookies))
+	}
+	cookie := cookies[0]
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/", nil)
+	req.AddCookie(cookie)
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("home autenticado: status = %d: %s", rec.Code, rec.Body.String())
+	}
+	for _, header := range []string{"Content-Security-Policy", "X-Frame-Options", "Referrer-Policy"} {
+		if rec.Header().Get(header) == "" {
+			t.Fatalf("falta header %s", header)
+		}
+	}
+	coincidencia := regexp.MustCompile(`name="csrf_token" value="([^"]+)"`).FindStringSubmatch(rec.Body.String())
+	if len(coincidencia) != 2 {
+		t.Fatalf("no se encontró csrf_token en el HTML")
+	}
+	csrf := coincidencia[1]
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/watchlist",
+		strings.NewReader(url.Values{"label": {"php"}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(cookie)
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("POST sin CSRF: status = %d", rec.Code)
+	}
+	if store.created.Label != "" {
+		t.Fatal("el POST sin CSRF no debe crear el ítem")
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/watchlist", strings.NewReader(url.Values{
+		"label": {"php"}, "csrf_token": {csrf}, "return_to": {"/"},
+	}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(cookie)
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther || store.created.Label != "php" {
+		t.Fatalf("POST con CSRF: status = %d, creado = %q", rec.Code, store.created.Label)
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/logout",
+		strings.NewReader(url.Values{"csrf_token": {csrf}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(cookie)
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/login" {
+		t.Fatalf("logout: status = %d, Location = %q", rec.Code, rec.Header().Get("Location"))
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/", nil)
+	req.AddCookie(cookie)
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("cookie tras logout: status = %d", rec.Code)
 	}
 }

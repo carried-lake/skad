@@ -9,23 +9,24 @@ import (
 func setBaseEnv(t *testing.T) {
 	t.Helper()
 	values := map[string]string{
-		"DATABASE_URL":      "postgresql://user:pass@127.0.0.1:5432/test?sslmode=disable",
-		"SERVER_PORT":       "8080",
-		"SERVER_BIND":       "127.0.0.1",
-		"API_KEY":           "test-key",
-		"HN_MAX_ITEMS":      "50",
-		"HN_WORKERS":        "8",
-		"HN_RPS":            "5",
-		"SYNC_INTERVAL":     "1h",
-		"NVD_API_KEY":       "",
-		"CVE_SYNC_INTERVAL": "6h",
-		"CVE_SYNC_DAYS":     "7",
-		"SHUTDOWN_TIMEOUT":  "10s",
-		"LOG_LEVEL":         "info",
-		"LOG_DIR":           "logs",
-		"PANEL_ENABLED":     "false",
-		"PANEL_SINCE":       "",
-		"TZ":                "",
+		"DATABASE_URL":        "postgresql://user:pass@127.0.0.1:5432/test?sslmode=disable",
+		"SERVER_PORT":         "8080",
+		"SERVER_BIND":         "127.0.0.1",
+		"API_KEY":             "test-key",
+		"HN_MAX_ITEMS":        "50",
+		"HN_WORKERS":          "8",
+		"HN_RPS":              "5",
+		"SYNC_INTERVAL":       "1h",
+		"NVD_API_KEY":         "",
+		"CVE_SYNC_INTERVAL":   "6h",
+		"CVE_SYNC_DAYS":       "7",
+		"SHUTDOWN_TIMEOUT":    "10s",
+		"LOG_LEVEL":           "info",
+		"LOG_DIR":             "logs",
+		"PANEL_ENABLED":       "false",
+		"PANEL_COOKIE_SECURE": "false",
+		"PANEL_SINCE":         "",
+		"TZ":                  "",
 	}
 	for key, value := range values {
 		t.Setenv(key, value)
@@ -138,21 +139,64 @@ func TestLoadPanelAceptaLoopback(t *testing.T) {
 	}
 }
 
-func TestLoadPanelRechazaBindNoLoopback(t *testing.T) {
+func TestLoadPanelExigeAPIKey(t *testing.T) {
+	for _, bind := range []string{"127.0.0.1", "0.0.0.0", ""} {
+		t.Run("bind_"+bind, func(t *testing.T) {
+			setBaseEnv(t)
+			t.Setenv("PANEL_ENABLED", "true")
+			t.Setenv("SERVER_BIND", bind)
+			t.Setenv("API_KEY", "")
+
+			_, err := Load()
+			if err == nil {
+				t.Fatalf("Load() con PANEL_ENABLED=true y API_KEY vacía no devolvió error")
+			}
+			if !strings.Contains(err.Error(), "PANEL_ENABLED") || !strings.Contains(err.Error(), "API_KEY") {
+				t.Fatalf("error = %q, quiero que mencione PANEL_ENABLED y API_KEY", err)
+			}
+		})
+	}
+}
+
+func TestLoadPanelAceptaBindPublico(t *testing.T) {
 	for _, bind := range []string{"", "0.0.0.0", "192.168.1.10", "::"} {
 		t.Run("bind_"+bind, func(t *testing.T) {
 			setBaseEnv(t)
 			t.Setenv("PANEL_ENABLED", "true")
 			t.Setenv("SERVER_BIND", bind)
 
-			_, err := Load()
-			if err == nil {
-				t.Fatalf("Load() con PANEL_ENABLED=true y SERVER_BIND=%q no devolvió error", bind)
+			cfg, err := Load()
+			if err != nil {
+				t.Fatalf("Load() con PANEL_ENABLED=true, auth y SERVER_BIND=%q error = %v", bind, err)
 			}
-			if !strings.Contains(err.Error(), "PANEL_ENABLED") || !strings.Contains(err.Error(), "SERVER_BIND") {
-				t.Fatalf("error = %q, quiero que mencione PANEL_ENABLED y SERVER_BIND", err)
+			if !cfg.PanelEnabled {
+				t.Fatal("PanelEnabled = false, quiero true")
 			}
 		})
+	}
+}
+
+func TestLoadPanelCookieSecure(t *testing.T) {
+	setBaseEnv(t)
+	t.Setenv("PANEL_ENABLED", "true")
+	t.Setenv("PANEL_COOKIE_SECURE", "true")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if !cfg.PanelCookieSecure {
+		t.Fatal("PanelCookieSecure = false, quiero true")
+	}
+}
+
+func TestLoadPanelCookieSecureInvalido(t *testing.T) {
+	setBaseEnv(t)
+	t.Setenv("PANEL_COOKIE_SECURE", "casi")
+
+	_, err := Load()
+	if err == nil || !strings.Contains(err.Error(), "PANEL_COOKIE_SECURE") {
+		t.Fatalf("error = %v, quiero que mencione PANEL_COOKIE_SECURE", err)
 	}
 }
 

@@ -3,6 +3,7 @@
   <h1>Quitar {{.Label}}</h1>
   <p>¿Quitar <strong>{{.Label}}</strong>? Dejará de ver {{.Matches}} CVEs.</p>
   <form method="post" action="/watchlist/{{.ID}}/delete">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     <input type="hidden" name="return_to" value="{{.ReturnTo}}">
     <button type="submit" class="peligro">Quitar</button>
     <a href="{{.ReturnTo}}">Cancelar</a>

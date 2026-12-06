@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -15,23 +14,24 @@ import (
 )
 
 type Config struct {
-	DatabaseURL     string
-	ServerPort      string
-	ServerBind      string
-	APIKey          string
-	PanelEnabled    bool
-	PanelSince      *time.Time
-	Timezone        *time.Location
-	HNMaxItems      int
-	HNWorkers       int
-	HNRPS           float64
-	SyncInterval    string
-	NVDAPIKey       string
-	CVESyncInterval string
-	CVESyncDays     int
-	ShutdownTimeout string
-	LogLevel        string
-	LogDir          string
+	DatabaseURL       string
+	ServerPort        string
+	ServerBind        string
+	APIKey            string
+	PanelEnabled      bool
+	PanelCookieSecure bool
+	PanelSince        *time.Time
+	Timezone          *time.Location
+	HNMaxItems        int
+	HNWorkers         int
+	HNRPS             float64
+	SyncInterval      string
+	NVDAPIKey         string
+	CVESyncInterval   string
+	CVESyncDays       int
+	ShutdownTimeout   string
+	LogLevel          string
+	LogDir            string
 }
 
 // Load carga la configuración, exige DATABASE_URL y valida los valores que
@@ -79,6 +79,10 @@ func LoadOptional() (*Config, error) {
 	if err != nil {
 		errs = append(errs, err)
 	}
+	panelCookieSecure, err := getEnvBool("PANEL_COOKIE_SECURE", false)
+	if err != nil {
+		errs = append(errs, err)
+	}
 
 	timezone, panelSince, err := cargarZonaYPanelSince()
 	if err != nil {
@@ -86,23 +90,24 @@ func LoadOptional() (*Config, error) {
 	}
 
 	cfg := &Config{
-		DatabaseURL:     getEnv("DATABASE_URL", ""),
-		ServerPort:      getEnv("SERVER_PORT", "8080"),
-		ServerBind:      getEnv("SERVER_BIND", ""),
-		APIKey:          getEnv("API_KEY", ""),
-		PanelEnabled:    panelEnabled,
-		PanelSince:      panelSince,
-		Timezone:        timezone,
-		HNMaxItems:      hnMaxItems,
-		HNWorkers:       hnWorkers,
-		HNRPS:           hnRPS,
-		SyncInterval:    getEnv("SYNC_INTERVAL", "1h"),
-		NVDAPIKey:       getEnv("NVD_API_KEY", ""),
-		CVESyncInterval: getEnv("CVE_SYNC_INTERVAL", "6h"),
-		CVESyncDays:     cveSyncDays,
-		ShutdownTimeout: getEnv("SHUTDOWN_TIMEOUT", "10s"),
-		LogLevel:        getEnv("LOG_LEVEL", "info"),
-		LogDir:          getEnv("LOG_DIR", "logs"),
+		DatabaseURL:       getEnv("DATABASE_URL", ""),
+		ServerPort:        getEnv("SERVER_PORT", "8080"),
+		ServerBind:        getEnv("SERVER_BIND", ""),
+		APIKey:            getEnv("API_KEY", ""),
+		PanelEnabled:      panelEnabled,
+		PanelCookieSecure: panelCookieSecure,
+		PanelSince:        panelSince,
+		Timezone:          timezone,
+		HNMaxItems:        hnMaxItems,
+		HNWorkers:         hnWorkers,
+		HNRPS:             hnRPS,
+		SyncInterval:      getEnv("SYNC_INTERVAL", "1h"),
+		NVDAPIKey:         getEnv("NVD_API_KEY", ""),
+		CVESyncInterval:   getEnv("CVE_SYNC_INTERVAL", "6h"),
+		CVESyncDays:       cveSyncDays,
+		ShutdownTimeout:   getEnv("SHUTDOWN_TIMEOUT", "10s"),
+		LogLevel:          getEnv("LOG_LEVEL", "info"),
+		LogDir:            getEnv("LOG_DIR", "logs"),
 	}
 
 	if err := errors.Join(errs...); err != nil {
@@ -136,10 +141,9 @@ func (c *Config) validate() error {
 		errs = append(errs, fmt.Errorf("config: CVE_SYNC_DAYS debe ser mayor que 0, recibido %d", c.CVESyncDays))
 	}
 
-	if c.PanelEnabled && !esLoopback(c.ServerBind) {
-		errs = append(errs, fmt.Errorf(
-			"config: PANEL_ENABLED=true exige SERVER_BIND en loopback (127.0.0.1 o ::1), recibido %q: el panel quedaría expuesto sin auth",
-			c.ServerBind))
+	if c.PanelEnabled && strings.TrimSpace(c.APIKey) == "" {
+		errs = append(errs, errors.New(
+			"config: PANEL_ENABLED=true exige API_KEY no vacía: sin credencial el panel quedaría abierto"))
 	}
 
 	for _, item := range []struct {
@@ -231,18 +235,4 @@ func getEnvBool(key string, fallback bool) (bool, error) {
 		return fallback, fmt.Errorf("config: %s debe ser true o false, recibido %q", key, value)
 	}
 	return parsed, nil
-}
-
-// esLoopback acepta una IP de loopback (127.0.0.0/8 o ::1), su forma con
-// corchetes para IPv6, y "localhost".
-func esLoopback(bind string) bool {
-	bind = strings.TrimSpace(bind)
-	if bind == "" {
-		return false
-	}
-	if strings.EqualFold(bind, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(strings.Trim(bind, "[]"))
-	return ip != nil && ip.IsLoopback()
 }

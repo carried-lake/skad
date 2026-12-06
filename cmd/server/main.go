@@ -143,10 +143,12 @@ func runServer() int {
 	mux.Handle("/health", &handlers.HealthHandler{Pool: pool})
 
 	var panel *handlers.PanelHandler
+	var panelAuth *handlers.PanelAuth
 	if cfg.PanelEnabled {
 		panel = handlers.NewPanelHandler(postgres.New(pool), cveSyncHandler, cfg.Timezone, cfg.PanelSince)
+		panelAuth = handlers.NewPanelAuth(cfg.APIKey, cfg.PanelCookieSecure)
 	}
-	registrarPanel(mux, cfg.PanelEnabled, panel)
+	registrarPanel(mux, cfg.PanelEnabled, panel, panelAuth)
 
 	addr := cfg.ServerBind + ":" + cfg.ServerPort
 	server := newHTTPServer(addr, logRequests(mux))
@@ -222,19 +224,23 @@ func runServer() int {
 }
 
 // registrarPanel monta las rutas del panel solo cuando está activo. Apagado,
-// cualquier ruta no-API cae en la página de panel desactivado con 404.
-func registrarPanel(mux *http.ServeMux, enabled bool, panel *handlers.PanelHandler) {
-	if !enabled || panel == nil {
+// cualquier ruta no-API cae en la página de panel desactivado con 404. Activo,
+// todo salvo /login y el CSS pasa por la sesión y el CSRF de PanelAuth.
+func registrarPanel(mux *http.ServeMux, enabled bool, panel *handlers.PanelHandler, auth *handlers.PanelAuth) {
+	if !enabled || panel == nil || auth == nil {
 		mux.HandleFunc("/", handlers.PanelDesactivado)
 		return
 	}
-	mux.HandleFunc("GET /{$}", panel.Home)
-	mux.HandleFunc("POST /watchlist", panel.CrearWatchlist)
-	mux.HandleFunc("GET /watchlist/{id}/delete", panel.ConfirmarBaja)
-	mux.HandleFunc("POST /watchlist/{id}/delete", panel.BorrarWatchlist)
-	mux.HandleFunc("GET /cves/{cve_id}", panel.Detalle)
-	mux.HandleFunc("POST /panel/sync", panel.Sync)
-	mux.HandleFunc("GET /static/panel.css", panel.CSS)
+	mux.HandleFunc("GET /login", auth.Login)
+	mux.HandleFunc("POST /login", auth.Login)
+	mux.HandleFunc("POST /logout", auth.Protect(auth.Logout))
+	mux.HandleFunc("GET /{$}", auth.Protect(panel.Home))
+	mux.HandleFunc("POST /watchlist", auth.Protect(panel.CrearWatchlist))
+	mux.HandleFunc("GET /watchlist/{id}/delete", auth.Protect(panel.ConfirmarBaja))
+	mux.HandleFunc("POST /watchlist/{id}/delete", auth.Protect(panel.BorrarWatchlist))
+	mux.HandleFunc("GET /cves/{cve_id}", auth.Protect(panel.Detalle))
+	mux.HandleFunc("POST /panel/sync", auth.Protect(panel.Sync))
+	mux.HandleFunc("GET /static/panel.css", auth.Headers(panel.CSS))
 }
 
 // parseDrainTimeout valida SHUTDOWN_TIMEOUT. Un valor vacío usa el default;

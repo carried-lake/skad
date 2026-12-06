@@ -88,6 +88,7 @@ type panelRow struct {
 type panelHomeView struct {
 	Title       string
 	Verdict     string
+	CSRF        string
 	Total       int
 	Criticas    int
 	Altas       int
@@ -117,6 +118,7 @@ type panelDetalleView struct {
 	Error          string
 	ErrorDetail    string
 	Aviso          string
+	CSRF           string
 	CVEID          string
 	Descripcion    string
 	SeveridadTexto string
@@ -136,6 +138,7 @@ type panelBajaView struct {
 	Error       string
 	ErrorDetail string
 	Aviso       string
+	CSRF        string
 	Label       string
 	ID          string
 	Matches     int
@@ -230,6 +233,7 @@ func (h *PanelHandler) ConfirmarBaja(w http.ResponseWriter, r *http.Request) {
 	}
 	vista := panelBajaView{
 		Title: "Quitar " + label, Label: label, ID: id, Matches: matches,
+		CSRF:     csrfDe(r),
 		ReturnTo: rutaRetorno(r.URL.Query().Get("return_to")),
 	}
 	h.render(w, h.confirm, "layout", vista, http.StatusOK)
@@ -261,6 +265,7 @@ func (h *PanelHandler) Detalle(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		vista := panelDetalleView{
 			Title: "Error", Error: "No se pudo leer el CVE", ErrorDetail: err.Error(),
+			CSRF:      csrfDe(r),
 			VolverURL: rutaRetorno(r.URL.Query().Get("return_to")),
 		}
 		h.render(w, h.detail, "layout", vista, http.StatusInternalServerError)
@@ -282,6 +287,7 @@ func (h *PanelHandler) Detalle(w http.ResponseWriter, r *http.Request) {
 	}
 	vista := panelDetalleView{
 		Title: detalle.CVEID, CVEID: detalle.CVEID, Descripcion: detalle.Descripcion,
+		CSRF:           csrfDe(r),
 		SeveridadTexto: severidadTexto(detalle.Severidad), SeveridadClase: severidadClase(detalle.Severidad),
 		CVSS: formatoCVSS(detalle.CVSS), CVSSVector: detalle.CVSSVector,
 		Fecha:     h.formatoFecha(detalle.Fecha),
@@ -317,7 +323,7 @@ func (h *PanelHandler) renderHome(w http.ResponseWriter, r *http.Request, filtro
 	if filtroErr != nil {
 		vista := panelHomeView{
 			Title: "Panel de CVEs", Form: form, FormErrors: formErrors,
-			ReturnTo: form.ReturnTo, Error: filtroErr.Error(),
+			ReturnTo: form.ReturnTo, Error: filtroErr.Error(), CSRF: csrfDe(r),
 		}
 		h.render(w, h.home, "layout", vista, status)
 		return
@@ -333,6 +339,7 @@ func (h *PanelHandler) renderHome(w http.ResponseWriter, r *http.Request, filtro
 			ReturnTo: form.ReturnTo,
 		}
 	}
+	vista.CSRF = csrfDe(r)
 	vista.Error, vista.ErrorDetail, vista.Aviso = errorMsg, errorDetail, aviso
 	h.render(w, h.home, "layout", vista, status)
 }
