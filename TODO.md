@@ -13,28 +13,10 @@ antes, test que pasa después o comando ejecutado con su salida.
 
 ## F7: ingestión de escaneos en el servidor
 
-Cierra la parte pendiente de F2. Va antes que F5.
-
-### [ ] Implementación Postgres de `store.Store`
-
-- **Alcance:** persistir escaneos y su diff en Postgres para que `cmd/server`
-  deje de depender solo del catálogo.
-- **Aceptación:** tests de integración contra Postgres con el mismo contrato que
-  SQLite.
-
-### [ ] Punto de ingestión del JSON de `inventory`
-
-- **Alcance:** endpoint autenticado o comando de importación con contrato
-  versionado.
-- **Aceptación:** un `inventory --json` ingerido aparece en el panel y dos
-  ingestas seguidas no duplican entradas.
-
-### [ ] Reemplazo atómico de entradas `exact` y frescura por host
-
-- **Alcance:** cada escaneo reemplaza las entradas `exact` del host y el panel
-  expone el último escaneo y la fecha de cada fuente.
-- **Aceptación:** tras dos escaneos el panel muestra solo los servicios del
-  último y la frescura correcta.
+Cerrado 2026-12-06 con el change `add-scan-ingestion`. Cerró la parte pendiente
+de F2: `POST /api/scans`, watchlist `scan` por host, migración `000006` y
+frescura por host en el panel. Ver
+[`ROADMAP.md`](ROADMAP.md#f7--ingestión-de-escaneos-en-el-servidor).
 
 ## F4: deploy operativo (opcional)
 
@@ -92,6 +74,4 @@ F3 está cerrado; quedan la verificación manual de T11 y el endurecimiento T13.
 
 ## Notas de planificación
 
-- Antes de abrir F7 hay que resolver el modelo de datos (origen y host,
-  unicidad de etiquetas) y el mapeo de paquete a CPE. Ver las preguntas abiertas
-  de F7 en [`ROADMAP.md`](ROADMAP.md).
+- F7 quedó cerrado; F5 puede empezar sobre el outbox de C8.

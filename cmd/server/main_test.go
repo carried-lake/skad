@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/fabian/api-noticias-y-cves/internal/handlers"
+	"github.com/fabian/api-noticias-y-cves/internal/ingest"
 	"github.com/fabian/api-noticias-y-cves/internal/watchlist"
 )
 
@@ -321,6 +322,14 @@ func (f *fakeMuxPanelStore) ContarMatchesEtiqueta(context.Context, string) (int,
 func (f *fakeMuxPanelStore) ContarCVEsSinProducto(context.Context) (int, error) { return 0, nil }
 
 func (f *fakeMuxPanelStore) UltimaSync(context.Context) (*watchlist.SyncRun, error) {
+	return nil, nil
+}
+
+func (f *fakeMuxPanelStore) UltimosEscaneos(context.Context) ([]ingest.ScanSummary, error) {
+	return nil, nil
+}
+
+func (f *fakeMuxPanelStore) FuentesHost(context.Context, string) ([]ingest.Source, error) {
 	return nil, nil
 }
 

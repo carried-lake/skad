@@ -30,6 +30,8 @@ type Item struct {
 	Product string   `json:"product,omitempty"`
 	Mode    string   `json:"match_mode"`
 	Aliases []string `json:"aliases,omitempty"`
+	Origin  string   `json:"origin,omitempty"`
+	Host    string   `json:"host,omitempty"`
 }
 
 type ItemInput struct {

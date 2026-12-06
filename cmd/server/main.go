@@ -18,10 +18,10 @@ import (
 	"github.com/fabian/api-noticias-y-cves/internal/config"
 	"github.com/fabian/api-noticias-y-cves/internal/hackernews"
 	"github.com/fabian/api-noticias-y-cves/internal/handlers"
+	ingestpostgres "github.com/fabian/api-noticias-y-cves/internal/ingest/postgres"
 	"github.com/fabian/api-noticias-y-cves/internal/log"
 	"github.com/fabian/api-noticias-y-cves/internal/nvd"
 	"github.com/fabian/api-noticias-y-cves/internal/supabase"
-	"github.com/fabian/api-noticias-y-cves/internal/watchlist/postgres"
 )
 
 func main() {
@@ -107,6 +107,8 @@ func runServer() int {
 		Client: nvd.NewClient(cfg.NVDAPIKey),
 		Days:   cfg.CVESyncDays,
 	}
+	scanStore := ingestpostgres.New(pool)
+	scansHandler := &handlers.ScansHandler{Store: scanStore}
 
 	mux := http.NewServeMux()
 
@@ -140,12 +142,14 @@ func runServer() int {
 		cveSyncHandler.Sync(w, r)
 	}))
 
+	registrarScans(mux, cfg.APIKey, scansHandler.Ingest)
+
 	mux.Handle("/health", &handlers.HealthHandler{Pool: pool})
 
 	var panel *handlers.PanelHandler
 	var panelAuth *handlers.PanelAuth
 	if cfg.PanelEnabled {
-		panel = handlers.NewPanelHandler(postgres.New(pool), cveSyncHandler, cfg.Timezone, cfg.PanelSince)
+		panel = handlers.NewPanelHandler(scanStore, cveSyncHandler, cfg.Timezone, cfg.PanelSince)
 		panelAuth = handlers.NewPanelAuth(cfg.APIKey, cfg.PanelCookieSecure)
 	}
 	registrarPanel(mux, cfg.PanelEnabled, panel, panelAuth)
@@ -221,6 +225,11 @@ func runServer() int {
 	}
 
 	return codigo
+}
+
+// registrarScans monta la ingesta de escaneos con el auth Bearer de la API.
+func registrarScans(mux *http.ServeMux, apiKey string, handler http.HandlerFunc) {
+	mux.HandleFunc("POST /api/scans", handlers.RequireAuth(apiKey, handler))
 }
 
 // registrarPanel monta las rutas del panel solo cuando está activo. Apagado,

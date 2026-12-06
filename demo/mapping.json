@@ -5,7 +5,8 @@
     "sources": ["apache2", "apache"],
     "units": ["apache2", "httpd"],
     "images": [],
-    "catalog": true
+    "catalog": true,
+    "cpe": {"vendor": "apache", "product": "http_server"}
   },
   "samba": {
     "label": "Samba",
@@ -13,7 +14,8 @@
     "sources": ["samba"],
     "units": ["smbd", "nmbd", "winbind", "samba"],
     "images": ["samba"],
-    "catalog": true
+    "catalog": true,
+    "cpe": {"vendor": "samba", "product": "samba"}
   },
   "nfs-utils": {
     "label": "NFS",
@@ -21,7 +23,8 @@
     "sources": ["nfs-utils"],
     "units": ["nfs-server", "nfs-mountd", "nfs-idmapd", "nfsdcld", "rpc-statd", "rpcbind", "nfs-blkmap"],
     "images": [],
-    "catalog": true
+    "catalog": true,
+    "cpe": {"vendor": "linux-nfs", "product": "nfs-utils"}
   },
   "clamav": {
     "label": "ClamAV",
@@ -29,7 +32,8 @@
     "sources": ["clamav"],
     "units": ["clamav-daemon", "clamav-freshclam"],
     "images": ["clamav"],
-    "catalog": true
+    "catalog": true,
+    "cpe": {"vendor": "clamav", "product": "clamav"}
   },
   "cups": {
     "label": "CUPS",
@@ -37,7 +41,8 @@
     "sources": ["cups"],
     "units": ["cups", "cups-browsed", "cupsd"],
     "images": [],
-    "catalog": true
+    "catalog": true,
+    "cpe": {"vendor": "openprinting", "product": "cups"}
   },
   "exim4": {
     "label": "Exim",
@@ -45,7 +50,8 @@
     "sources": ["exim4"],
     "units": ["exim4"],
     "images": [],
-    "catalog": true
+    "catalog": true,
+    "cpe": {"vendor": "exim", "product": "exim"}
   },
   "openssh": {
     "label": "OpenSSH",
@@ -53,7 +59,8 @@
     "sources": ["openssh"],
     "units": ["ssh", "sshd"],
     "images": [],
-    "catalog": false
+    "catalog": false,
+    "cpe": {"vendor": "openbsd", "product": "openssh"}
   },
   "postgresql": {
     "label": "PostgreSQL",
@@ -61,7 +68,8 @@
     "sources": ["postgresql-16", "postgresql"],
     "units": ["postgresql", "postgresql@16-main"],
     "images": ["postgres"],
-    "catalog": false
+    "catalog": false,
+    "cpe": {"vendor": "postgresql", "product": "postgresql"}
   },
   "mysql": {
     "label": "MySQL",
@@ -69,7 +77,8 @@
     "sources": ["mysql-server-8.0", "mysql-server"],
     "units": ["mysql", "mysqld"],
     "images": ["mysql"],
-    "catalog": false
+    "catalog": false,
+    "cpe": {"vendor": "oracle", "product": "mysql"}
   },
   "mariadb": {
     "label": "MariaDB",
@@ -77,7 +86,8 @@
     "sources": ["mariadb"],
     "units": ["mariadb", "mariadbd"],
     "images": ["mariadb"],
-    "catalog": false
+    "catalog": false,
+    "cpe": {"vendor": "mariadb", "product": "mariadb"}
   },
   "nginx": {
     "label": "nginx",
@@ -85,7 +95,8 @@
     "sources": ["nginx"],
     "units": ["nginx"],
     "images": ["nginx"],
-    "catalog": false
+    "catalog": false,
+    "cpe": {"vendor": "nginx", "product": "nginx"}
   },
   "httpd": {
     "label": "Apache httpd (contenedor)",
@@ -93,6 +104,7 @@
     "sources": [],
     "units": [],
     "images": ["httpd"],
-    "catalog": false
+    "catalog": false,
+    "cpe": {"vendor": "apache", "product": "http_server"}
   }
 }

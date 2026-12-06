@@ -1,0 +1,73 @@
+// Package ingest define el contrato del escaneo y su ingesta en el servidor.
+package ingest
+
+import (
+	"errors"
+	"time"
+)
+
+// ContractVersion es la única versión de contrato aceptada por la ingesta.
+const ContractVersion = 1
+
+var (
+	ErrContrato           = errors.New("ingest: contrato inválido")
+	ErrVersionDesconocida = errors.New("ingest: contract_version desconocida")
+	ErrHostInvalido       = errors.New("ingest: host inválido")
+	ErrFechaAusente       = errors.New("ingest: scanned_at inválido")
+	ErrServicioInvalido   = errors.New("ingest: servicio inválido")
+	ErrStale              = errors.New("ingest: escaneo más antiguo que el último")
+	ErrEtiquetaConflicto  = errors.New("ingest: etiqueta en conflicto con un ítem manual")
+	ErrScanItemReadOnly   = errors.New("ingest: los ítems de escaneo no se borran a mano")
+)
+
+// CPE es el equivalente NVD de un servicio.
+type CPE struct {
+	Vendor  string `json:"vendor"`
+	Product string `json:"product"`
+}
+
+// Service es un servicio del escaneo con su CPE curado opcional.
+type Service struct {
+	Name    string `json:"name"`
+	Kind    string `json:"kind,omitempty"`
+	Version string `json:"version,omitempty"`
+	Product string `json:"product,omitempty"`
+	CPE     *CPE   `json:"cpe,omitempty"`
+}
+
+// Source es la fecha de la última actualización de una fuente del escáner.
+type Source struct {
+	Name      string    `json:"name"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// Payload es el JSON versionado que envía `inventory --json`.
+type Payload struct {
+	ContractVersion int       `json:"contract_version"`
+	Host            string    `json:"host"`
+	ScannedAt       time.Time `json:"scanned_at"`
+	Services        []Service `json:"services"`
+	Sources         []Source  `json:"sources,omitempty"`
+}
+
+// Result resume la ingesta para el operador.
+type Result struct {
+	Host      string    `json:"host"`
+	ScannedAt time.Time `json:"scanned_at"`
+	Services  int       `json:"services"`
+	Mapped    int       `json:"mapped"`
+	Unmapped  int       `json:"unmapped"`
+	Replaced  int       `json:"replaced"`
+	Warnings  []string  `json:"warnings,omitempty"`
+}
+
+// ScanSummary es el último escaneo aceptado de un host para el panel.
+type ScanSummary struct {
+	Host            string    `json:"host"`
+	ScannedAt       time.Time `json:"scanned_at"`
+	ReceivedAt      time.Time `json:"received_at"`
+	ContractVersion int       `json:"contract_version"`
+	Services        int       `json:"services"`
+	Mapped          int       `json:"mapped"`
+	Unmapped        int       `json:"unmapped"`
+}

@@ -136,8 +136,8 @@ operativo y qué límites siguen abiertos.
 
 ### F2 · Watchlist y matching
 
-- **Estado:** parcial (2026-12-04). Store, matching y seed cerrados; la
-  alimentación automática de la watchlist desde el escaneo pasa a **F7**.
+- **Estado:** hecho 2026-12-06. Store, matching y seed cerrados; F7 cerró la
+  alimentación automática de la watchlist desde el escaneo.
 - **Objetivo:** que el sistema sepa qué tecnologías vigilás y encuentre las CVEs
   que las afectan sin duplicados.
 - **Alcance:**
@@ -150,7 +150,7 @@ operativo y qué límites siguen abiertos.
 - **Criterio de salida:** con PHP, Apache y PostgreSQL cargados, al menos una CVE
   real matchea; una CVE con varios productos aparece una vez; exact, vendor y
   alias tienen tests; quitar una etiqueta quita sus matches. La ingestión desde
-  el escaneo se valida en F7.
+  el escaneo quedó cubierta por F7.
 - **Prerrequisitos:** F1.
 - **Riesgos:** vendors y products inconsistentes ("apache" vs "http_server");
   aliases mal cargados. Mitigación: seed mínimo y tests con datos reales.
@@ -159,7 +159,7 @@ operativo y qué límites siguen abiertos.
   entrada `exact` de la máquina, y esas entradas se reemplazan en cada escaneo
   (como el `PUT` de suscripciones de la API v2 de OpenCVE). La watchlist manual
   queda para lo que el escaneo no ve (SaaS, appliances, software de otras
-  máquinas). La implementación de esta alimentación se planifica en **F7**.
+  máquinas). La implementación quedó en F7.
 
 ### F3 · Panel local
 
@@ -240,46 +240,44 @@ operativo y qué límites siguen abiertos.
 
 ### F7 · Ingestión de escaneos en el servidor
 
-- **Estado:** pendiente. Se ejecuta antes que F5 porque cierra la parte
-  pendiente de F2.
+- **Estado:** hecho 2026-12-06. Change `add-scan-ingestion`.
 - **Objetivo:** que el panel se alimente del escaneo y no solo de la watchlist
   manual.
-- **Alcance:**
-  - Implementación Postgres de `store.Store` (o adaptador equivalente) para
-    persistir escaneos y su diff.
-  - Punto de ingestión del JSON de `inventory` (endpoint autenticado o comando
-    de importación) con contrato versionado.
-  - Reemplazo atómico de las entradas `exact` del host en cada escaneo, como
-    decidió F2.
-  - Frescura por host en el panel: último escaneo y fecha de cada fuente.
-  - Tests de contrato entre el JSON del escáner y la ingestión.
-- **Fuera:** escaneo remoto por SSH a muchas máquinas; multiusuario.
-- **Criterio de salida:** un `inventory --json` ingerido aparece en el panel
-  como watchlist `exact` del host; dos ingestas seguidas no duplican entradas y
-  el panel muestra la frescura del último escaneo.
+- **Alcance implementado:**
+  - `internal/ingest/postgres` como adaptador de ingestión sobre Postgres;
+    persiste escaneos y fuentes sin portar todo `store.Store`.
+  - `POST /api/scans` autenticado con el Bearer existente, contrato
+    `contract_version=1`, límite de 8 MiB y mapeo de errores a 400/409/413.
+  - CPE curado en `demo/mapping.json` y expuesto por servicio; la watchlist
+    `exact` usa la etiqueta `<host>/<servicio>` y origen `scan`.
+  - Reemplazo atómico por host, rechazo de escaneos retrocedidos, idempotencia
+    por `scanned_at` y error tipado ante colisión con un ítem manual.
+  - Frescura por host en el panel (último escaneo, mapeados/sin mapear y fechas
+    de fuentes), separada de la sync global de CVEs.
+  - Tests de contrato entre `inventory --json` y `ingest.Decode`, y tests de
+    integración de migración, ingesta y lecturas del panel.
+- **Fuera:** port completo de `store.Store` a Postgres, escaneo remoto por SSH,
+  multiusuario, borrar/editar entradas `scan` desde el panel y retención del
+  historial de escaneos.
+- **Criterio de salida:** cumplido. Un `inventory --json` ingerido aparece como
+  watchlist `exact` del host; dos ingestas seguidas no duplican entradas y el
+  panel muestra la frescura del último escaneo.
 - **Prerrequisitos:** C5, C8 y F3.
-- **Preguntas abiertas antes de planificar:**
-  - Modelo de datos: origen y host del escaneo, y unicidad de etiquetas
-    (`host + servicio` frente a `label` global).
-  - Mapeo de paquete a CPE: quién traduce `vendor`/`product` y qué pasa con los
-    paquetes sin match.
-  - Contrato del JSON: versión, estabilidad y campos obligatorios.
-- **Riesgos:** divergencia entre el esquema SQLite y Postgres. Mitigación:
-  contrato JSON único y tests de contrato.
 
 ## Track C: Escáner local (primera demo usable)
 
 Objetivo del track: que `cmd/tui`, copiado a una VM, responda en una pantalla
 qué está expuesto, qué tiene CVEs con explotación activa y qué está mal
 configurado, y qué cambió desde el último escaneo. **C0 a C6 forman la primera
-demo usable**; C0 a C9 están cerrados. De F2 y F3, el store, el matching y el
-panel están hechos; la ingestión de escaneos en el servidor pasa a F7.
+demo usable**; C0 a C9 están cerrados. De F2 y F3, el store, el matching, el
+panel y la ingestión de escaneos están hechos.
 
 ### C0 · Estructura de repo y almacenamiento local
 
 - **Objetivo:** separar binarios sin romper lo que existe.
-- **Estado:** hecho 2026-12-04. La implementación Postgres de `store.Store`
-  sigue pendiente y se planifica en F7, cuando `cmd/server` persista escaneos.
+- **Estado:** hecho 2026-12-04. F7 resolvió la persistencia de escaneos en
+  Postgres con un adaptador de ingestión; el port completo de `store.Store`
+  sigue fuera de alcance.
 - **Alcance:** `cmd/tui` y `cmd/server`; paquetes compartidos en `internal/`
   (`discovery` y `store` hoy; `detect`, `enrich`, `exposure` y `news` llegan en
   C2-C7); interfaz `store.Store` con implementación SQLite (driver sin CGO,
@@ -483,12 +481,12 @@ panel están hechos; la ingestión de escaneos en el servidor pasa a F7.
 | Hecho | C5 | Historial y diff de escaneos. |
 | Hecho | C6 | TUI priorizada. **Primera demo usable.** |
 | Hecho | C7 | Noticias por CVE con contexto de país (CSIRT Nacional). |
-| Parcial | F2 | Store, matching y seed de watchlist; la ingestión desde el escaneo pasa a F7. |
+| Hecho | F2 | Store, matching, seed de watchlist e ingestión de escaneos (cerrada por F7). |
 | Hecho | F3 | Panel local server-rendered (`cmd/server`), con watchlist, filtros, detalle y frescura. |
 | Hecho | C8 | Ejecución continua, avisos y envío a Wazuh. |
 | Hecho | C9 | Descubrimiento nativo en Arch (`pacman`) y demo determinista. |
 | Parcial (opcional) | F4 | Auth, CSRF, rate limit y headers listos; Dockerfile, systemd, backup y métricas quedan opcionales. |
-| Siguiente | F7 | Ingestión de escaneos en el servidor (Postgres) y alimentación de la watchlist; cierra F2. |
+| Hecho | F7 | Ingestión de escaneos en el servidor (Postgres) y alimentación de la watchlist; cerró F2. |
 | Después | F5 | Alertas por email sobre el outbox de C8. |
 | Transversal | B1 a B8 | Solo B4 y B7 siguen parciales; B1, B2, B3, B5, B6 y B8 cerrados. |
 

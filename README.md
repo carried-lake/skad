@@ -153,7 +153,7 @@ done
 
 Notas:
 
-- Las migraciones son aditivas; para cambios nuevos agregá `000006_...` en vez de
+- Las migraciones son aditivas; para cambios nuevos agregá `000007_...` en vez de
   editar una ya aplicada.
 - `000004_cursor_indexes` recrea los índices de cursor para que coincidan con
   `ORDER BY fecha_publicacion DESC NULLS LAST, id DESC`. Sus `.down.sql`
@@ -162,6 +162,9 @@ Notas:
   updated_at`, las tablas `cve_products`, `watchlist_items`, `watchlist_aliases`
   y `sync_runs`, y un índice de backfill. Es reversible con
   `sqlx migrate revert` y conserva `cves.producto`.
+- `000006_scan_ingestion` agrega `origin` y `host` a `watchlist_items` y las
+  tablas `scans`/`scan_sources`. Es idempotente; las filas existentes quedan con
+  `origin='manual'` y `host NULL`.
 - Contra Supabase, si el pooler rechaza DDL, usá la conexión directa para las
   migraciones y el pooler session (puerto 5432) para la API.
 
@@ -394,16 +397,57 @@ errores, que usan `text/plain` mediante `http.Error`.
 | `POST` | `/api/cves` | Bearer | Crea un CVE por `cve_id` (`409` si ya existe). |
 | `POST` | `/api/noticias/sync` | Bearer | Ejecuta un sync de HN y devuelve el resumen. |
 | `POST` | `/api/cves/sync` | Bearer | Ejecuta un sync de NVD y devuelve `{"sincronizados":N}`. |
+| `POST` | `/api/scans` | Bearer | Ingiere un `inventory --json` y reemplaza la watchlist `exact` del host. |
 
 Códigos habituales: `200`, `201`, `400` (JSON o fecha inválida), `401`, `405`,
 `409` (registro o sync ya existente), `413` (body demasiado grande), `500`,
 `503` (falta `API_KEY` o base caída en `/health`).
 
 Los `POST` que leen cuerpo aceptan hasta **1 MiB**; un body mayor devuelve
-`413`. El servidor HTTP usa `ReadHeaderTimeout=5s`, `ReadTimeout=30s`,
-`WriteTimeout=5m` e `IdleTimeout=60s`. El timeout de escritura es amplio a
-propósito: los syncs manuales corren dentro del handler y NVD puede paginar con
-rate limit.
+`413`. `POST /api/scans` es la excepción: acepta hasta **8 MiB** porque un
+escaneo completo pesa más que una noticia o un CVE. El servidor HTTP usa
+`ReadHeaderTimeout=5s`, `ReadTimeout=30s`, `WriteTimeout=5m` e
+`IdleTimeout=60s`. El timeout de escritura es amplio a propósito: los syncs
+manuales corren dentro del handler y NVD puede paginar con rate limit.
+
+### Ingesta de escaneos
+
+`POST /api/scans` recibe el JSON versionado de `inventory --json`
+(`contract_version=1`), valida host y fecha, y reemplaza en una transacción las
+entradas `scan` de ese host. Exige el mismo Bearer que las otras mutaciones y
+está disponible aunque `PANEL_ENABLED=false`.
+
+```bash
+go run ./cmd/tui inventory --json --host=ci-web-01 > scan.json
+curl -sS -X POST http://127.0.0.1:8080/api/scans \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  --data @scan.json
+```
+
+Respuesta `200`:
+
+```json
+{
+  "host": "ci-web-01",
+  "scanned_at": "2026-12-06T18:00:00Z",
+  "services": 10,
+  "mapped": 7,
+  "unmapped": 3,
+  "replaced": 7,
+  "warnings": ["servicio duplicado: ci-web-01/nginx"]
+}
+```
+
+- `400`: JSON inválido, `contract_version` desconocida, `host` fuera de
+  `[A-Za-z0-9._-]`, `scanned_at` ausente o servicio sin nombre/CPE válido.
+- `401`/`503`: Bearer faltante o incorrecto, o `API_KEY` sin configurar.
+- `409`: escaneo más antiguo que el último aceptado o etiqueta en conflicto con
+  un ítem manual. No se reemplaza nada.
+- `413`: cuerpo mayor a 8 MiB.
+
+Los servicios sin `cpe` no generan entradas y se informan en `unmapped`. La
+misma ingesta repetida no duplica la watchlist y deja el mismo conjunto.
 
 ### Paginación
 
@@ -590,6 +634,25 @@ logout ya lo incluyen.
   `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
   `Permissions-Policy` y `Cache-Control: no-store`.
 
+### Watchlist manual y escaneos
+
+La watchlist distingue el origen de cada entrada: las creadas a mano muestran
+`manual` y conservan el enlace **Quitar** con confirmación; las que llegan por
+`POST /api/scans` muestran `scan · <host>` y no ofrecen baja desde el panel. El
+store también rechaza la baja manual de una entrada `scan`.
+
+El bloque **Escaneos** de la barra lateral muestra la frescura por host: el
+último escaneo aceptado, hace cuánto fue, cuántos servicios quedaron mapeados y
+sin mapear, y la fecha de cada fuente informada por el escáner (`trivy`, `kev`,
+`epss`, `csirt`). Si todavía no se ingirió ningún escaneo, el bloque dice
+**Sin escaneos**.
+
+La frescura por host es distinta de la sync global de CVEs del veredicto
+principal: la primera describe cuándo se escaneó cada máquina y qué fuentes
+trajo ese escaneo; la segunda describe la última corrida de NVD registrada en
+`sync_runs`. Un host puede tener un escaneo reciente y una sync de CVEs vieja, o
+al revés; el panel muestra ambos datos por separado.
+
 Rutas (solo con el panel activo):
 
 | Método | Ruta | Auth | Qué hace |
@@ -719,14 +782,18 @@ go build ./cmd/tui ./cmd/server
 ### Integración opcional con Postgres
 
 Los tests de integración validan el SQL real del upsert, del backfill, de la
-paginación del panel y su performance con 1.000 CVEs. Se saltan si
-`TEST_DATABASE_URL` no está definida; apuntala a una base descartable con las
-migraciones aplicadas:
+paginación del panel, de la migración `000006`, de la ingesta de escaneos y sus
+lecturas. Se saltan si `TEST_DATABASE_URL` no está definida; apuntala a una base
+descartable con las migraciones aplicadas:
 
 ```bash
 TEST_DATABASE_URL='postgresql://postgres:postgres@127.0.0.1:5432/cvetest?sslmode=disable' \
-  go test -tags integration ./internal/handlers -run TestIntegracion -v
+  go test -p 1 -tags integration ./... -v
 ```
+
+Usá `-p 1`: los paquetes comparten el esquema `public` y algunos tests aíslan
+tablas completas, así que correrlos en paralelo puede pisar datos de otro
+paquete.
 
 ### CI
 
@@ -892,9 +959,10 @@ La línea de ocultos de la TUI y esos conteos salen de la misma función
 - **Panel sin ventana por defecto.** `desde` y `hasta` son filtros opcionales; F3
   no aplica los 30 días que mencionaba el diseño. El sync del panel es síncrono
   con `TryLock`.
-- **Watchlist sin alimentación desde el escaneo.** El escaneo complementa la
-  watchlist, pero la creación automática de entradas `exact` desde los servicios
-  detectados sigue pendiente y se planifica en F7.
+- **Ingestión de escaneos acotada.** F7 persiste escaneos y alimenta la
+  watchlist `exact` por host. No porta caches, triage ni outbox a Postgres, no
+  escanea máquinas remotas y no permite editar ni borrar entradas `scan` desde
+  el panel. El historial de `scans` no se compacta.
 - **Sync exclusivo por proceso.** El mutex evita dos syncs en la misma
   instancia, pero no coordina varias instancias contra la misma base.
 - **NVD cubre una ventana.** Cada sync pide `CVE_SYNC_DAYS` días; las CVEs
