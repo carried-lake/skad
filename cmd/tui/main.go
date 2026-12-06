@@ -34,8 +34,8 @@ func main() {
 func usage() {
 	fmt.Fprint(os.Stderr, `uso: tui [tui|inventory|triage|watch] [flags]
 
-  tui        interfaz de terminal (por defecto; --fixtures, --no-color, --distro, --min-severity)
-  inventory  inventario local de servicios y CVEs (--json, --fixtures, --distro, --min-severity)
+  tui        interfaz de terminal (por defecto; --fixtures, --no-color, --distro, --host, --min-severity)
+  inventory  inventario local de servicios y CVEs (--json, --fixtures, --distro, --host, --min-severity)
   triage     lista o cambia el estado de un hallazgo (--set, --state, --note, --json)
   watch      vigilancia periódica con avisos al SIEM (--once, --interval, --webhook, --syslog, --distro)
 `)

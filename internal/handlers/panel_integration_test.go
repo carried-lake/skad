@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/watchlist/postgres"
+	"github.com/fabian/api-noticias-y-cves/internal/ingest/postgres"
 )
 
 // TestIntegracionPanelPerformance valida la aceptación de F3: 1.000 CVEs y 20

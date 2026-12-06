@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fabian/api-noticias-y-cves/internal/ingest"
 	"github.com/fabian/api-noticias-y-cves/internal/watchlist"
 )
 
@@ -31,6 +32,8 @@ type PanelStore interface {
 	ContarMatchesEtiqueta(ctx context.Context, id string) (int, error)
 	ContarCVEsSinProducto(ctx context.Context) (int, error)
 	UltimaSync(ctx context.Context) (*watchlist.SyncRun, error)
+	UltimosEscaneos(ctx context.Context) ([]ingest.ScanSummary, error)
+	FuentesHost(ctx context.Context, host string) ([]ingest.Source, error)
 }
 
 // PanelSyncer dispara una ingesta manual desde el panel.
@@ -64,12 +67,28 @@ type panelForm struct {
 }
 
 type panelItemView struct {
-	ID        string
-	Label     string
-	Mode      string
-	ModeTexto string
-	Matches   int
-	BajaURL   string
+	ID          string
+	Label       string
+	Mode        string
+	ModeTexto   string
+	Matches     int
+	BajaURL     string
+	OriginTexto string
+	EsScan      bool
+	Host        string
+}
+
+type panelFuenteView struct {
+	Name  string
+	Fecha string
+}
+
+type panelScanView struct {
+	Host     string
+	Edad     string
+	Mapped   int
+	Unmapped int
+	Sources  []panelFuenteView
 }
 
 type panelRow struct {
@@ -99,6 +118,7 @@ type panelHomeView struct {
 	SinceLabel  string
 	DivisorEn   int
 	Watchlist   []panelItemView
+	Scans       []panelScanView
 	Form        panelForm
 	FormErrors  map[string]string
 	Error       string
@@ -364,6 +384,14 @@ func (h *PanelHandler) construirHome(ctx context.Context, filtro watchlist.Panel
 	if err != nil {
 		return panelHomeView{}, err
 	}
+	escaneos, err := h.Store.UltimosEscaneos(ctx)
+	if err != nil {
+		return panelHomeView{}, err
+	}
+	scanViews, err := h.construirEscaneos(ctx, escaneos)
+	if err != nil {
+		return panelHomeView{}, err
+	}
 
 	watchlistView := make([]panelItemView, 0, len(items))
 	for _, item := range items {
@@ -371,10 +399,18 @@ func (h *PanelHandler) construirHome(ctx context.Context, filtro watchlist.Panel
 		if err != nil {
 			return panelHomeView{}, err
 		}
+		esScan := item.Origin == "scan"
+		origen := "manual"
+		bajaURL := ""
+		if esScan {
+			origen = "scan · " + item.Host
+		} else {
+			bajaURL = "/watchlist/" + url.PathEscape(item.ID) + "/delete?return_to=" + url.QueryEscape(returnTo)
+		}
 		watchlistView = append(watchlistView, panelItemView{
 			ID: item.ID, Label: item.Label, Mode: item.Mode,
 			ModeTexto: modoMatchTexto(item.Mode), Matches: total,
-			BajaURL: "/watchlist/" + url.PathEscape(item.ID) + "/delete?return_to=" + url.QueryEscape(returnTo),
+			BajaURL: bajaURL, OriginTexto: origen, EsScan: esScan, Host: item.Host,
 		})
 	}
 
@@ -388,6 +424,7 @@ func (h *PanelHandler) construirHome(ctx context.Context, filtro watchlist.Panel
 		},
 		NextCursor: siguienteCursorPanel(matches.Items, matches.Total, filtro.Limite),
 		Watchlist:  watchlistView,
+		Scans:      scanViews,
 		Form:       form, FormErrors: formErrors, ReturnTo: returnTo,
 	}
 	if h.PanelSince != nil {
@@ -420,6 +457,32 @@ func (h *PanelHandler) construirHome(ctx context.Context, filtro watchlist.Panel
 	vista.Rows = rows
 	vista.Verdict = veredicto(matches, ultima, h.Timezone)
 	return vista, nil
+}
+
+func (h *PanelHandler) construirEscaneos(ctx context.Context, resumenes []ingest.ScanSummary) ([]panelScanView, error) {
+	ahora := time.Now()
+	vistas := make([]panelScanView, 0, len(resumenes))
+	for _, resumen := range resumenes {
+		fuentes, err := h.Store.FuentesHost(ctx, resumen.Host)
+		if err != nil {
+			return nil, err
+		}
+		origenes := make([]panelFuenteView, 0, len(fuentes))
+		for _, fuente := range fuentes {
+			origenes = append(origenes, panelFuenteView{
+				Name:  fuente.Name,
+				Fecha: fuente.UpdatedAt.In(h.Timezone).Format("2006-01-02"),
+			})
+		}
+		vistas = append(vistas, panelScanView{
+			Host:     resumen.Host,
+			Edad:     "Escaneado " + edadRelativa(ahora.Sub(resumen.ScannedAt), h.Timezone),
+			Mapped:   resumen.Mapped,
+			Unmapped: resumen.Unmapped,
+			Sources:  origenes,
+		})
+	}
+	return vistas, nil
 }
 
 func (h *PanelHandler) parseFiltros(r *http.Request) (watchlist.PanelFilter, panelFiltros, error) {

@@ -86,9 +86,9 @@ func TestCreateAliasEnConflicto(t *testing.T) {
 func TestListDevuelveAliases(t *testing.T) {
 	mock := nuevoMock(t)
 	mock.ExpectQuery(regexp.QuoteMeta("FROM watchlist_items i")).
-		WillReturnRows(pgxmock.NewRows([]string{"id", "label", "vendor", "product", "match_mode", "aliases"}).
-			AddRow("uuid-1", "php", "php", "php", watchlist.ModoExact, []string{"php8", "php-fpm"}).
-			AddRow("uuid-2", "postgresql", "postgresql", "postgresql", watchlist.ModoExact, []string{}))
+		WillReturnRows(pgxmock.NewRows([]string{"id", "label", "vendor", "product", "match_mode", "origin", "host", "aliases"}).
+			AddRow("uuid-1", "php", "php", "php", watchlist.ModoExact, "manual", "", []string{"php8", "php-fpm"}).
+			AddRow("uuid-2", "postgresql", "postgresql", "postgresql", watchlist.ModoExact, "manual", "", []string{}))
 
 	items, err := New(mock).List(context.Background())
 	if err != nil {

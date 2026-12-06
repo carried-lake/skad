@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fabian/api-noticias-y-cves/internal/ingest"
 	"github.com/fabian/api-noticias-y-cves/internal/watchlist"
 )
 
@@ -29,6 +30,10 @@ type fakePanelStore struct {
 	lastFilter  watchlist.PanelFilter
 	counts      map[string]int
 	run         *watchlist.SyncRun
+	scans       []ingest.ScanSummary
+	sources     map[string][]ingest.Source
+	scansErr    error
+	sourcesErr  error
 	matchesHits int
 }
 
@@ -66,6 +71,14 @@ func (f *fakePanelStore) ContarCVEsSinProducto(context.Context) (int, error) {
 
 func (f *fakePanelStore) UltimaSync(context.Context) (*watchlist.SyncRun, error) {
 	return f.run, f.syncErr
+}
+
+func (f *fakePanelStore) UltimosEscaneos(context.Context) ([]ingest.ScanSummary, error) {
+	return f.scans, f.scansErr
+}
+
+func (f *fakePanelStore) FuentesHost(_ context.Context, host string) ([]ingest.Source, error) {
+	return f.sources[host], f.sourcesErr
 }
 
 type fakePanelSyncer struct {

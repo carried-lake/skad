@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -64,6 +65,10 @@ type Options struct {
 	MinSeverity priority.Level
 	// EPSSThreshold es el corte de explotación activa; cero usa el default.
 	EPSSThreshold float64
+	// Host identifica la máquina en el contrato de escaneo; vacío usa os.Hostname.
+	Host string
+	// ScannedAt fija la fecha del contrato; cero usa time.Now().UTC().
+	ScannedAt time.Time
 }
 
 // Saver es la parte de store.Store que usa el orquestador para el historial.
@@ -91,17 +96,27 @@ type Bundle struct {
 	Priority      priority.Report
 	MinSeverity   priority.Level
 	EPSSThreshold float64
+
+	ContractVersion int
+	Host            string
+	ScannedAt       time.Time
 }
+
+// ContractVersion es la versión del contrato de `inventory --json`.
+const ContractVersion = 1
 
 // Output es el contrato de `inventory --json`: el inventario más los
 // hallazgos de exposición y el diff con el escaneo anterior.
 type Output struct {
 	*discovery.Inventory
-	Findings []exposure.Finding `json:"findings"`
-	Sources  []store.Source     `json:"sources,omitempty"`
-	Changes  *history.Diff      `json:"changes,omitempty"`
-	Priority priority.Report    `json:"priority"`
-	Hidden   priority.Hidden    `json:"hidden"`
+	ContractVersion int                `json:"contract_version"`
+	Host            string             `json:"host"`
+	ScannedAt       time.Time          `json:"scanned_at"`
+	Findings        []exposure.Finding `json:"findings"`
+	Sources         []store.Source     `json:"sources,omitempty"`
+	Changes         *history.Diff      `json:"changes,omitempty"`
+	Priority        priority.Report    `json:"priority"`
+	Hidden          priority.Hidden    `json:"hidden"`
 }
 
 // Output arma la vista JSON sin mutar el inventario.
@@ -125,11 +140,30 @@ func (b *Bundle) Output() Output {
 	}
 	return Output{Inventory: b.Inventory, Findings: findings,
 		Sources: append([]store.Source{}, b.Sources...), Changes: b.Diff,
-		Priority: report, Hidden: report.Hidden}
+		Priority: report, Hidden: report.Hidden,
+		ContractVersion: b.ContractVersion, Host: b.Host, ScannedAt: b.ScannedAt}
 }
 
 // Close se mantiene para la TUI; el catálogo JSON no retiene recursos.
 func (b *Bundle) Close() {}
+
+func resolveHost(host string) string {
+	if host = strings.TrimSpace(host); host != "" {
+		return host
+	}
+	name, err := os.Hostname()
+	if err != nil {
+		return ""
+	}
+	return name
+}
+
+func resolveScannedAt(scanned time.Time) time.Time {
+	if scanned.IsZero() {
+		return time.Now().UTC()
+	}
+	return scanned.UTC()
+}
 
 // Load descubre servicios y carga la detección de CVEs (Trivy o catálogo JSON
 // con --fixtures). Un fallo de la fuente no invalida el inventario: se degrada a warning.
@@ -157,9 +191,12 @@ func Load(ctx context.Context, opts Options) (*Bundle, error) {
 	}
 
 	bundle := &Bundle{
-		Inventory: inv,
-		Source:    SourceNone,
-		Warnings:  append([]string{}, inv.Warnings...),
+		Inventory:       inv,
+		Source:          SourceNone,
+		Warnings:        append([]string{}, inv.Warnings...),
+		ContractVersion: ContractVersion,
+		Host:            resolveHost(opts.Host),
+		ScannedAt:       resolveScannedAt(opts.ScannedAt),
 	}
 
 	if opts.Fixtures {

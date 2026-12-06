@@ -1,0 +1,91 @@
+package handlers
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/fabian/api-noticias-y-cves/internal/ingest"
+	"github.com/fabian/api-noticias-y-cves/internal/watchlist"
+)
+
+func itemScan() watchlist.Item {
+	return watchlist.Item{
+		ID: "uuid-scan", Label: "ci-web-01/nginx", Vendor: "nginx",
+		Product: "nginx", Mode: watchlist.ModoExact, Origin: "scan", Host: "ci-web-01",
+	}
+}
+
+func TestPanelMuestraHostYOrigen(t *testing.T) {
+	store := &fakePanelStore{
+		items:   []watchlist.Item{itemDemo(), itemScan()},
+		matches: watchlist.MatchResult{Total: 0},
+		counts:  map[string]int{"uuid-1": 1, "uuid-scan": 2},
+	}
+	rec := httptest.NewRecorder()
+	nuevoPanelTest(store, &fakePanelSyncer{}).Home(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+
+	cuerpo := rec.Body.String()
+	for _, texto := range []string{"manual", "scan", "ci-web-01", "ci-web-01/nginx"} {
+		if !strings.Contains(cuerpo, texto) {
+			t.Fatalf("falta %q en el HTML: %s", texto, cuerpo)
+		}
+	}
+}
+
+func TestPanelSinBajaScan(t *testing.T) {
+	store := &fakePanelStore{
+		items:   []watchlist.Item{itemDemo(), itemScan()},
+		matches: watchlist.MatchResult{Total: 0},
+		counts:  map[string]int{"uuid-1": 1, "uuid-scan": 2},
+	}
+	rec := httptest.NewRecorder()
+	nuevoPanelTest(store, &fakePanelSyncer{}).Home(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+
+	cuerpo := rec.Body.String()
+	if !strings.Contains(cuerpo, `href="/watchlist/uuid-1/delete`) {
+		t.Fatalf("la entrada manual conserva su baja: %s", cuerpo)
+	}
+	if strings.Contains(cuerpo, "uuid-scan/delete") {
+		t.Fatalf("la entrada de escaneo no debe ofrecer baja: %s", cuerpo)
+	}
+	if strings.Count(cuerpo, "Quitar") != 1 {
+		t.Fatalf("Quitar aparece %d veces, quiero solo la manual", strings.Count(cuerpo, "Quitar"))
+	}
+}
+
+func TestPanelFrescuraPorHost(t *testing.T) {
+	escaneado := time.Now().Add(-2 * time.Hour)
+	store := &fakePanelStore{
+		matches: watchlist.MatchResult{Total: 0},
+		scans: []ingest.ScanSummary{{
+			Host: "ci-web-01", ScannedAt: escaneado, ReceivedAt: escaneado,
+			ContractVersion: 1, Services: 10, Mapped: 7, Unmapped: 3,
+		}},
+		sources: map[string][]ingest.Source{
+			"ci-web-01": {
+				{Name: "trivy", UpdatedAt: escaneado.Add(-time.Hour)},
+				{Name: "kev", UpdatedAt: escaneado.Add(-2 * time.Hour)},
+			},
+		},
+	}
+	rec := httptest.NewRecorder()
+	nuevoPanelTest(store, &fakePanelSyncer{}).Home(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+
+	cuerpo := rec.Body.String()
+	for _, texto := range []string{"Escaneos", "ci-web-01", "hace 2 h", "7 mapeados",
+		"3 sin mapear", "trivy", "kev"} {
+		if !strings.Contains(cuerpo, texto) {
+			t.Fatalf("falta %q en la frescura: %s", texto, cuerpo)
+		}
+	}
+
+	rec = httptest.NewRecorder()
+	nuevoPanelTest(&fakePanelStore{matches: watchlist.MatchResult{Total: 0}}, &fakePanelSyncer{}).
+		Home(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if !strings.Contains(rec.Body.String(), "Sin escaneos") {
+		t.Fatalf("falta el estado sin escaneos: %s", rec.Body.String())
+	}
+}

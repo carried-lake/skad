@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"text/tabwriter"
+	"time"
 
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
 	"github.com/fabian/api-noticias-y-cves/internal/exposure"
@@ -27,6 +28,7 @@ type demoFlags struct {
 	DBPath      *string
 	MinSeverity *string
 	Distro      *string
+	Host        *string
 }
 
 func demoOptions(fs *flag.FlagSet) demoFlags {
@@ -37,6 +39,7 @@ func demoOptions(fs *flag.FlagSet) demoFlags {
 		DBPath:      fs.String("db", "", "archivo SQLite para el historial (por defecto en el directorio de datos)"),
 		MinSeverity: fs.String("min-severity", "", "severidad mínima: critica, alta, media, baja o todas (default ALTA)"),
 		Distro:      fs.String("distro", "", "familia de distro: auto, debian o arch (DISTRO)"),
+		Host:        fs.String("host", "", "host del escaneo (por defecto el hostname de la máquina)"),
 	}
 }
 
@@ -70,6 +73,11 @@ func runInventory(args []string) int {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 2
 	}
+	host, err := resolveScanHost(*flags.Host, os.Hostname)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 2
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -92,6 +100,8 @@ func runInventory(args []string) int {
 		News:            newNews(local, *flags.Fixtures),
 		Exposure:        &exposure.Options{},
 		MinSeverity:     level,
+		Host:            host,
+		ScannedAt:       time.Now().UTC(),
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)

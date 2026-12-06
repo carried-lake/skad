@@ -7,6 +7,12 @@ import (
 	"strings"
 )
 
+// CPE es el equivalente NVD curado de un producto del mapping.
+type CPE struct {
+	Vendor  string `json:"vendor"`
+	Product string `json:"product"`
+}
+
 // Product es un producto curado de demo/mapping.json.
 type Product struct {
 	Key     string   `json:"-"`
@@ -16,6 +22,7 @@ type Product struct {
 	Images  []string `json:"images"`
 	Ports   []int    `json:"ports"`
 	Catalog bool     `json:"catalog"`
+	CPE     *CPE     `json:"cpe,omitempty"`
 }
 
 // Mapping indexa los productos por unidad, paquete fuente e imagen para

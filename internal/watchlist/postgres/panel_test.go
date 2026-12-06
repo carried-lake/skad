@@ -91,8 +91,8 @@ func TestDetalleCVEConProductosYMatches(t *testing.T) {
 			AddRow("php", "php-fpm", "cpe:2.3:a:php:php-fpm:1"))
 	mock.ExpectQuery(regexp.QuoteMeta("FROM watchlist_items i")).
 		WillReturnRows(pgxmock.NewRows([]string{
-			"id", "label", "vendor", "product", "match_mode", "aliases",
-		}).AddRow("uuid-1", "php", "php", "php", watchlist.ModoExact,
+			"id", "label", "vendor", "product", "match_mode", "origin", "host", "aliases",
+		}).AddRow("uuid-1", "php", "php", "php", watchlist.ModoExact, "manual", "",
 			[]string{"php-fpm"}))
 
 	detalle, err := New(mock).DetalleCVE(context.Background(), " CVE-2026-0001 ")

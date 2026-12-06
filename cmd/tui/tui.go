@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/fabian/api-noticias-y-cves/internal/config"
 	"github.com/fabian/api-noticias-y-cves/internal/exposure"
@@ -38,6 +39,11 @@ func runTUI(args []string) int {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 2
 	}
+	host, err := resolveScanHost(*flags.Host, os.Hostname)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 2
+	}
 
 	cfg, err := config.LoadOptional()
 	if err != nil {
@@ -62,7 +68,6 @@ func runTUI(args []string) int {
 	}
 	defer local.Close()
 
-	hostname, _ := os.Hostname()
 	states, err := local.TriageAll(ctx)
 	if err != nil {
 		slog.Warn("No se pudo leer el triage", "error", err)
@@ -80,15 +85,17 @@ func runTUI(args []string) int {
 			News:            newNews(local, *flags.Fixtures),
 			Exposure:        &exposure.Options{},
 			MinSeverity:     level,
+			Host:            host,
+			ScannedAt:       time.Now().UTC(),
 		},
-		Hostname:    hostname,
+		Hostname:    host,
 		NoColor:     *noColor,
 		MinSeverity: level,
 		Triage:      states,
 	})
 	defer model.Close()
 
-	slog.Info("TUI preparada", "hostname", hostname, "fixtures", *flags.Fixtures)
+	slog.Info("TUI preparada", "hostname", host, "fixtures", *flags.Fixtures)
 	if err := tui.Run(model); err != nil {
 		slog.Error("TUI terminó con error", "error", err)
 		fmt.Fprintln(os.Stderr, "error:", err)

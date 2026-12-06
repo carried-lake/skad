@@ -249,6 +249,34 @@ de truncar atajos.
 - La demo con `--fixtures` no hace llamadas de red; la detección real usa o
   actualiza la base de Trivy según haya conexión y caché.
 
+## Contrato de escaneo
+
+`inventory --json` agrega `contract_version` (`1`), `host` y `scanned_at` en el
+nivel superior. `host` sale de `os.Hostname` y se puede forzar con `--host`;
+`scanned_at` es la fecha del escaneo en RFC 3339 UTC. Cada servicio mapeado
+incluye su `cpe` curado (`vendor` y `product` NVD); los servicios sin producto
+curado o sin CPE no lo incluyen.
+
+```bash
+go run ./cmd/tui inventory --fixtures --json --host=ci-web-01 \
+  | jq '{contract_version, host, scanned_at, services: [.services[] | {name, cpe}]}'
+```
+
+```json
+{
+  "contract_version": 1,
+  "host": "ci-web-01",
+  "scanned_at": "2026-12-06T18:00:00Z",
+  "services": [
+    {"name": "apache2", "cpe": {"vendor": "apache", "product": "http_server"}}
+  ]
+}
+```
+
+Ese JSON es el que consume `POST /api/scans` (ver el README principal); una
+versión desconocida o un `host` con caracteres fuera de `[A-Za-z0-9._-]` se
+rechazan sin tocar la watchlist.
+
 ## Verificación
 
 ```bash

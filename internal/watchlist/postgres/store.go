@@ -44,7 +44,7 @@ SELECT id::text, label, vendor, product, match_mode FROM nuevo`
 
 const listarSQL = `
 SELECT i.id::text, i.label, COALESCE(i.vendor, ''), COALESCE(i.product, ''),
-       i.match_mode,
+       i.match_mode, i.origin, COALESCE(i.host, ''),
        COALESCE(array_agg(a.alias ORDER BY a.alias)
                 FILTER (WHERE a.alias IS NOT NULL), '{}')
 FROM watchlist_items i
@@ -178,7 +178,7 @@ func (s *Store) List(ctx context.Context) ([]watchlist.Item, error) {
 	for rows.Next() {
 		var item watchlist.Item
 		if err := rows.Scan(&item.ID, &item.Label, &item.Vendor, &item.Product,
-			&item.Mode, &item.Aliases); err != nil {
+			&item.Mode, &item.Origin, &item.Host, &item.Aliases); err != nil {
 			return nil, fmt.Errorf("watchlist: leer ítem: %w", err)
 		}
 		items = append(items, item)

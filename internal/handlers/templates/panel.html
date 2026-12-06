@@ -28,8 +28,9 @@
       <li>
         <span class="etiqueta">{{.Label}}</span>
         <span class="modo">{{.ModeTexto}}</span>
+        <span class="origen {{if .EsScan}}scan{{else}}manual{{end}}">{{.OriginTexto}}</span>
         <span class="conteo">{{.Matches}} CVEs</span>
-        <a href="{{.BajaURL}}">Quitar</a>
+        {{if not .EsScan}}<a href="{{.BajaURL}}">Quitar</a>{{end}}
       </li>
       {{end}}
     </ul>
@@ -57,6 +58,28 @@
       <input type="hidden" name="return_to" value="{{.ReturnTo}}">
       <button type="submit">Sincronizar ahora</button>
     </form>
+
+    <section class="escaneos">
+      <h2>Escaneos</h2>
+      {{if .Scans}}
+      <ul class="hosts">
+        {{range .Scans}}
+        <li>
+          <strong>{{.Host}}</strong>
+          <span class="edad">{{.Edad}}</span>
+          <span class="conteo">{{.Mapped}} mapeados · {{.Unmapped}} sin mapear</span>
+          {{if .Sources}}
+          <ul class="fuentes">
+            {{range .Sources}}<li>{{.Name}}: {{.Fecha}}</li>{{end}}
+          </ul>
+          {{end}}
+        </li>
+        {{end}}
+      </ul>
+      {{else}}
+      <p class="vacio">Sin escaneos</p>
+      {{end}}
+    </section>
   </aside>
 
   <section class="resultados">

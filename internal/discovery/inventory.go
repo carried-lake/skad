@@ -33,6 +33,7 @@ type Service struct {
 	Listening []ListeningPort `json:"listening"`
 	CVEs      int             `json:"cves"`
 	Reviewed  int             `json:"reviewed"`
+	CPE       *CPE            `json:"cpe,omitempty"`
 
 	Unit    string `json:"-"`
 	Image   string `json:"-"`
@@ -309,6 +310,7 @@ func fillProduct(service Service, product Product, versions map[string]string, f
 	service.Label = product.Label
 	service.Mapped = true
 	service.Catalog = product.Catalog
+	service.CPE = product.CPE
 
 	service.Version = fallbackVersion
 	for _, source := range product.Sources {
@@ -338,6 +340,7 @@ func resolveContainer(container Container, mapping *Mapping, listening []Listeni
 		service.Label = product.Label
 		service.Mapped = true
 		service.Catalog = product.Catalog
+		service.CPE = product.CPE
 	}
 	return service
 }
