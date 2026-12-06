@@ -548,8 +548,10 @@ C0 a C7 también están cerrados. El orden vigente es el del `ROADMAP.md`:
 
 1. F2 y F3 están cerrados: watchlist con matching/seed y panel server-rendered.
    Falta alimentar la watchlist desde el escaneo.
-2. F4 (auth del panel) y F5 (alertas).
-3. C8: ejecución continua y envío al SIEM, después de F4.
+2. C8 está cerrado (`add-continuous-watch`): ejecución continua, resumen
+   diario, webhook/syslog y triage. Se adelantó a F4 por decisión del
+   2026-12-06.
+3. F4 (auth del panel) y F5 (alertas) son lo siguiente.
 
 ## Decisiones de revisión vigentes
 

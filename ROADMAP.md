@@ -90,7 +90,7 @@ estudiar tres proyectos de referencia:
   depende de Trivy y de su base; las noticias de Hacker News no están ligadas a
   ningún CVE; no hay comprobación de firewall/NAT/IP pública. El ámbito `todas`
   es una señal, no una prueba de exposición a internet. C7, F2 y F3 están
-  cerrados; F4 (auth) y C8 (SIEM) siguen después.
+  cerrados; C8 (SIEM) también quedó cerrado y F4 (auth) sigue después.
 
 ## Principios
 
@@ -265,7 +265,7 @@ estudiar tres proyectos de referencia:
 Objetivo del track: que `cmd/tui`, copiado a una VM, responda en una pantalla
 qué está expuesto, qué tiene CVEs con explotación activa y qué está mal
 configurado, y qué cambió desde el último escaneo. **C0 a C6 forman la primera
-demo usable**; C0 a C7, F2 y F3 ya están cerrados, y C8 viene después de F4.
+demo usable**; C0 a C8, F2 y F3 ya están cerrados.
 
 ### C0 · Estructura de repo y almacenamiento local
 
@@ -405,6 +405,9 @@ demo usable**; C0 a C7, F2 y F3 ya están cerrados, y C8 viene después de F4.
 
 ### C8 · Ejecución continua e integración con el SIEM (después de la demo)
 
+- **Estado:** hecho 2026-12-06 con el change `add-continuous-watch`. Se
+  adelantó a F4 por decisión del 2026-12-06: el escáner ya tenía lo necesario
+  (C5, C6) y el panel podía esperar su auth.
 - **Objetivo:** que el escáner vigile solo y avise.
 - **Alcance:** modo en segundo plano con tareas periódicas (sincronizar
   fuentes, escanear, comparar, avisar); dos niveles de aviso (alerta inmediata y
@@ -455,8 +458,8 @@ demo usable**; C0 a C7, F2 y F3 ya están cerrados, y C8 viene después de F4.
 | Hecho | C7 | Noticias por CVE con contexto de país (CSIRT Nacional). |
 | Parcial | F2 | Store, matching y seed de watchlist; falta la alimentación desde el escaneo. |
 | Hecho | F3 | Panel local server-rendered (`cmd/server`), con watchlist, filtros, detalle y frescura. |
-| 5 | C8 | Ejecución continua, avisos y envío a Wazuh. |
-| 6 | F4, F5 | Endurecer y desplegar si aporta; alertas por email o webhook. |
+| Hecho | C8 | Ejecución continua, avisos y envío a Wazuh. |
+| 5 | F4, F5 | Endurecer y desplegar si aporta; alertas por email o webhook. |
 | Transversal | B1 a B8 | Deuda técnica según necesidad real. |
 
 B1 a B8 pueden adelantarse si desbloquean una fase. La tabla es una secuencia de

@@ -18,6 +18,10 @@ func main() {
 		os.Exit(runTUI(args))
 	case "inventory":
 		os.Exit(runInventory(args))
+	case "triage":
+		os.Exit(runTriage(args))
+	case "watch":
+		os.Exit(runWatch(args))
 	case "help":
 		usage()
 	default:
@@ -28,9 +32,11 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprint(os.Stderr, `uso: tui [tui|inventory] [flags]
+	fmt.Fprint(os.Stderr, `uso: tui [tui|inventory|triage|watch] [flags]
 
   tui        interfaz de terminal (por defecto; --fixtures, --no-color, --min-severity)
   inventory  inventario local de servicios y CVEs (--json, --fixtures, --min-severity)
+  triage     lista o cambia el estado de un hallazgo (--set, --state, --note, --json)
+  watch      vigilancia periódica con avisos al SIEM (--once, --interval, --webhook, --syslog)
 `)
 }

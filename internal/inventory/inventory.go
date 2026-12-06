@@ -75,6 +75,10 @@ type Bundle struct {
 	Diff      *history.Diff
 	Warnings  []string
 
+	// ScanID y Saved describen el escaneo recién persistido.
+	ScanID int64
+	Saved  bool
+
 	Candidates    []priority.Candidate
 	Priority      priority.Report
 	MinSeverity   priority.Level
@@ -389,9 +393,12 @@ func saveScan(ctx context.Context, saver Saver, bundle *Bundle) error {
 		bundle.Diff = history.Compare(previous, current)
 	}
 
-	if _, err := saver.SaveScan(ctx, *current); err != nil {
+	id, err := saver.SaveScan(ctx, *current)
+	if err != nil {
 		return fmt.Errorf("inventory: guardar escaneo: %w", err)
 	}
+	bundle.ScanID = id
+	bundle.Saved = true
 	return nil
 }
 

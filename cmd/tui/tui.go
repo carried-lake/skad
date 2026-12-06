@@ -14,6 +14,7 @@ import (
 	"github.com/fabian/api-noticias-y-cves/internal/exposure"
 	"github.com/fabian/api-noticias-y-cves/internal/inventory"
 	"github.com/fabian/api-noticias-y-cves/internal/log"
+	"github.com/fabian/api-noticias-y-cves/internal/store"
 	"github.com/fabian/api-noticias-y-cves/internal/tui"
 )
 
@@ -57,6 +58,11 @@ func runTUI(args []string) int {
 	defer local.Close()
 
 	hostname, _ := os.Hostname()
+	states, err := local.TriageAll(ctx)
+	if err != nil {
+		slog.Warn("No se pudo leer el triage", "error", err)
+		states = map[string]store.TriageEntry{}
+	}
 	model := tui.NewModel(ctx, tui.Options{
 		Inventory: inventory.Options{
 			MappingPath: *mappingPath,
@@ -71,6 +77,7 @@ func runTUI(args []string) int {
 		Hostname:    hostname,
 		NoColor:     *noColor,
 		MinSeverity: level,
+		Triage:      states,
 	})
 	defer model.Close()
 

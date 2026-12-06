@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/fabian/api-noticias-y-cves/internal/triage"
 )
 
 // ErrNotFound indica que el registro pedido no existe.
@@ -59,6 +61,33 @@ type Cache struct {
 	Payload   []byte    `json:"payload"`
 }
 
+// TriageEntry es el estado de triage guardado para una clave de hallazgo.
+type TriageEntry struct {
+	Key       string       `json:"key"`
+	State     triage.State `json:"state"`
+	Note      string       `json:"note,omitempty"`
+	UpdatedAt time.Time    `json:"updated_at"`
+}
+
+// Tipos de evento de la outbox.
+const (
+	EventAlerta  = "alerta"
+	EventResumen = "resumen"
+)
+
+// OutboxEvent es un evento encolado para un canal del SIEM.
+type OutboxEvent struct {
+	ID          int64      `json:"id"`
+	Key         string     `json:"key"`
+	Kind        string     `json:"kind"`
+	Channel     string     `json:"channel"`
+	Payload     []byte     `json:"payload"`
+	CreatedAt   time.Time  `json:"created_at"`
+	DeliveredAt *time.Time `json:"delivered_at,omitempty"`
+	Attempts    int        `json:"attempts"`
+	LastError   string     `json:"last_error,omitempty"`
+}
+
 // Store es la persistencia común entre la TUI (SQLite) y el servidor.
 type Store interface {
 	SaveScan(ctx context.Context, scan Scan) (int64, error)
@@ -66,6 +95,13 @@ type Store interface {
 	Scan(ctx context.Context, id int64) (*Scan, error)
 	SaveCache(ctx context.Context, entry Cache) error
 	Cache(ctx context.Context, name string) (*Cache, error)
+	Triage(ctx context.Context, key string) (TriageEntry, error)
+	TriageAll(ctx context.Context) (map[string]TriageEntry, error)
+	SetTriage(ctx context.Context, entry TriageEntry) error
+	EnqueueEvent(ctx context.Context, event OutboxEvent) (int64, error)
+	PendingEvents(ctx context.Context, limit int) ([]OutboxEvent, error)
+	MarkEventDelivered(ctx context.Context, id int64, at time.Time) error
+	MarkEventFailed(ctx context.Context, id int64, reason string, at time.Time) error
 	Close() error
 }
 

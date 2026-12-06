@@ -14,6 +14,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/fabian/api-noticias-y-cves/internal/store"
+	"github.com/fabian/api-noticias-y-cves/internal/triage"
 )
 
 var _ store.Store = (*Store)(nil)
@@ -53,6 +54,29 @@ const schemaCache = `CREATE TABLE IF NOT EXISTS source_cache (
 
 const schemaIndex = `CREATE INDEX IF NOT EXISTS idx_scans_scanned_at ON scans(scanned_at DESC, id DESC)`
 
+const schemaTriage = `CREATE TABLE IF NOT EXISTS triage_states (
+	clave TEXT PRIMARY KEY,
+	estado TEXT NOT NULL,
+	nota TEXT NOT NULL DEFAULT '',
+	actualizado_en TEXT NOT NULL
+)`
+
+const schemaOutbox = `CREATE TABLE IF NOT EXISTS alert_outbox (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	clave TEXT NOT NULL,
+	tipo TEXT NOT NULL,
+	canal TEXT NOT NULL,
+	payload BLOB NOT NULL,
+	creado_en TEXT NOT NULL,
+	entregado_en TEXT,
+	intentos INTEGER NOT NULL DEFAULT 0,
+	ultimo_error TEXT NOT NULL DEFAULT '',
+	UNIQUE (clave, canal)
+)`
+
+const schemaOutboxIndex = `CREATE INDEX IF NOT EXISTS idx_alert_outbox_pendientes
+	ON alert_outbox (entregado_en, id)`
+
 // Store envuelve la base SQLite local.
 type Store struct {
 	db *sql.DB
@@ -81,7 +105,7 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("sqlite: abrir %s: %w", path, err)
 	}
 
-	for _, statement := range []string{schemaScans, schemaFindings, schemaSources, schemaCache, schemaIndex} {
+	for _, statement := range []string{schemaScans, schemaFindings, schemaSources, schemaCache, schemaIndex, schemaTriage, schemaOutbox, schemaOutboxIndex} {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("sqlite: aplicar esquema en %s: %w", path, err)
@@ -290,6 +314,193 @@ func (s *Store) Cache(ctx context.Context, name string) (*store.Cache, error) {
 	entry.UpdatedAt = parsed
 	entry.Payload = append([]byte(nil), payload...)
 	return &entry, nil
+}
+
+// Triage devuelve el estado guardado para una clave.
+func (s *Store) Triage(ctx context.Context, key string) (store.TriageEntry, error) {
+	var (
+		entry     store.TriageEntry
+		estado    string
+		updatedAt string
+	)
+	err := s.db.QueryRowContext(ctx,
+		`SELECT clave, estado, nota, actualizado_en FROM triage_states WHERE clave = ?`, key).
+		Scan(&entry.Key, &estado, &entry.Note, &updatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return store.TriageEntry{}, store.ErrNotFound
+	}
+	if err != nil {
+		return store.TriageEntry{}, fmt.Errorf("sqlite: leer triage %s: %w", key, err)
+	}
+	entry.State = triage.State(estado)
+	parsed, err := parseTime(updatedAt)
+	if err != nil {
+		return store.TriageEntry{}, err
+	}
+	entry.UpdatedAt = parsed
+	return entry, nil
+}
+
+// TriageAll devuelve todos los estados guardados por clave.
+func (s *Store) TriageAll(ctx context.Context) (map[string]store.TriageEntry, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT clave, estado, nota, actualizado_en FROM triage_states`)
+	if err != nil {
+		return nil, fmt.Errorf("sqlite: leer triage: %w", err)
+	}
+	defer rows.Close()
+
+	entries := make(map[string]store.TriageEntry)
+	for rows.Next() {
+		var (
+			entry     store.TriageEntry
+			estado    string
+			updatedAt string
+		)
+		if err := rows.Scan(&entry.Key, &estado, &entry.Note, &updatedAt); err != nil {
+			return nil, fmt.Errorf("sqlite: escanear triage: %w", err)
+		}
+		entry.State = triage.State(estado)
+		parsed, err := parseTime(updatedAt)
+		if err != nil {
+			return nil, err
+		}
+		entry.UpdatedAt = parsed
+		entries[entry.Key] = entry
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("sqlite: recorrer triage: %w", err)
+	}
+	return entries, nil
+}
+
+// SetTriage valida y guarda el estado de una clave.
+func (s *Store) SetTriage(ctx context.Context, entry store.TriageEntry) error {
+	normalized, err := triage.Entry{
+		Key:       entry.Key,
+		State:     entry.State,
+		Note:      entry.Note,
+		UpdatedAt: entry.UpdatedAt,
+	}.Normalize()
+	if err != nil {
+		return err
+	}
+	if entry.UpdatedAt.IsZero() {
+		normalized.UpdatedAt = time.Now().UTC()
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO triage_states (clave, estado, nota, actualizado_en) VALUES (?, ?, ?, ?)
+		 ON CONFLICT(clave) DO UPDATE SET estado = excluded.estado,
+			nota = excluded.nota, actualizado_en = excluded.actualizado_en`,
+		normalized.Key, string(normalized.State), normalized.Note,
+		formatTime(normalized.UpdatedAt)); err != nil {
+		return fmt.Errorf("sqlite: guardar triage %s: %w", normalized.Key, err)
+	}
+	return nil
+}
+
+// EnqueueEvent encola un evento por canal; repetir la clave no duplica.
+func (s *Store) EnqueueEvent(ctx context.Context, event store.OutboxEvent) (int64, error) {
+	if strings.TrimSpace(event.Key) == "" {
+		return 0, errors.New("sqlite: evento sin clave")
+	}
+	if strings.TrimSpace(event.Kind) == "" {
+		return 0, errors.New("sqlite: evento sin tipo")
+	}
+	if strings.TrimSpace(event.Channel) == "" {
+		return 0, errors.New("sqlite: evento sin canal")
+	}
+	if len(event.Payload) == 0 {
+		return 0, errors.New("sqlite: evento sin payload")
+	}
+
+	result, err := s.db.ExecContext(ctx,
+		`INSERT INTO alert_outbox (clave, tipo, canal, payload, creado_en)
+		 VALUES (?, ?, ?, ?, ?)
+		 ON CONFLICT(clave, canal) DO NOTHING`,
+		event.Key, event.Kind, event.Channel, event.Payload, formatTime(event.CreatedAt))
+	if err != nil {
+		return 0, fmt.Errorf("sqlite: encolar evento %s: %w", event.Key, err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("sqlite: filas del evento %s: %w", event.Key, err)
+	}
+	if affected > 0 {
+		return result.LastInsertId()
+	}
+
+	var id int64
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT id FROM alert_outbox WHERE clave = ? AND canal = ?`,
+		event.Key, event.Channel).Scan(&id); err != nil {
+		return 0, fmt.Errorf("sqlite: id del evento %s: %w", event.Key, err)
+	}
+	return id, nil
+}
+
+// PendingEvents devuelve los eventos sin entregar en orden de inserción.
+func (s *Store) PendingEvents(ctx context.Context, limit int) ([]store.OutboxEvent, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, clave, tipo, canal, payload, creado_en, entregado_en, intentos, ultimo_error
+		 FROM alert_outbox WHERE entregado_en IS NULL ORDER BY id LIMIT ?`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("sqlite: leer pendientes: %w", err)
+	}
+	defer rows.Close()
+
+	events := []store.OutboxEvent{}
+	for rows.Next() {
+		var (
+			event       store.OutboxEvent
+			createdAt   string
+			deliveredAt *string
+		)
+		if err := rows.Scan(&event.ID, &event.Key, &event.Kind, &event.Channel,
+			&event.Payload, &createdAt, &deliveredAt, &event.Attempts, &event.LastError); err != nil {
+			return nil, fmt.Errorf("sqlite: escanear pendiente: %w", err)
+		}
+		parsed, err := parseTime(createdAt)
+		if err != nil {
+			return nil, err
+		}
+		event.CreatedAt = parsed
+		if deliveredAt != nil {
+			delivered, err := parseTime(*deliveredAt)
+			if err != nil {
+				return nil, err
+			}
+			event.DeliveredAt = &delivered
+		}
+		events = append(events, event)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("sqlite: recorrer pendientes: %w", err)
+	}
+	return events, nil
+}
+
+// MarkEventDelivered marca un evento como entregado.
+func (s *Store) MarkEventDelivered(ctx context.Context, id int64, at time.Time) error {
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE alert_outbox SET entregado_en = ? WHERE id = ?`,
+		formatTime(at), id); err != nil {
+		return fmt.Errorf("sqlite: marcar evento %d entregado: %w", id, err)
+	}
+	return nil
+}
+
+// MarkEventFailed deja el evento pendiente y suma un intento fallido.
+func (s *Store) MarkEventFailed(ctx context.Context, id int64, reason string, at time.Time) error {
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE alert_outbox SET intentos = intentos + 1, ultimo_error = ?,
+			entregado_en = NULL WHERE id = ?`, reason, id); err != nil {
+		return fmt.Errorf("sqlite: marcar evento %d fallido: %w", id, err)
+	}
+	return nil
 }
 
 // Close cierra la base.

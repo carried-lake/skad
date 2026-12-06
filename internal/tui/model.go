@@ -42,6 +42,7 @@ type Options struct {
 	NoColor       bool
 	MinSeverity   priority.Level
 	EPSSThreshold float64
+	Triage        map[string]store.TriageEntry
 }
 
 type resources struct {
@@ -64,6 +65,7 @@ type Model struct {
 	level         priority.Level
 	epssThreshold float64
 	diff          *history.Diff
+	triage        map[string]store.TriageEntry
 
 	view           viewMode
 	cursor         int
@@ -112,6 +114,7 @@ func NewModel(ctx context.Context, opts Options) Model {
 		height:        30,
 		level:         level,
 		epssThreshold: threshold,
+		triage:        opts.Triage,
 		view:          viewPriority,
 		res:           &resources{},
 	}

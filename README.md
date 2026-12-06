@@ -100,6 +100,13 @@ entorno del proceso. Las variables de entorno tienen prioridad sobre `.env`.
 | `LOG_DIR` | `logs` | Carpeta de logs rotados por día. |
 | `TUI_MIN_SEVERITY` | `alta` | Nivel mínimo de la TUI (`critica`, `alta`, `media`, `baja`, `todas`). `--min-severity` gana. |
 | `TRIVY_CACHE_DIR` | `~/.cache/trivy` | Caché de la base de Trivy para `inventory` y `tui`. La fecha de la base se muestra como snapshot. |
+| `WATCH_INTERVAL` | `1h` | Intervalo entre ciclos de `tui watch`. Una duración inválida o no positiva impide arrancar. |
+| `WATCH_SUMMARY_HOUR` | `8` | Hora local (0–23) del resumen diario. |
+| `WATCH_SHUTDOWN_TIMEOUT` | `10s` | Espera máxima del ciclo en curso al recibir SIGTERM/SIGINT. |
+| `WATCH_MAX_DELIVERIES` | `100` | Eventos pendientes que intenta entregar cada ciclo. |
+| `WATCH_WEBHOOK_URL` | vacío | URL `http(s)` del webhook de Wazuh. `--webhook` gana. |
+| `WATCH_WEBHOOK_TOKEN` | vacío | Token Bearer opcional del webhook. Se envía en `Authorization` y no se loguea. |
+| `WATCH_SYSLOG_ADDR` | vacío | Syslog del SIEM: `udp://host:puerto` o `tcp://host:puerto`. `--syslog` gana. |
 
 Al arrancar la API, `config.Load` valida `DATABASE_URL`, `SERVER_PORT`,
 `HN_MAX_ITEMS`, `HN_WORKERS`, `HN_RPS`, `CVE_SYNC_DAYS`, `PANEL_SINCE`, `TZ` y
@@ -210,6 +217,15 @@ go run ./cmd/tui
 
 # Historial local del escáner en un archivo explícito (opcional)
 go run ./cmd/tui inventory --fixtures --db /tmp/scan.db
+
+# Vigilancia continua: un ciclo con fixtures y webhook local
+go run ./cmd/tui watch --once --fixtures \
+  --webhook http://127.0.0.1:9000/hook --log /tmp/watch.log
+
+# Clasificar un hallazgo para que deje de alertar
+go run ./cmd/tui triage --set cve:apache2:CVE-2026-0001 \
+  --state mitigado --note "parche pendiente"
+go run ./cmd/tui triage --json
 
 # Enriquecer CVEs viejas (requiere DATABASE_URL y usa NVD_API_KEY si existe)
 go run ./cmd/server backfill-cves --limit 100
@@ -530,6 +546,87 @@ novedades; el estado de lectura no se guarda.
 Con el panel apagado, `/` y cualquier ruta no-API responden `404` con la página
 que explica cómo activarlo. Los endpoints de `/api/*` y `/health` no cambian.
 
+## Vigilancia continua y Wazuh
+
+`tui watch` corre el escáner en segundo plano. Hace un ciclo al arrancar y luego
+uno cada `WATCH_INTERVAL`. Cada ciclo guarda el escaneo en SQLite, compara con
+el anterior y avisa al SIEM; `--once` ejecuta un solo ciclo y sale.
+
+```bash
+go run ./cmd/tui watch --once --fixtures --webhook http://127.0.0.1:9000/hook
+
+# Servicio continuo con syslog hacia Wazuh
+go run ./cmd/tui watch --syslog udp://wazuh.local:514
+```
+
+Reglas de aviso:
+
+- Solo se alerta lo **nuevo o cambiado** que cae en "Actuar ahora". El primer
+  escaneo no alerta (`sin escaneo anterior`) y lo de "Revisar después" queda
+  para el resumen.
+- Cada evento se guarda en la outbox `alert_outbox` por canal con la clave
+  `alerta:<hallazgo>:<scan_id>`; la unicidad `(clave, canal)` evita duplicados
+  entre corridas y reinicios. Un envío fallido queda pendiente y se reintenta
+  en el ciclo siguiente (hasta `WATCH_MAX_DELIVERIES`).
+- El resumen diario sale una vez por fecha local a partir de
+  `WATCH_SUMMARY_HOUR`, aunque no haya hallazgos. Incluye conteos de actuar,
+  revisar y silenciados.
+- Si el escaneo no se pudo guardar, el ciclo no encola nada: nunca se avisa
+  sobre un estado que no quedó persistido.
+- Al recibir SIGTERM/SIGINT deja de programar, espera el ciclo en curso hasta
+  `WATCH_SHUTDOWN_TIMEOUT` y sale limpio.
+
+Los eventos usan el contrato `scanner.event/v1`:
+
+```json
+{
+  "schema": "scanner.event/v1",
+  "id": "alerta:cve:apache2:CVE-2026-0001:42",
+  "tipo": "alerta",
+  "ocurrido_en": "2026-12-06T12:00:00Z",
+  "host": "vm-scan-01",
+  "triage": "nuevo",
+  "sources": [{"name": "trivy", "updated_at": "2026-12-06T08:00:00Z"}],
+  "hallazgo": {
+    "key": "cve:apache2:CVE-2026-0001",
+    "kind": "cve",
+    "service": "apache2",
+    "port": "80 (todas)",
+    "cve_id": "CVE-2026-0001",
+    "severity": "ALTA",
+    "exposed": true,
+    "kev": true,
+    "epss": 0.91,
+    "fixed_version": "2.4.66-1",
+    "evidence": "escucha en 0.0.0.0:80",
+    "source": "trivy"
+  }
+}
+```
+
+Webhook: `POST` con `Content-Type: application/json`, timeout de 10 s y
+`Authorization: Bearer` si hay token; solo un 2xx cuenta como entregado. Syslog:
+RFC 5424 sobre `udp://` o `tcp://`, aplicación `scanner`, msgid `CVE_ACTUAR` o
+`RESUMEN` y el JSON como mensaje. La integración con el manager está en
+[`docs/wazuh.md`](docs/wazuh.md) y el ejemplo de servicio en
+[`deploy/systemd/tui-watch.service`](deploy/systemd/tui-watch.service).
+
+### Triage
+
+`tui triage` lista y cambia el estado de un hallazgo. Los estados son `nuevo`,
+`en_revision`, `mitigado` y `riesgo_aceptado`; se aceptan mayúsculas, espacios y
+guiones bajos.
+
+```bash
+go run ./cmd/tui triage
+go run ./cmd/tui triage --set telnet-23 --state riesgo_aceptado --note "red interna"
+go run ./cmd/tui triage --json
+```
+
+`nuevo` alerta de inmediato y aparece en el resumen; `en_revision` solo aparece
+en el resumen; `mitigado` y `riesgo_aceptado` no generan avisos y se cuentan
+como silenciados. El detalle de la TUI muestra el estado y la nota.
+
 ## Tests y checks
 
 No hace falta base de datos: los handlers usan `pgxmock` y clientes falsos.
@@ -575,6 +672,8 @@ El job se llama `checks`. Un archivo sin `gofmt` hace fallar el pipeline, y
 
 - La API escribe JSON a **stdout** y a `LOG_DIR/app-YYYY-MM-DD.log`.
 - La TUI escribe solo a `LOG_DIR/tui.log` para no romper la interfaz.
+- `tui watch` escribe a `logs/watch.log` (o `--log`) para no mezclar los ciclos
+  con la salida estándar.
 - Cada request se registra con método, ruta, status y duración.
 
 ## Estructura
@@ -591,8 +690,11 @@ internal/supabase/          pool de pgx
 internal/log/               slog JSON con rotación diaria
 internal/inventory/         orquestación del inventario local (demo)
 internal/history/           diff de escaneos: nuevo, resuelto y cambiado (demo)
-internal/store/             contrato de persistencia (escaneos y cachés)
+internal/store/             contrato de persistencia (escaneos, cachés, triage y outbox)
 internal/store/sqlite/      implementación SQLite sin CGO del historial local
+internal/triage/            estados de triage de un hallazgo (demo)
+internal/watch/             ciclo de vigilancia: plan, resumen y outbox (demo)
+internal/alert/             contrato de evento y canales webhook/syslog (demo)
 internal/discovery/         descubrimiento de servicios y ámbito de puertos (demo)
 internal/detect/            Trivy y traducción de su JSON al catálogo (demo)
 internal/enrich/            KEV y EPSS con caché local (demo)
@@ -602,7 +704,8 @@ internal/catalog/           catálogo JSON de CVEs (demo)
 internal/catalog/postgres/  backend Postgres del catálogo (servidor)
 internal/tui/               interfaz de terminal (demo)
 migrations/                 esquema sqlx (up/down)
-docs/demo/                  guion y documentación de la demo
+deploy/systemd/             unidad de ejemplo para `tui watch`
+docs/                       demo, integración con Wazuh y revisiones
 ```
 
 ## Demo local (inventario + TUI)

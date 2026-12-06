@@ -16,6 +16,7 @@ import (
 	"github.com/fabian/api-noticias-y-cves/internal/inventory"
 	"github.com/fabian/api-noticias-y-cves/internal/priority"
 	"github.com/fabian/api-noticias-y-cves/internal/store"
+	"github.com/fabian/api-noticias-y-cves/internal/triage"
 )
 
 // View declara la pantalla completa. Bubble Tea aplica el perfil de color y el
@@ -265,6 +266,18 @@ func (m Model) renderPriorityRow(candidate priority.Candidate, selected bool, wi
 	return line
 }
 
+func (m Model) triageLabel(key string) string {
+	entry, ok := m.triage[key]
+	if !ok || entry.State == "" {
+		return triage.Nuevo.Label()
+	}
+	label := entry.State.Label()
+	if note := strings.TrimSpace(entry.Note); note != "" {
+		label += " — " + note
+	}
+	return label
+}
+
 func (m Model) renderPriorityDetail(width, height int) string {
 	active := m.focus == focusDetail
 	contentW := max(width-4, 1)
@@ -293,6 +306,7 @@ func (m Model) renderPriorityDetail(width, height int) string {
 	}
 	lines = append(lines, styleTitle.Render(orDash(candidate.CVEID))+styleMuted.Render("  ·  ")+badge)
 	lines = append(lines, m.field("Acción", actionLabel(candidate.Action), contentW))
+	lines = append(lines, m.field("Triage", m.triageLabel(candidate.Key), contentW))
 	if candidate.Kind != priority.KindCVE {
 		lines = append(lines, m.field("Tipo", findingKindLabel(candidate.Kind), contentW))
 	}

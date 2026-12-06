@@ -786,14 +786,17 @@ F4. Cada ítem sigue la regla del archivo: no se marca hecho sin evidencia.
   -count=1`, `go vet ./...`, `go build ./cmd/...` y `gofmt` sobre archivos
   versionados quedaron limpios.
 
-### [ ] C8 Ejecución continua y envío a Wazuh (después de la demo)
+### [x] C8 Ejecución continua y envío a Wazuh (después de la demo)
 
-- **Contenido:** modo en segundo plano con tareas periódicas; alerta inmediata
-  solo para "Actuar ahora" y resumen diario para el resto; webhook o syslog
-  hacia Wazuh; estados de triage (nuevo, en revisión, mitigado, riesgo
-  aceptado).
-- **Aceptación:** un CVE nuevo en "Actuar ahora" genera un solo evento en el
-  SIEM, sin duplicados entre corridas.
+- **Hecho 2026-12-06:** change `add-continuous-watch`: `tui watch` con ciclos
+  periódicos y `--once`, alerta solo para lo nuevo o cambiado en "Actuar
+  ahora", outbox SQLite con dedupe por canal y reintento, resumen diario,
+  webhook HTTP y syslog RFC 5424, y triage (`tui triage` + detalle en la TUI).
+  Evidencia: `TestCycleDosCorridasUnEvento`, `TestDrainReintentaPendiente` y
+  `TestSyslogUDP/TCP`; prueba manual con listener local: dos corridas del mismo
+  hallazgo producen un solo POST y el envío a un puerto cerrado queda pendiente
+  y se entrega en la corrida siguiente. `go test ./... -race -count=1`,
+  `go vet ./...`, `go build ./cmd/...` y `gofmt -l cmd internal` limpios.
 
 ### [x] Decidir la relación escaneo–watchlist
 
@@ -998,6 +1001,9 @@ Va después de C7 (ver Secuenciación en `ROADMAP.md`).
 
 ## Hecho
 
+- [x] C8 de ejecución continua cerrado (26 tareas): `tui watch` con outbox y
+  dedupe, resumen diario, webhook/syslog, triage y apagado ordenado, con
+  evidencia en cada entrada. El cambio OpenSpec es `add-continuous-watch`.
 - [x] F3 de panel local cerrado (5 ítems): rutas condicionadas por
   `PANEL_ENABLED`, handler con store falso, templates y CSS embebidos, filtros
   con paginación por cursor propio y performance verificada con 1.000 CVEs y 20
