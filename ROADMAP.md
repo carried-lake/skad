@@ -29,7 +29,7 @@ estudiar tres proyectos de referencia:
 | --- | --- | --- |
 | Vuls | Bases locales sincronizadas aparte; detección separada del enriquecimiento; una opinión por fuente; confianza por método; diff entre escaneos; un JSON como contrato | Escaneo por SSH a muchas máquinas; su TUI y VulsRepo |
 | OpenCVE | Proyecto por máquina; suscripciones reemplazadas en cada escaneo; historial de cambios; alertas inmediatas vs resumen diario; triage con estados | Organizaciones y multiusuario; dashboards web; resúmenes con IA (por ahora); Airflow |
-| Trivy | trivy-db para paquetes, librerías e imágenes; patrón cliente/servidor; salida JSON | Su escáner de misconfig (no revisa el host). Ojo: v0.69.4–0.69.6 fueron maliciosas (GHSA-69fq-xp46-6x23); fijar por digest |
+| Trivy | Detección por versión exacta separada del enriquecimiento; salida JSON | Su binario y cadena de suministro (v0.69.4–0.69.6 maliciosas, GHSA-69fq-xp46-6x23); retirado en 2026-12-06 por OSV y el tracker de Arch |
 
 ## Estado actual
 
@@ -44,13 +44,15 @@ operativo y qué límites siguen abiertos.
   filtros, detalle, frescura desde `sync_runs`, y login con `API_KEY`, CSRF,
   rate limit y headers. `PANEL_ENABLED=false` por defecto.
 - **Escáner (`cmd/tui`):** descubrimiento systemd/dpkg/pacman/podman/`ss`,
-  detección con Trivy, KEV/EPSS, exposición del host, historial y diff, TUI
-  priorizada, alertas del CSIRT, vigilancia continua con webhook/syslog y
-  triage. En Windows descubre servicios, software y puertos de forma nativa y
-  detecta CVEs con MSRC.
-- **Límites abiertos:** el catálogo offline es una foto del Debian trixie; en
-  Arch las CVEs dependen de Trivy; en Windows dependen de la cobertura de MSRC y
-  del mapping curado; las noticias de HN no están ligadas a ningún CVE; no hay
+  detección nativa (OSV en Debian/Ubuntu, tracker de Arch y MSRC en Windows),
+  KEV/EPSS, exposición del host, historial y diff, TUI priorizada, alertas del
+  CSIRT, vigilancia continua con webhook/syslog y triage. En Windows descubre
+  servicios, software y puertos de forma nativa.
+- **Límites abiertos:** el catálogo offline es una foto del Debian trixie; la
+  detección real depende de la cobertura de OSV/Arch, del mapping curado y de
+  que el contenedor declare una familia soportada; los contenedores RPM/Oracle
+  Linux quedan sin conteos. En Windows las CVEs dependen de la cobertura de MSRC
+  y del mapping curado; las noticias de HN no están ligadas a ningún CVE; no hay
   comprobación de firewall/NAT/IP pública y el ámbito `todas` es una señal, no
   una prueba. `API_KEY` es única para API y panel; el rate limit usa
   `RemoteAddr`; el detalle de error crudo debería ocultarse con bind público
@@ -71,7 +73,8 @@ operativo y qué límites siguen abiertos.
   exige levantar una base en la máquina escaneada. En Postgres, migraciones
   aditivas e idempotentes; nunca destructivas sin una fase de transición.
 - **Detección por versión exacta.** Se compara la versión instalada contra la
-  que corrige (distro, trivy-db), no el nombre del producto contra NVD.
+  que corrige (distro, OSV, tracker de Arch), no el nombre del producto contra
+  NVD.
 - **Contexto antes que volumen.** Lo que sube a "Actuar ahora" está expuesto, es
   alto o crítico y tiene explotación activa; el país (Chile) sube la prioridad.
   El resto va al resumen.
@@ -312,22 +315,26 @@ panel y la ingestión de escaneos están hechos.
 - **Riesgos:** formato de `ss` distinto entre versiones. Mitigación: fixtures
   reales de más de una distro.
 
-### C2 · Detección con Trivy
+### C2 · Detección nativa de CVEs
 
-- **Estado:** hecho 2026-12-04.
-- **Objetivo:** reemplazar el catálogo fijo por detección en cada escaneo.
-- **Alcance:** `internal/detect` llama a Trivy (`rootfs` para el host, `image`
-  por contenedor) y traduce su JSON al modelo propio, con la misma interfaz que
-  `internal/catalog`. Binario de Trivy fijado por versión y checksum.
-  `scripts/gen-demo-catalog.sh` queda como respaldo offline y para `--fixtures`.
-- **Fuera:** leer trivy-db directamente desde Go (evaluar después si hace falta
-  más velocidad).
-- **Criterio de salida:** el contenedor mysql deja de mostrar "—"; un test
-  parsea un JSON de Trivy de fixture; la TUI muestra la versión que corrige.
+- **Estado:** hecho 2026-12-04 con Trivy; reemplazado 2026-12-06 por
+  `remove-trivy-native-detection` (OSV en Debian/Ubuntu, tracker de Arch y
+  MSRC en Windows).
+- **Objetivo:** detectar CVEs por versión exacta sin depender de un binario
+  externo.
+- **Alcance:** `internal/detect` consulta OSV y el tracker de Arch, traduce la
+  respuesta al modelo propio y mantiene la misma interfaz que
+  `internal/catalog`. `scripts/gen-demo-catalog.sh` sigue como respaldo offline
+  y para `--fixtures`. La caché vive en SQLite.
+- **Fuera:** detección en imágenes RPM/Oracle Linux, NVD/CPE como fuente local y
+  escaneo de sistemas de archivos.
+- **Criterio de salida:** un host Debian/Ubuntu y un host Arch muestran CVEs con
+  versión que corrige; un test parsea fixtures de OSV y Arch; la TUI muestra la
+  fuente y la fecha.
 - **Prerrequisitos:** C0.
-- **Riesgos:** cadena de suministro de Trivy (incidente de marzo de 2026);
-  descarga de la base sin red. Mitigación: versión fijada, checksum, caché de
-  la base y aviso claro cuando está vieja.
+- **Riesgos:** cobertura y latencia de OSV/Arch, semántica de `vercmp` y
+  contenedores RPM. Mitigación: caché diaria, degradación a `—` con aviso y
+  tests de comparación.
 
 ### C3 · Enriquecimiento: KEV y EPSS
 
@@ -386,7 +393,8 @@ panel y la ingestión de escaneos están hechos.
 - **Estado:** hecho 2026-12-04. `internal/priority` concentra la regla D6 y el
   filtro; la TUI abre en Actuar ahora / Revisar después, `v` vuelve al
   inventario, `s` rota la severidad y `n` muestra el diff. El detalle muestra la
-  severidad por fuente de Trivy, KEV, EPSS y la versión que corrige.
+  severidad por fuente nativa (OSV/Arch/MSRC), KEV, EPSS y la versión que
+  corrige.
 - **Alcance:** dos listas, **Actuar ahora** (expuesto + alta o crítica +
   explotación activa por KEV, EPSS sobre un umbral configurable o noticia) y
   **Revisar después** (el resto); detalle con la opinión de cada fuente por
@@ -469,10 +477,11 @@ panel y la ingestión de escaneos están hechos.
   `demo/windows-fixtures.json` y `demo/msrc-fixtures.json`; TUI con
   `windows/registry` y la fuente MSRC; CI de compilación cruzada amd64/arm64.
 - **Fuera de alcance:** portar `cmd/server`/Postgres a Windows; escaneo
-  remoto/WinRM; Trivy sobre el host Windows; NVD/CPE como fuente de detección;
-  Windows Containers, WSL y subsistemas Linux; CVEs de software no-Microsoft o
-  de Office/M365 (MSRC publica una URL, no un build numérico); Windows 7/8/8.1 y
-  x86 de 32 bits; prueba de firewall/NAT/IP pública.
+  remoto/WinRM; detección nativa de Linux sobre el host Windows; NVD/CPE como
+  fuente de detección; Windows Containers, WSL y subsistemas Linux; CVEs de
+  software no-Microsoft o de Office/M365 (MSRC publica una URL, no un build
+  numérico); Windows 7/8/8.1 y x86 de 32 bits; prueba de firewall/NAT/IP
+  pública.
 - **Criterio de salida:** en Windows 11 amd64, `inventory --json` descubre
   servicios y puertos con `distro=windows` y `package_backend=registry`, MSRC
   cuenta CVEs revisadas/afectadas por build y la TUI muestra la fuente; con y
@@ -513,7 +522,7 @@ panel y la ingestión de escaneos están hechos.
 | Hecho | Demo de inventario local | `add-local-inventory-tui`: systemd, dpkg, podman, `ss`, catálogo offline y TUI. |
 | Hecho | C0 | Separar `cmd/tui` y `cmd/server`; `store.Store` con SQLite. |
 | Hecho | C1 | Ámbito de escucha de cada puerto. |
-| Hecho | C2 | Detección con Trivy en vez del catálogo fijo. |
+| Hecho | C2 | Detección nativa (OSV/tracker de Arch/MSRC) en vez del catálogo fijo. |
 | Hecho | C3 | KEV y EPSS. |
 | Hecho | C4 | Telnet, SSH sin uso y servicios en todas las interfaces. |
 | Hecho | C5 | Historial y diff de escaneos. |
@@ -563,8 +572,10 @@ dependencias, no una obligación rígida.
   problema en otro repo. Se reusan las ideas de stack, match modes y dos
   columnas, no el alcance de reglas y ledger.
 - Documento "Vuls a fondo y API CVE Noticias" (Claude Docs, 2026-12-03):
-  fuentes y JSON de Vuls, módulos de OpenCVE y Trivy, revisiones de exposición,
-  arquitectura y estructura del repo.
+  fuentes y JSON de Vuls, módulos de OpenCVE y Trivy (evaluado y luego
+  retirado), revisiones de exposición, arquitectura y estructura del repo.
 - [Vuls](https://github.com/future-architect/vuls),
-  [OpenCVE](https://docs.opencve.io/), [Trivy](https://trivy.dev/) y el
-  [aviso de seguridad de Trivy de marzo de 2026](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23).
+  [OpenCVE](https://docs.opencve.io/), [OSV](https://osv.dev/),
+  [Arch Security Tracker](https://security.archlinux.org/) y el
+  [aviso de seguridad de Trivy de marzo de 2026](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23)
+  (histórico).

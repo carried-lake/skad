@@ -12,8 +12,9 @@ Guía de uso de la demo: [`README.md`](README.md).
 > (`discovery/`, `catalog/`, `tui/`, etc.) también son históricas: hoy viven en
 > `internal/`. C1 reemplazó `TestParseListeningDedupYOrden` por
 > `TestParseListeningAmbitoYDedupe`; la evidencia de D2.5 queda como registro.
-> C2 agregó `internal/detect`: sin `--fixtures` el catálogo JSON se reemplaza
-> por Trivy; el resto de este documento describe la demo offline con
+> C2 agregó `internal/detect`; sin `--fixtures` el catálogo JSON se reemplaza
+> por detección nativa (OSV en Debian/Ubuntu y tracker de Arch; Trivy se retiró
+> el 2026-12-06); el resto de este documento describe la demo offline con
 > `--fixtures`. C4 agregó `internal/exposure`: el detalle de la TUI y el JSON
 > incluyen `findings` de Telnet, SSH sin uso y servicios en todas las
 > interfaces. C5 agregó el historial y el diff: `inventory --json` incluye

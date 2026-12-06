@@ -64,7 +64,7 @@ credenciales de la API de Wazuh.
   "ocurrido_en": "2026-12-06T12:00:00Z",
   "host": "vm-scan-01",
   "triage": "nuevo",
-  "sources": [{"name": "trivy", "updated_at": "2026-12-06T08:00:00Z"}],
+  "sources": [{"name": "osv", "updated_at": "2026-12-06T08:00:00Z"}],
   "hallazgo": {
     "key": "cve:apache2:CVE-2026-0001",
     "kind": "cve",
@@ -77,7 +77,7 @@ credenciales de la API de Wazuh.
     "epss": 0.91,
     "fixed_version": "2.4.66-1",
     "evidence": "escucha en 0.0.0.0:80",
-    "source": "trivy"
+    "source": "osv"
   }
 }
 ```
@@ -99,7 +99,7 @@ Campos útiles para reglas y decoders:
 | `hallazgo.severity` | Nivel del catálogo. |
 | `hallazgo.kev` / `hallazgo.epss` | Explotación activa. |
 | `hallazgo.fixed_version` | Acción de parche. |
-| `sources[].updated_at` | Frescura de Trivy, KEV, EPSS y CSIRT. |
+| `sources[].updated_at` | Frescura de OSV, tracker de Arch, MSRC, KEV, EPSS y CSIRT. |
 
 ## Ejemplo mínimo de decoder
 

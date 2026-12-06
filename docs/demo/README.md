@@ -7,14 +7,15 @@ servicios en todas las interfaces) y las muestra como hallazgos de exposición.
 Con `--fixtures` usa un host Debian sintético determinista
 (`demo/host-fixtures.json`) y el catálogo JSON curado de Debian (snapshot
 `2026-12-03`); no ejecuta comandos de descubrimiento del host real, así que el
-resultado es el mismo en Arch, Debian o macOS. Sin ese flag y con Trivy 0.77.0
-usa detección real del host y de cada imagen, leyendo paquetes con `dpkg` en
-Debian o `pacman` en Arch.
+resultado es el mismo en Arch, Debian o macOS. Sin ese flag usa detección nativa
+del host y de cada imagen soportada: OSV en Debian/Ubuntu y el tracker de Arch,
+leyendo paquetes con `dpkg` o `pacman`; no requiere binarios externos.
 
 La demo de respaldo es honesta por diseño: con `--fixtures` la máquina está al
 día, así que el resultado esperado es **0 CVEs con parche pendiente** y **831
-revisadas**. La detección real muestra lo que Trivy encuentra en la base de
-vulnerabilidades del día (incluido el contenedor `compras-mysql8`).
+revisadas**. La detección nativa muestra lo que reportan OSV o el tracker de Arch
+para la versión instalada; los contenedores RPM/Oracle Linux, como `mysql:8`,
+quedan en `—` hasta que exista una fuente RPM.
 
 ## Arranque
 
@@ -36,8 +37,9 @@ go run ./cmd/tui inventory --fixtures --json --min-severity=media
 ```
 
 `tui` e `inventory` usan `demo/host-fixtures.json` y `demo/catalog.json` cuando
-reciben `--fixtures`. Sin `--fixtures` ejecutan Trivy: `rootfs /` para el host y
-`image` por contenedor.
+reciben `--fixtures`. Sin `--fixtures` ejecutan detección nativa: OSV para el
+host Debian/Ubuntu, el tracker de Arch para Arch y `podman exec` para los
+contenedores soportados.
 La base Postgres queda para `cmd/server`. Cada corrida guarda el escaneo en
 SQLite (`~/.local/share/api-noticias-y-cves/scans.db`, o `$XDG_DATA_HOME/...`):
 no hace falta Postgres y el binario usa un driver sin CGO.
@@ -58,29 +60,36 @@ Artix.
 `--distro=auto` es el default; `--distro=debian|arch` fuerza el backend (útil
 para probar un host con el otro backend). Un valor inválido impide arrancar y
 el error nombra `--distro` y `DISTRO`. En Arch el catálogo Debian no se aplica
-implícitamente: sin Trivy los conteos quedan en `—` con un aviso, salvo
+implícitamente: sin fuente nativa los conteos quedan en `—` con un aviso, salvo
 `--catalog` explícito, que se marca con origen `catalog`.
 
-## Detección real con Trivy
+## Detección nativa de CVEs
+
+> Estado objetivo del change `remove-trivy-native-detection`: hasta que se
+> implemente, el binario sigue usando Trivy.
 
 ```bash
-./scripts/install-trivy.sh          # Trivy 0.77.0, checksum verificado
-go run ./cmd/tui inventory          # host + contenedores
+go run ./cmd/tui inventory          # host + contenedores soportados
 go run ./cmd/tui                    # la misma detección en la TUI
 ```
 
-- La versión está fijada: `0.77.0`, SHA-256
-  `c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6`.
-  Se rechazan `0.69.4`, `0.69.5` y `0.69.6` (GHSA-69fq-xp46-6x23).
-- El host se escanea con `--pkg-types os`; los contenedores incluyen paquetes
-  del sistema y de lenguaje.
-- La cabecera muestra la fecha de la base de Trivy (`snapshot`). Si no hay red
-  pero el caché existe, se reintenta con `--skip-db-update` y se avisa.
-- Si Trivy falta o falla, el inventario sigue visible: en Debian se usa el
-  catálogo JSON de respaldo, en Arch los conteos quedan en `—` y un warning
-  accionable pide Trivy o `--catalog`; no se inventa un cero.
-- Los JSON reales de referencia están en `demo/trivy-rootfs.json` y
-  `demo/trivy-image-mysql8.json`.
+- En Debian/Ubuntu se consulta OSV.dev por paquete fuente y versión; el
+  ecosistema sale de `/etc/os-release` (`Debian:13`, `Ubuntu:24.04` y
+  derivadas).
+- En Arch se consulta el Arch Linux Security Tracker (`issues/all.json`),
+  filtrado por los paquetes del mapping y comparado con `vercmp` de ALPM.
+- En Windows se usa MSRC (ver el README principal).
+- Los contenedores activos se inspeccionan con `podman exec`: leen su
+  `/etc/os-release` y las versiones de los paquetes del mapping. Solo
+  Debian/Ubuntu/Arch aportan conteos; las imágenes RPM/Oracle Linux, como
+  `mysql:8`, quedan en `—` con un aviso.
+- La cabecera muestra la fecha de la fuente (`snapshot`). Si no hay red pero el
+  caché existe, se usa con un aviso; si no hay caché, los conteos quedan en `—`.
+- Si la fuente falla, el inventario sigue visible: en Debian se usa el catálogo
+  JSON de respaldo; en Arch los conteos quedan en `—` y un warning accionable
+  pide red, caché o `--catalog`; no se inventa un cero.
+- `--fixtures` sigue usando el catálogo JSON y no toca la red. Los fixtures de
+  OSV y Arch viven en `demo/` para los tests.
 
 ## Exposición del host
 
@@ -229,12 +238,13 @@ de truncar atajos.
 - Con `--fixtures`, el catálogo contiene CVEs con parche publicado en Debian
   trixie, snapshot `2026-12-03`; la severidad es la de Debian y el estado se
   calculó al generar el snapshot con `dpkg --compare-versions`.
-- Sin `--fixtures`, `afectan/revisadas` cuenta los hallazgos que Trivy reportó
-  para el producto. La severidad conserva la fuente (Debian, NVD, GHSA) y la
-  fecha del snapshot es la de la base de Trivy.
+- Sin `--fixtures`, `afectan/revisadas` cuenta los hallazgos que la fuente
+  nativa reportó para el producto. La severidad conserva la fuente (`osv`,
+  `arch-asa` o `msrc`) y la fecha del snapshot es la de la fuente usada.
 - Los contenedores muestran imagen y tag. Con `--fixtures` no tienen catálogo y
-  muestran `—`, nunca `0`; con detección real muestran los hallazgos de su
-  imagen (por ejemplo, `compras-mysql8`).
+  muestran `—`, nunca `0`; con detección nativa muestran los hallazgos de su
+  imagen solo si la familia está soportada. Una imagen RPM/Oracle Linux, como
+  `compras-mysql8` con `mysql:8`, muestra `—` con un aviso.
 - Cada puerto lleva su ámbito: `todas` (`0.0.0.0`, `::`, `*`), `red` (IP
   concreta no loopback) o `loopback`; en texto se ve como `80 (todas)`.
 - En `inventory --json`, `ports` sigue siendo la lista numérica y `listening`
@@ -244,10 +254,10 @@ de truncar atajos.
   `ss: 0.0.0.0:23 (todas)`). En SSH, `source` dice qué registro de accesos se
   pudo leer. Cada hallazgo lleva `priority` (`actuar` o `revisar`).
 - `priority` repite las listas priorizadas con `action`, `exposed`, `kev`,
-  `epss` y `severity_by_source` cuando Trivy conoce la severidad de varias
+  `epss` y `severity_by_source` cuando la fuente conoce la severidad de varias
   fuentes; `hidden_actuar` y `hidden_revisar` cuadran con la línea de ocultos.
-- La demo con `--fixtures` no hace llamadas de red; la detección real usa o
-  actualiza la base de Trivy según haya conexión y caché.
+- La demo con `--fixtures` no hace llamadas de red; la detección nativa consulta
+  OSV o el tracker de Arch y usa el caché local según haya conexión.
 
 ## Contrato de escaneo
 

@@ -11,6 +11,26 @@ estado por fase en [`ROADMAP.md`](ROADMAP.md).
 Ordenado por prioridad. Un ítem no se marca hecho sin evidencia: test que falla
 antes, test que pasa después o comando ejecutado con su salida.
 
+## C11: detección nativa sin Trivy
+
+En curso 2026-12-06 con el change `remove-trivy-native-detection`. La
+documentación y las specs ya están escritas; falta implementar la detección
+nativa (OSV en Debian/Ubuntu, tracker de Arch y MSRC en Windows) y retirar el
+binario, el instalador y los fixtures de Trivy. El resumen funcional está en
+[`docs/resumen.md`](docs/resumen.md) y el plan en
+[`openspec/changes/remove-trivy-native-detection/`](openspec/changes/remove-trivy-native-detection/).
+
+### [~] Reemplazo de Trivy por fuentes nativas
+
+- **Alcance:** `internal/detect`, wiring en `internal/inventory`, release y
+  paquete fuente en `internal/discovery`, caché en SQLite, contenedores
+  Debian/Ubuntu/Arch y limpieza de artefactos.
+- **Fuera de alcance:** imágenes RPM/Oracle Linux, NVD/CPE local y escaneo
+  remoto.
+- **Aceptación:** `go test ./...`, `go vet ./...`, `gofmt`, builds y smoke real
+  en Debian/Ubuntu y Arch; sin red se usa el caché y sin caché los conteos
+  quedan en `—`. Ver `tasks.md` del change.
+
 ## C10: escáner nativo en Windows
 
 Implementado 2026-12-06 con el change `add-windows-scanner` (descubrimiento

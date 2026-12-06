@@ -11,19 +11,33 @@ Incluye sincronización programada, sync manual autenticado, paginación por
 cursor, backfill de CVEs viejas y dos comandos de demo local (`inventory` y
 `tui`) que cruzan los servicios de la máquina contra CVEs y revisan exposición
 del host (Telnet, SSH sin uso y servicios en todas las interfaces). La detección
-usa Trivy (host y contenedores) y cae al catálogo JSON de `demo/` con
-`--fixtures`, en Debian sin Trivy o con `--catalog` explícito. El descubrimiento
+de CVEs es nativa y no requiere binarios externos: OSV.dev en Debian/Ubuntu, el
+Arch Linux Security Tracker en Arch y MSRC en Windows, con caché local y
+degradación a `—` cuando una fuente no está disponible. El catálogo JSON de
+`demo/` se usa con `--fixtures` o con `--catalog` explícito. El descubrimiento
 de paquetes es nativo en Debian (`dpkg`), Arch (`pacman`) y Windows (registro y
 SCM), con detección de la familia, override `--distro=auto|debian|arch|windows`
 y `DISTRO`. El inventario local distingue el ámbito de escucha de cada puerto
-(`loopback`, `red` o `todas`). En Windows la detección de CVEs usa MSRC.
+(`loopback`, `red` o `todas`).
 
-El proyecto está en construcción: la API, los syncs, el enriquecimiento de CVEs,
-el matching de la watchlist y el panel local (F3) funcionan. El panel permite
-ver y editar la watchlist desde el navegador, filtrar, abrir el detalle de un
-CVE y ver la frescura del último sync. Desde F4 exige login con la `API_KEY`
-(sesión HttpOnly, CSRF, rate limit y headers de seguridad); puede escuchar fuera
-de loopback siempre que se ponga detrás de TLS (ver [Panel local](#panel-local)).
+El proyecto está operativo en local: la API, los syncs, el enriquecimiento de
+CVEs, el matching de la watchlist, el panel local (F3), la ingestión de escaneos
+(F7), el escáner con TUI y la vigilancia continua (C8) funcionan. Quedan
+pendientes la aceptación en VM Windows (C10), el deploy operativo opcional
+(F4), las alertas por email (F5), la verificación manual de accesibilidad (T11)
+y el ocultamiento del detalle técnico (T13). El panel permite ver y editar la
+watchlist desde el navegador, filtrar, abrir el detalle de un CVE y ver la
+frescura del último sync. Desde F4 exige login con la `API_KEY` (sesión HttpOnly,
+CSRF, rate limit y headers de seguridad); puede escuchar fuera de loopback
+siempre que se ponga detrás de TLS (ver [Panel local](#panel-local)).
+
+El detalle funcional por área y las fuentes de datos están en
+[`docs/resumen.md`](docs/resumen.md).
+
+> **Estado de la detección nativa:** está especificada en el change
+> [`remove-trivy-native-detection`](openspec/changes/remove-trivy-native-detection/)
+> y se implementa en las fases 1 y 2. Hasta que ese change cierre, el binario
+> sigue usando Trivy; esta sección y el resumen describen el estado objetivo.
 
 ## Arranque rápido
 
@@ -72,7 +86,7 @@ la credencial del panel: sin ella el arranque falla.
 | Go | 1.26+ (`go.mod` fija `go 1.26.0`). Verificar con `go version`. |
 | Postgres | 14+; probado con 16. La migración inicial crea la extensión `pgcrypto`, así que el usuario necesita permiso para `CREATE EXTENSION` (o la extensión ya instalada). |
 | `sqlx-cli` | Opcional pero recomendado para migraciones: `cargo install sqlx-cli --no-default-features --features postgres`. Alternativa: `psql`. |
-| Trivy | Opcional para la demo. `internal/detect` exige **0.77.0** fijada por checksum; sin Trivy se usa `--fixtures`, el catálogo JSON de Debian o `--catalog`. |
+| Red (escáner) | Opcional. La detección consulta OSV (Debian/Ubuntu) y el tracker de Arch; con el caché local de SQLite funciona sin conexión. |
 | `dpkg` o `pacman` | Opcional. El inventario detecta Debian o Arch y lee paquetes/versiones; sin backend sigue con systemd, puertos y contenedores. |
 | NVD API key | Opcional. Sin key, NVD limita a ~5 requests cada 30 s y el cliente espera 6 s entre páginas. Con key, 1 s. |
 
@@ -106,7 +120,6 @@ entorno del proceso. Las variables de entorno tienen prioridad sobre `.env`.
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` o `error`. Un valor desconocido impide arrancar. |
 | `LOG_DIR` | `logs` | Carpeta de logs rotados por día. |
 | `TUI_MIN_SEVERITY` | `alta` | Nivel mínimo de la TUI (`critica`, `alta`, `media`, `baja`, `todas`). `--min-severity` gana. |
-| `TRIVY_CACHE_DIR` | `~/.cache/trivy` | Caché de la base de Trivy para `inventory` y `tui`. La fecha de la base se muestra como snapshot. |
 | `WATCH_INTERVAL` | `1h` | Intervalo entre ciclos de `tui watch`. Una duración inválida o no positiva impide arrancar. |
 | `WATCH_SUMMARY_HOUR` | `8` | Hora local (0–23) del resumen diario. |
 | `WATCH_SHUTDOWN_TIMEOUT` | `10s` | Espera máxima del ciclo en curso al recibir SIGTERM/SIGINT. |
@@ -221,8 +234,7 @@ go run ./cmd/tui inventory --fixtures
 go run ./cmd/tui --fixtures
 go run ./cmd/tui help
 
-# Detección real con Trivy (host + contenedores)
-./scripts/install-trivy.sh
+# Detección nativa (host + contenedores soportados)
 go run ./cmd/tui inventory
 go run ./cmd/tui
 
@@ -312,7 +324,8 @@ seguridad (evento 4624); sin administrador o sin auditoría de inicio de sesión
 queda incompleta y no se reportan usuarios como inactivos.
 
 CVEs: el host y su build se evalúan con **MSRC Security Update Guide**, no con
-Trivy ni con el catálogo Debian. La consulta se cachea en SQLite durante 24
+la detección nativa de Linux ni con el catálogo Debian. La consulta se cachea en
+SQLite durante 24
 horas (`msrc:meta:v1` y `msrc:affected:<línea>:<arquitectura>:v1`). Sin red se
 usa el caché, aunque esté vencido, y la TUI muestra la fecha usada; sin red ni
 caché los conteos quedan en `—` con un aviso y nunca en `0`. El software que no
@@ -330,38 +343,33 @@ Usa `demo/windows-fixtures.json` y `demo/msrc-fixtures.json` con un host Windows
 11 24H2, OpenSSH y un listener en `todas`. El ámbito `todas` es una señal de
 exposición, no una prueba de firewall/NAT.
 
-### Detección con Trivy
+### Detección nativa de CVEs
 
-Sin `--fixtures`, `inventory` y `tui` escanean el host con
-`trivy rootfs / --scanners vuln --pkg-types os --format json` y cada contenedor
-con `trivy image`. Si Trivy no encuentra el socket de podman, la imagen se
-exporta con `podman save` y se escanea con `trivy image --input`.
+Sin `--fixtures`, `inventory` y `tui` detectan por versión exacta y sin binarios
+externos:
 
-La versión está fijada por seguridad: **Trivy 0.77.0**, SHA-256
-`c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6`. El
-instalador verifica el checksum antes de copiar el binario:
+- **Debian/Ubuntu**: consultan OSV.dev por el paquete fuente y la versión
+  instalada. El ecosistema sale de `/etc/os-release` (`Debian:13`,
+  `Ubuntu:24.04` y derivadas vía `UBUNTU_CODENAME`).
+- **Arch**: consultan el Arch Linux Security Tracker (`issues/all.json`),
+  filtran por los paquetes del mapping y comparan con `vercmp` de ALPM.
+- **Windows**: usan MSRC, como se describe arriba.
+- **Contenedores**: para cada contenedor activo se ejecuta `podman exec` para
+  leer su `/etc/os-release` y las versiones de los paquetes del mapping. Solo
+  Debian/Ubuntu/Arch aportan conteos; una imagen RPM/Oracle Linux, como
+  `mysql:8`, queda en `—` con un aviso que nombra la familia.
 
-```bash
-./scripts/install-trivy.sh              # instala en ~/.local/bin
-./scripts/install-trivy.sh /usr/local/bin
-```
+Las respuestas se cachean en el SQLite local (`source_cache`) con refresco
+máximo diario. Sin red se usa el caché y la cabecera muestra su fecha; sin caché
+los conteos quedan en `—`, nunca en `0`. Un formato inesperado es un error
+explícito. La fuente de cada hallazgo se conserva por separado (`osv`,
+`arch-asa`, `msrc`, KEV, EPSS y CSIRT).
 
-El scanner rechaza versiones distintas y, en particular, `0.69.4`, `0.69.5` y
-`0.69.6` (comprometidas en GHSA-69fq-xp46-6x23). La base se cachea en
-`~/.cache/trivy` (`TRIVY_CACHE_DIR` cambia la ruta) y la cabecera de la TUI
-muestra la fecha de esa base. Si no hay red pero el caché existe, se reintenta
-con `--skip-db-update` y se avisa que se usó el caché. Si falta el binario, la
-versión no coincide o la base no se puede leer, el inventario no se pierde: en
-Debian se usa `demo/catalog.json` como respaldo con un aviso; en Arch o familia
-desconocida no se carga el catálogo Debian por defecto: los conteos quedan en
-`—` con un aviso que pide Trivy o `--catalog`. Un `--catalog` explícito se
-respeta en cualquier familia y se marca con origen `catalog`.
-
-Los JSON reales usados como fixtures están en `demo/trivy-rootfs.json` y
-`demo/trivy-image-mysql8.json`; `demo/catalog.json` sigue siendo el respaldo
-offline generado por `scripts/gen-demo-catalog.sh`. Para no versionar cientos de
-megabytes, el fixture del host se generó sobre un rootfs con los paquetes
-curados del mapping; el escaneo real usa `/` completo.
+`--fixtures` sigue usando `demo/host-fixtures.json` y `demo/catalog.json`, y
+`demo/catalog.json` se mantiene como respaldo offline generado por
+`scripts/gen-demo-catalog.sh`. Un `--catalog` explícito se respeta en cualquier
+familia y se marca con origen `catalog`; en Debian, si la fuente nativa falla,
+se usa el catálogo JSON con un aviso.
 
 ### KEV y EPSS
 
@@ -695,8 +703,8 @@ store también rechaza la baja manual de una entrada `scan`.
 
 El bloque **Escaneos** de la barra lateral muestra la frescura por host: el
 último escaneo aceptado, hace cuánto fue, cuántos servicios quedaron mapeados y
-sin mapear, y la fecha de cada fuente informada por el escáner (`trivy`, `kev`,
-`epss`, `csirt`). Si todavía no se ingirió ningún escaneo, el bloque dice
+sin mapear, y la fecha de cada fuente informada por el escáner (`osv`,
+`kev`, `epss`, `csirt`). Si todavía no se ingirió ningún escaneo, el bloque dice
 **Sin escaneos**.
 
 La frescura por host es distinta de la sync global de CVEs del veredicto
@@ -778,7 +786,7 @@ Los eventos usan el contrato `scanner.event/v1`:
   "ocurrido_en": "2026-12-06T12:00:00Z",
   "host": "vm-scan-01",
   "triage": "nuevo",
-  "sources": [{"name": "trivy", "updated_at": "2026-12-06T08:00:00Z"}],
+  "sources": [{"name": "osv", "updated_at": "2026-12-06T08:00:00Z"}],
   "hallazgo": {
     "key": "cve:apache2:CVE-2026-0001",
     "kind": "cve",
@@ -791,7 +799,7 @@ Los eventos usan el contrato `scanner.event/v1`:
     "epss": 0.91,
     "fixed_version": "2.4.66-1",
     "evidence": "escucha en 0.0.0.0:80",
-    "source": "trivy"
+    "source": "osv"
   }
 }
 ```
@@ -892,7 +900,7 @@ internal/triage/            estados de triage de un hallazgo (demo)
 internal/watch/             ciclo de vigilancia: plan, resumen y outbox (demo)
 internal/alert/             contrato de evento y canales webhook/syslog (demo)
 internal/discovery/         descubrimiento de servicios y ámbito de puertos (demo)
-internal/detect/            Trivy y traducción de su JSON al catálogo (demo)
+internal/detect/            detección nativa: OSV, tracker de Arch y caché local (demo)
 internal/enrich/            KEV y EPSS con caché local (demo)
 internal/news/              alertas del CSIRT y cruce por CVE (demo)
 internal/exposure/          Telnet, SSH sin uso y servicios expuestos (demo)
@@ -955,12 +963,12 @@ Telnet en TCP 23 (alta en `todas`, media en `loopback` o `red`), usuarios con
 últimos accesos, la revisión queda marcada como incompleta con un aviso; nunca
 se reporta como "sin hallazgos".
 
-Sin `--fixtures` y con Trivy instalado, el catálogo se reemplaza por detección
-real: `demo/trivy-rootfs.json` y `demo/trivy-image-mysql8.json` documentan el
-formato, y cada contenedor deja de mostrar `—` cuando Trivy encuentra CVEs en su
-imagen (por ejemplo, `compras-mysql8`). La columna muestra afectan/revisadas del
-escaneo y el detalle conserva la versión que corrige y la fuente de la
-severidad. El snapshot de la cabecera es la fecha de la base de Trivy.
+Sin `--fixtures`, el catálogo se reemplaza por detección nativa: los paquetes
+del host se consultan en OSV (Debian/Ubuntu) o en el tracker de Arch, y los
+contenedores de familias soportadas se inspeccionan con `podman exec`. Los
+contenedores RPM/Oracle Linux muestran `—` con un aviso. La columna muestra
+afectan/revisadas de la fuente y el detalle conserva la versión que corrige y la
+severidad. El snapshot de la cabecera es la fecha de la fuente usada.
 
 Cada corrida de `inventory` o de la TUI guarda el escaneo en SQLite
 (`~/.local/share/api-noticias-y-cves/scans.db`, o `$XDG_DATA_HOME/...` si está
@@ -1022,11 +1030,12 @@ La línea de ocultos de la TUI y esos conteos salen de la misma función
   el rate limit.
 - **GET públicos.** No hay rate limit ni auth para lectura; si se expone fuera
   de loopback, conviene poner un reverse proxy.
-- **Trivy solo cuenta hallazgos.** Con detección, `afectan/revisadas` cuenta las
-  vulnerabilidades que Trivy reportó para el producto, no todos los paquetes
-  auditados. El host se escanea con `--pkg-types os` (paquetes del sistema); en
-  contenedores se incluyen también paquetes de lenguaje. El diff de escaneos
-  viaja en `inventory --json` como `changes` y la TUI lo muestra con `n`.
+- **La detección nativa cuenta hallazgos.** `afectan/revisadas` cuenta las CVEs
+  que la fuente reportó para el producto, no todos los paquetes auditados. OSV
+  cubre Debian/Ubuntu; Arch usa su tracker; en contenedores solo se soportan
+  familias con fuente nativa (RPM/Oracle Linux queda en `—`). El diff de
+  escaneos viaja en `inventory --json` como `changes` y la TUI lo muestra con
+  `n`.
 - **Exposición local, no alcance desde internet.** `todas` significa que el
   socket escucha en `0.0.0.0`, `::` o `*`; no prueba que sea alcanzable desde
   fuera (firewall, NAT o IP pública). La revisión de SSH sin uso depende de
@@ -1059,5 +1068,5 @@ La línea de ocultos de la TUI y esos conteos salen de la misma función
 | `409 Ya hay una sincronización ... en curso` | Esperá a que termine el sync actual; el scheduler y los `POST` comparten el lock. |
 | `--min-severity: valor inválido` | Usá `critica`, `alta`, `media`, `baja` o `todas`; el mensaje también lo indica. `--min-severity` gana sobre `TUI_MIN_SEVERITY`. |
 | `413 Cuerpo de la petición demasiado grande` | El body supera 1 MiB. Mandá solo los campos del registro, no adjuntos ni descripciones enormes. |
-| `detección Trivy no disponible` | Instalá Trivy 0.77.0 con `./scripts/install-trivy.sh` o usá `--fixtures`. Si el mensaje habla de la base, revisá la red o `TRIVY_CACHE_DIR`. |
+| `detección nativa no disponible` | Revisá la red y el caché local. En Debian/Ubuntu la fuente es OSV; en Arch, `security.archlinux.org`. Sin caché, los conteos quedan en `—`; usá `--fixtures` o `--catalog` para la demo. |
 | El panel no aparece en `/` | Con `PANEL_ENABLED=false` es correcto. Con el panel activo, sin sesión `/` redirige a `/login`; entrá con la `API_KEY`. |

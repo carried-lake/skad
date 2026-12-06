@@ -132,19 +132,21 @@ de una línea:
 Si el catálogo no se puede leer, la TUI muestra el aviso y no se queda en
 blanco.
 
-## Detección real (opcional)
+## Detección nativa (opcional)
 
-La grabación usa `--fixtures`, pero el binario ya detecta con Trivy cuando se
-omite ese flag. Para mostrarlo en vivo:
+La grabación usa `--fixtures`, pero el binario detecta sin binarios externos
+cuando se omite ese flag. Para mostrarlo en vivo:
 
 ```bash
-./scripts/install-trivy.sh
+go run ./cmd/tui inventory
 go run ./cmd/tui
 ```
 
-La cabecera muestra la fecha de la base de Trivy y `compras-mysql8` deja de
-mostrar `—`: pasa a `467/467` con la versión que corrige en cada CVE. Si no hay
-red, se usa el caché y se avisa; si Trivy no está, se vuelve al catálogo JSON.
+La cabecera muestra la fecha de la fuente usada: OSV en Debian/Ubuntu, el
+tracker de Arch en Arch y MSRC en Windows. Sin red se usa el caché local y se
+avisa; si no hay caché, los conteos quedan en `—`. Los contenedores
+RPM/Oracle Linux, como `compras-mysql8` con `mysql:8`, muestran `—` hasta que se
+agregue una fuente RPM; no se inventa un cero.
 
 ## Exposición del host (opcional)
 
