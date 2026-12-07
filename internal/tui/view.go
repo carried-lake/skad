@@ -166,35 +166,52 @@ func (m Model) renderPriorityBody() string {
 	right := m.renderPriorityDetail(rightW, topH)
 	top := lipgloss.JoinHorizontal(lipgloss.Top, left, right)
 
-	solutionH := m.solutionPanelHeight(bodyH)
-	if solutionH == 0 {
+	bottomH := m.bottomPanelHeight(bodyH)
+	if bottomH == 0 {
 		return top
 	}
-	return lipgloss.JoinVertical(lipgloss.Left, top, m.renderSolutionPanel(m.width, solutionH))
+	solutionW, contextW := m.bottomPanelWidths()
+	bottom := lipgloss.JoinHorizontal(lipgloss.Top,
+		m.renderSolutionPanel(solutionW, bottomH),
+		m.renderContextPanel(contextW, bottomH))
+	return lipgloss.JoinVertical(lipgloss.Left, top, bottom)
 }
 
-// priorityTopHeight deja el resto del alto al panel de solución.
+// priorityTopHeight deja el resto del alto a la fila inferior.
 func (m Model) priorityTopHeight() int {
 	bodyH := m.bodyHeight()
-	solutionH := m.solutionPanelHeight(bodyH)
-	if solutionH == 0 {
+	bottomH := m.bottomPanelHeight(bodyH)
+	if bottomH == 0 {
 		return bodyH
 	}
-	return max(bodyH-solutionH, 3)
+	return max(bodyH-bottomH, 3)
 }
 
-// solutionPanelHeight ajusta el panel al contenido sin ahogar la fila superior.
-func (m Model) solutionPanelHeight(bodyH int) int {
+// bottomPanelHeight ajusta la fila Solución/Contexto al contenido de ambos.
+func (m Model) bottomPanelHeight(bodyH int) int {
 	if bodyH < 6 {
 		return 0
 	}
-	needed := len(m.solutionLines(max(m.width-4, 1))) + 3
+	solutionW, contextW := m.bottomPanelWidths()
+	needed := max(
+		len(m.solutionLines(max(solutionW-4, 1)))+3,
+		len(m.contextLines(max(contextW-4, 1)))+3,
+	)
 	minimum := min(5, max(bodyH-3, 3))
-	maximum := max(bodyH-7, 3)
+	maximum := max(bodyH-8, 3)
 	if maximum < minimum {
 		maximum = minimum
 	}
 	return clamp(needed, minimum, maximum)
+}
+
+// bottomPanelWidths reparte Solución y Contexto con mínimo de 24 columnas.
+func (m Model) bottomPanelWidths() (int, int) {
+	solutionW := clamp(int(float64(m.width)*0.56), 34, 64)
+	if m.width-solutionW < 24 {
+		solutionW = max(m.width-24, 34)
+	}
+	return solutionW, max(m.width-solutionW, 24)
 }
 
 func (m Model) renderSolutionPanel(width, height int) string {
@@ -202,6 +219,14 @@ func (m Model) renderSolutionPanel(width, height int) string {
 	contentH := max(height-2, 1)
 	lines := []string{m.panelTitle(" Solución ", false, contentW)}
 	lines = append(lines, m.solutionLines(contentW)...)
+	return m.panel(width, height, false).Render(strings.Join(fill(lines, contentH, contentW), "\n"))
+}
+
+func (m Model) renderContextPanel(width, height int) string {
+	contentW := max(width-4, 1)
+	contentH := max(height-2, 1)
+	lines := []string{m.panelTitle(" Contexto ", false, contentW)}
+	lines = append(lines, m.contextLines(contentW)...)
 	return m.panel(width, height, false).Render(strings.Join(fill(lines, contentH, contentW), "\n"))
 }
 

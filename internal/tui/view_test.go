@@ -128,12 +128,31 @@ func TestPanelSolucionSiempreVisible(t *testing.T) {
 	if solucion < 0 {
 		t.Fatalf("la solución no es visible sin teclas:\n%s", view)
 	}
+	// El panel comparte ancho con Contexto y los comandos se envuelven; se
+	// reconstruye solo la columna izquierda para comparar el comando completo.
+	solutionW, _ := model.bottomPanelWidths()
+	var partes []string
+	start := false
+	for _, line := range strings.Split(view, "\n") {
+		if !start {
+			start = strings.Contains(line, "Solución")
+			if !start {
+				continue
+			}
+		}
+		runes := []rune(line)
+		if len(runes) < solutionW || runes[0] != '│' {
+			continue
+		}
+		partes = append(partes, string(runes[2:solutionW-1]))
+	}
+	solucionTexto := strings.Join(strings.Fields(strings.Join(partes, " ")), " ")
 	for _, needle := range []string{
 		"Actualizar openssh a 9.9p2-1.",
 		"Verifica la versión instalada.",
 		"sudo apt install --only-upgrade openssh",
 	} {
-		if !strings.Contains(view[solucion:], needle) {
+		if !strings.Contains(solucionTexto, needle) {
 			t.Fatalf("panel Solución sin %q:\n%s", needle, view)
 		}
 	}

@@ -20,6 +20,7 @@ const (
 type Client struct {
 	httpClient *http.Client
 	limiter    *rate.Limiter
+	searchURL  string
 }
 
 func NewClient(rps float64) *Client {
@@ -29,6 +30,7 @@ func NewClient(rps float64) *Client {
 	return &Client{
 		httpClient: &http.Client{Timeout: 30 * time.Second},
 		limiter:    rate.NewLimiter(rate.Limit(rps), 1),
+		searchURL:  searchBaseURL,
 	}
 }
 

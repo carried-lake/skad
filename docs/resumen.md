@@ -121,11 +121,17 @@ marcada como incompleta con un aviso; nunca se presenta como “sin hallazgos”
   muestran aunque estén bajo el umbral.
 - Teclas principales: `v` inventario, `n` diff, `r` recargar, `/` filtrar, `?`
   ayuda.
-- La vista priorizada muestra un panel **Solución** a todo el ancho, debajo de
-  los paneles de hallazgos y detalle, con el resumen y los pasos de remediación
-  del hallazgo seleccionado. Está siempre visible, sin mover el foco. Los
-  comandos son de referencia: la TUI no ejecuta nada ni edita archivos del
-  sistema.
+- La vista priorizada reparte la fila inferior en dos paneles siempre visibles:
+  **Solución** a la izquierda y **Contexto** a la derecha, sin mover el foco. Los
+  comandos de Solución son de referencia: la TUI no ejecuta nada ni edita
+  archivos del sistema.
+- El panel **Contexto** combina hasta tres titulares de **Hacker News** (puntos,
+  comentarios y fecha) y hasta tres referencias de **NVD** (origen y etiquetas)
+  del CVE seleccionado. Se carga en segundo plano, ignora respuestas de una
+  selección anterior y reutiliza la caché. Si una fuente falla y hay una
+  respuesta guardada, la muestra con su fecha y un aviso; si no hay caché, dice
+  "no disponible" en vez de fingir que no hay menciones. Los hallazgos sin CVE
+  indican "sin contexto externo", y los resultados se pueden refrescar con `r`.
 - La guía cubre CVEs con versión corregida en Debian/Ubuntu (`apt`), Arch
   (`pacman -Syu`, actualización completa) y Windows/MSRC (KB o build y Windows
   Update), CVEs sin versión publicada (aviso del proveedor y mitigación) y los
@@ -165,8 +171,8 @@ marcada como incompleta con un aviso; nunca se presenta como “sin hallazgos”
 
 | Fuente | Uso | Caché |
 | --- | --- | --- |
-| Hacker News | Noticias `top`, `new`, `best` | No; rate limit en memoria |
-| NVD | CVEs, CPE, CVSS y backfill | Postgres |
+| Hacker News | Noticias `top`, `new`, `best` y búsqueda por CVE | `source_cache`, 24 h para el contexto por CVE |
+| NVD | CVEs, CPE, CVSS, backfill y referencias de contexto | Postgres; `source_cache`, 24 h para el contexto por CVE |
 | OSV.dev | Detección en Debian/Ubuntu | `source_cache`, 24 h |
 | Arch Security Tracker | Detección en Arch | `source_cache`, 24 h |
 | MSRC | Detección en Windows | `source_cache`, 24 h |

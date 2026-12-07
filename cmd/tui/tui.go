@@ -94,6 +94,7 @@ func runTUI(args []string) int {
 		NoColor:     *noColor,
 		MinSeverity: level,
 		Triage:      states,
+		Context:     newContextLoader(local, cfg.HNRPS, cfg.NVDAPIKey, *flags.Fixtures, ""),
 	})
 	defer model.Close()
 
