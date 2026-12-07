@@ -97,7 +97,8 @@ release:
       tar -C smoke -xzf "dist/skad_${VERSION}_linux_amd64.tar.gz"
       ./smoke/skad --version | grep -qx "skad ${VERSION}"
       ./smoke/skad triage --json --db smoke/smoke.db
-      ( cd smoke && timeout 180 ./skad inventory --json --db smoke.db > /dev/null )
+      test -f smoke/README.md
+      tar -tzf "dist/skad_${VERSION}_linux_amd64.tar.gz" | sort
     - |
       set -eu
       cd dist

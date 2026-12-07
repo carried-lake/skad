@@ -94,10 +94,12 @@ dist/
 Build: `CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath
 -ldflags "-s -w -X main.version=$VERSION"`.
 
-Smoke del job: descomprimir en un directorio vacío y ejecutar `skad --version`,
-`skad triage --json --db ...` y `skad inventory --json --db ...` sin `--mapping`
-ni `demo/` en el cwd. El de Windows se valida como PE amd64 (no se ejecuta en el
-runner Linux).
+Smoke del job: descomprimir linux/amd64 en un directorio vacío, comprobar
+`README.md`, listar el contenido del `.tar.gz` y ejecutar `skad --version` y
+`skad triage --json --db ...`. El `.zip` de Windows se valida como PE amd64 (no
+se ejecuta en el runner Linux). `skad inventory --json` sin `demo/` se verifica
+en un host real y con `TestLoadSinMappingEnDisco`, porque el contenedor de CI no
+tiene `systemctl`.
 
 ## Riesgos
 
