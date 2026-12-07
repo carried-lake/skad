@@ -45,6 +45,7 @@ func TestFilaYDetalleMarcanAlertaCSIRT(t *testing.T) {
 			model.priorityCursor = i
 		}
 	}
+	model.detailOffset = model.detailMaxScroll()
 	view = renderASCII(model.render())
 	for _, needle := range []string{"CSIRT Chile: sí · AVC26-00739", "Fecha alerta: 2026-10-13", "Microsoft Update Tuesday"} {
 		if !contains(view, needle) {
@@ -76,6 +77,7 @@ func TestDetalleSinFuenteCSIRTNoAfirmaSinAlerta(t *testing.T) {
 		}
 	}
 	model = model.classify()
+	model.detailOffset = model.detailMaxScroll()
 	view := renderASCII(model.render())
 	if contains(view, "CSIRT Chile: no") {
 		t.Fatalf("no debe afirmar ausencia de alertas sin fuente:\n%s", view)
