@@ -91,6 +91,168 @@ func TestVistaPriorizadaMuestraListasYDetalle(t *testing.T) {
 	}
 }
 
+func TestDetallePriorizadoMuestraSolucion(t *testing.T) {
+	model := priorityTestModel()
+	model.width, model.height = 140, 40
+
+	view := renderASCII(model.render())
+	resumen := strings.Index(view, "Resumen")
+	solucion := strings.Index(view, "Solución")
+	if resumen < 0 || solucion < 0 || solucion < resumen {
+		t.Fatalf("falta la sección Solución debajo de Resumen:\n%s", view)
+	}
+	for _, needle := range []string{"2.4.67-1", "sudo apt install --only-upgrade apache2"} {
+		if !strings.Contains(view[solucion:], needle) {
+			t.Fatalf("Solución sin %q:\n%s", needle, view)
+		}
+	}
+}
+
+func TestPanelSolucionSiempreVisible(t *testing.T) {
+	model := priorityTestModel()
+	model.candidates = []priority.Candidate{{
+		Key: "cve:CVE-2026-123158:openssh", Kind: priority.KindCVE,
+		Service: "openssh", CVEID: "CVE-2026-123158", Severity: "ALTA",
+		FixedVersion: "9.9p2-1", Source: "osv",
+		Summary: "sshd in OpenSSH before 10.6p2 on Linux, when musl libc is used " +
+			"without PAM, lacks a workaround for a password authentication bypass " +
+			"related to misinterpretation of whether a string is a password hash.",
+	}}
+	model.priorityCursor = 0
+	model = model.classify()
+	model.width, model.height = 74, 30
+
+	// Sin tab ni j: la solución debe estar en pantalla.
+	view := renderASCII(model.render())
+	solucion := strings.Index(view, "Solución")
+	if solucion < 0 {
+		t.Fatalf("la solución no es visible sin teclas:\n%s", view)
+	}
+	for _, needle := range []string{
+		"Actualizar openssh a 9.9p2-1.",
+		"Verifica la versión instalada.",
+		"sudo apt install --only-upgrade openssh",
+	} {
+		if !strings.Contains(view[solucion:], needle) {
+			t.Fatalf("panel Solución sin %q:\n%s", needle, view)
+		}
+	}
+}
+
+func TestDetalleExposicionMuestraPasos(t *testing.T) {
+	model := priorityTestModel()
+	for i, candidate := range model.visibleCandidates() {
+		if candidate.Kind == "telnet" {
+			model.priorityCursor = i
+		}
+	}
+	model = model.clampPriority()
+	model.width, model.height = 140, 40
+
+	view := renderASCII(model.render())
+	solucion := strings.Index(view, "Solución")
+	if solucion < 0 {
+		t.Fatalf("el hallazgo de Telnet no muestra Solución:\n%s", view)
+	}
+	for _, needle := range []string{"sport = :23", "Verifica que el puerto ya no escucha"} {
+		if !strings.Contains(view[solucion:], needle) {
+			t.Fatalf("Solución de Telnet sin %q:\n%s", needle, view[solucion:])
+		}
+	}
+
+	model.distro = "arch"
+	model.packageBackend = "pacman"
+	model.priorityCursor = 0
+	model = model.clampPriority()
+	view = renderASCII(model.render())
+	if !strings.Contains(view, "sudo pacman -Syu") {
+		t.Fatalf("el detalle no usa la familia del host:\n%s", view)
+	}
+}
+
+func TestDetalleSinRecomendacion(t *testing.T) {
+	model := priorityTestModel()
+	model.candidates = []priority.Candidate{{
+		Key: "exposure:desconocido", Kind: "desconocido", Severity: "ALTA",
+	}}
+	model.priorityCursor = 0
+	model = model.classify()
+	model.width, model.height = 100, 30
+
+	view := renderASCII(model.render())
+	if !contains(view, "Solución") {
+		t.Fatalf("falta la sección Solución:\n%s", view)
+	}
+	if !contains(view, "sin recomendación disponible") {
+		t.Fatalf("el detalle debe avisar que no hay recomendación:\n%s", view)
+	}
+}
+
+func TestDetallePriorizadoSeDesplaza(t *testing.T) {
+	model := priorityTestModel()
+	model.width, model.height = 80, 20
+	if before := renderASCII(model.render()); !contains(before, "Acción:") {
+		t.Fatalf("el test necesita el inicio del detalle visible:\n%s", before)
+	}
+
+	model, _ = updateKey(t, model, "tab")
+	if model.focus != focusDetail {
+		t.Fatal("tab no llevó el foco al detalle")
+	}
+	for i := 0; i < 6; i++ {
+		model, _ = updateKey(t, model, "j")
+	}
+	if model.detailOffset == 0 {
+		t.Fatal("j no modificó detailOffset")
+	}
+	if after := renderASCII(model.render()); contains(after, "Acción:") {
+		t.Fatalf("el detalle no se desplazó:\n%s", after)
+	}
+}
+
+func TestCambioDeHallazgoReiniciaScroll(t *testing.T) {
+	model := priorityTestModel()
+	model.width, model.height = 80, 20
+	model, _ = updateKey(t, model, "tab")
+	for i := 0; i < 6; i++ {
+		model, _ = updateKey(t, model, "j")
+	}
+	if model.detailOffset == 0 {
+		t.Fatal("el test necesita un detalle desplazado")
+	}
+
+	model, _ = updateKey(t, model, "esc")
+	if model.focus != focusServices {
+		t.Fatal("esc no volvió a la lista")
+	}
+	model, _ = updateKey(t, model, "j")
+	if model.detailOffset != 0 {
+		t.Fatalf("detailOffset = %d tras cambiar de hallazgo, quiero 0", model.detailOffset)
+	}
+}
+
+func TestFooterConFocoEnDetalleMuestraDesplazar(t *testing.T) {
+	model := priorityTestModel()
+	if footer := renderASCII(strings.Join(model.footerLines(), "\n")); !contains(footer, "mover") {
+		t.Fatalf("con foco en la lista el footer debe decir mover:\n%s", footer)
+	}
+
+	model, _ = updateKey(t, model, "tab")
+	footer := renderASCII(strings.Join(model.footerLines(), "\n"))
+	if !contains(footer, "desplazar") {
+		t.Fatalf("con foco en el detalle el footer debe decir desplazar:\n%s", footer)
+	}
+	if contains(footer, "mover") {
+		t.Fatalf("el footer no debe decir mover con foco en el detalle:\n%s", footer)
+	}
+
+	model.help = true
+	help := renderASCII(model.render())
+	if !contains(help, "desplaza") {
+		t.Fatalf("la ayuda debe explicar el desplazamiento del detalle:\n%s", help)
+	}
+}
+
 func TestExcepcionKEVVisibleBajoUmbral(t *testing.T) {
 	model := priorityTestModel()
 	view := renderASCII(model.render())

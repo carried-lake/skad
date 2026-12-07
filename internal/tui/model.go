@@ -74,6 +74,7 @@ type Model struct {
 	cveOffset      int
 	priorityCursor int
 	priorityOffset int
+	detailOffset   int
 	focus          focus
 	filter         string
 	filterDraft    string

@@ -78,6 +78,7 @@ func (m Model) withInventory(bundle *inventory.Bundle) Model {
 	m.cveOffset = 0
 	m.priorityCursor = 0
 	m.priorityOffset = 0
+	m.detailOffset = 0
 	m = m.classify()
 	return m.clamp()
 }
@@ -162,6 +163,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.level = m.level.Next()
 		m.priorityCursor = 0
 		m.priorityOffset = 0
+		m.detailOffset = 0
 		m = m.classify()
 	case "/":
 		if m.view == viewInventory {
@@ -189,32 +191,56 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.focus = focusServices
 		}
 	case "up", "k":
-		if m.view == viewPriority && m.focus == focusServices {
-			m = m.movePriority(-1)
+		if m.view == viewPriority {
+			if m.focus == focusDetail {
+				m = m.scrollDetail(-1)
+			} else {
+				m = m.movePriority(-1)
+			}
 		} else {
 			m = m.move(-1)
 		}
 	case "down", "j":
-		if m.view == viewPriority && m.focus == focusServices {
-			m = m.movePriority(1)
+		if m.view == viewPriority {
+			if m.focus == focusDetail {
+				m = m.scrollDetail(1)
+			} else {
+				m = m.movePriority(1)
+			}
 		} else {
 			m = m.move(1)
 		}
 	case "pgup":
-		if m.view == viewPriority && m.focus == focusServices {
-			m = m.movePriority(-m.priorityPanelRows())
+		if m.view == viewPriority {
+			if m.focus == focusDetail {
+				m = m.scrollDetail(-m.detailPage())
+			} else {
+				m = m.movePriority(-m.priorityPanelRows())
+			}
 		}
 	case "pgdown":
-		if m.view == viewPriority && m.focus == focusServices {
-			m = m.movePriority(m.priorityPanelRows())
+		if m.view == viewPriority {
+			if m.focus == focusDetail {
+				m = m.scrollDetail(m.detailPage())
+			} else {
+				m = m.movePriority(m.priorityPanelRows())
+			}
 		}
 	case "home":
-		if m.view == viewPriority && m.focus == focusServices {
-			m = m.movePriority(-len(m.visibleCandidates()))
+		if m.view == viewPriority {
+			if m.focus == focusDetail {
+				m.detailOffset = 0
+			} else {
+				m = m.movePriority(-len(m.visibleCandidates()))
+			}
 		}
 	case "end":
-		if m.view == viewPriority && m.focus == focusServices {
-			m = m.movePriority(len(m.visibleCandidates()))
+		if m.view == viewPriority {
+			if m.focus == focusDetail {
+				m.detailOffset = m.detailMaxScroll()
+			} else {
+				m = m.movePriority(len(m.visibleCandidates()))
+			}
 		}
 	case "enter":
 		if m.view == viewPriority {
@@ -349,6 +375,7 @@ func (m Model) movePriority(delta int) Model {
 		return m
 	}
 	m.priorityCursor = clamp(m.priorityCursor+delta, 0, len(candidates)-1)
+	m.detailOffset = 0
 
 	row := m.priorityRowIndex(m.priorityCursor)
 	rows := m.priorityPanelRows()
@@ -364,7 +391,27 @@ func (m Model) movePriority(delta int) Model {
 }
 
 func (m Model) priorityPanelRows() int {
-	return max(m.bodyHeight()-3, 1)
+	return max(m.priorityTopHeight()-3, 1)
+}
+
+// detailViewportHeight es el alto de contenido bajo el título del detalle.
+func (m Model) detailViewportHeight() int {
+	return max(m.priorityTopHeight()-3, 1)
+}
+
+func (m Model) detailMaxScroll() int {
+	_, rightW := m.priorityPanelWidths()
+	contentW := max(rightW-4, 1)
+	return max(len(m.priorityDetailLines(contentW))-m.detailViewportHeight(), 0)
+}
+
+func (m Model) detailPage() int {
+	return max(m.detailViewportHeight()-1, 1)
+}
+
+func (m Model) scrollDetail(delta int) Model {
+	m.detailOffset = clamp(m.detailOffset+delta, 0, m.detailMaxScroll())
+	return m
 }
 
 // serviceRows estima cuántas filas de la lista caben con el layout actual.

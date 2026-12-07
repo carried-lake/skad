@@ -15,6 +15,7 @@ import (
 	"github.com/fabian/api-noticias-y-cves/internal/history"
 	"github.com/fabian/api-noticias-y-cves/internal/inventory"
 	"github.com/fabian/api-noticias-y-cves/internal/priority"
+	"github.com/fabian/api-noticias-y-cves/internal/remediation"
 	"github.com/fabian/api-noticias-y-cves/internal/store"
 	"github.com/fabian/api-noticias-y-cves/internal/triage"
 )
@@ -158,15 +159,59 @@ func (m Model) renderBody() string {
 
 func (m Model) renderPriorityBody() string {
 	bodyH := m.bodyHeight()
+	leftW, rightW := m.priorityPanelWidths()
+	topH := m.priorityTopHeight()
+
+	left := m.renderPriorityPanel(leftW, topH)
+	right := m.renderPriorityDetail(rightW, topH)
+	top := lipgloss.JoinHorizontal(lipgloss.Top, left, right)
+
+	solutionH := m.solutionPanelHeight(bodyH)
+	if solutionH == 0 {
+		return top
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, top, m.renderSolutionPanel(m.width, solutionH))
+}
+
+// priorityTopHeight deja el resto del alto al panel de solución.
+func (m Model) priorityTopHeight() int {
+	bodyH := m.bodyHeight()
+	solutionH := m.solutionPanelHeight(bodyH)
+	if solutionH == 0 {
+		return bodyH
+	}
+	return max(bodyH-solutionH, 3)
+}
+
+// solutionPanelHeight ajusta el panel al contenido sin ahogar la fila superior.
+func (m Model) solutionPanelHeight(bodyH int) int {
+	if bodyH < 6 {
+		return 0
+	}
+	needed := len(m.solutionLines(max(m.width-4, 1))) + 3
+	minimum := min(5, max(bodyH-3, 3))
+	maximum := max(bodyH-7, 3)
+	if maximum < minimum {
+		maximum = minimum
+	}
+	return clamp(needed, minimum, maximum)
+}
+
+func (m Model) renderSolutionPanel(width, height int) string {
+	contentW := max(width-4, 1)
+	contentH := max(height-2, 1)
+	lines := []string{m.panelTitle(" Solución ", false, contentW)}
+	lines = append(lines, m.solutionLines(contentW)...)
+	return m.panel(width, height, false).Render(strings.Join(fill(lines, contentH, contentW), "\n"))
+}
+
+// priorityPanelWidths reparte la lista y el detalle con el mismo criterio.
+func (m Model) priorityPanelWidths() (int, int) {
 	leftW := clamp(int(float64(m.width)*0.56), 42, 58)
 	if m.width-leftW < 24 {
 		leftW = max(m.width-24, 20)
 	}
-	rightW := max(m.width-leftW, 20)
-
-	left := m.renderPriorityPanel(leftW, bodyH)
-	right := m.renderPriorityDetail(rightW, bodyH)
-	return lipgloss.JoinHorizontal(lipgloss.Top, left, right)
+	return leftW, max(m.width-leftW, 20)
 }
 
 type priorityRow struct {
@@ -301,8 +346,7 @@ func (m Model) renderPriorityDetail(width, height int) string {
 	contentH := max(height-2, 1)
 
 	title := " DETALLE "
-	candidate, ok := m.selectedCandidate()
-	if ok {
+	if candidate, ok := m.selectedCandidate(); ok {
 		if candidate.CVEID != "" {
 			title = " " + candidate.CVEID + " "
 		} else {
@@ -311,9 +355,20 @@ func (m Model) renderPriorityDetail(width, height int) string {
 	}
 
 	lines := []string{m.panelTitle(title, active, contentW)}
+	content := m.priorityDetailLines(contentW)
+	viewH := max(contentH-1, 1)
+	maxOffset := max(len(content)-viewH, 0)
+	offset := clamp(m.detailOffset, 0, maxOffset)
+	end := min(offset+viewH, len(content))
+	lines = append(lines, content[offset:end]...)
+
+	return m.panel(width, height, active).Render(strings.Join(fill(lines, contentH, contentW), "\n"))
+}
+
+func (m Model) priorityDetailLines(contentW int) []string {
+	candidate, ok := m.selectedCandidate()
 	if !ok {
-		lines = append(lines, styleMuted.Render("ningún hallazgo seleccionado"))
-		return m.panel(width, height, active).Render(strings.Join(fill(lines, contentH, contentW), "\n"))
+		return []string{styleMuted.Render("ningún hallazgo seleccionado")}
 	}
 
 	severity := severityLabel(candidate.Severity)
@@ -321,7 +376,7 @@ func (m Model) renderPriorityDetail(width, height int) string {
 	if severity == "S/D" {
 		badge = styleMuted.Render("sin dato")
 	}
-	lines = append(lines, styleTitle.Render(orDash(candidate.CVEID))+styleMuted.Render("  ·  ")+badge)
+	lines := []string{styleTitle.Render(orDash(candidate.CVEID)) + styleMuted.Render("  ·  ") + badge}
 	lines = append(lines, m.field("Acción", actionLabel(candidate.Action), contentW))
 	lines = append(lines, m.field("Triage", m.triageLabel(candidate.Key), contentW))
 	if candidate.Kind != priority.KindCVE {
@@ -359,8 +414,52 @@ func (m Model) renderPriorityDetail(width, height int) string {
 	lines = append(lines, "")
 	lines = append(lines, styleTitle.Render("Resumen"))
 	lines = append(lines, wrapText(candidate.Summary, contentW)...)
+	return lines
+}
 
-	return m.panel(width, height, active).Render(strings.Join(fill(lines, contentH, contentW), "\n"))
+// solutionLines arma el contenido del panel "Solución" para el hallazgo.
+func (m Model) solutionLines(width int) []string {
+	candidate, ok := m.selectedCandidate()
+	if !ok {
+		return []string{styleMuted.Render("ningún hallazgo seleccionado")}
+	}
+	plan, hasPlan := remediation.For(candidate, remediation.Env{
+		Family:  m.distro,
+		Backend: m.packageBackend,
+	})
+	if !hasPlan {
+		return []string{styleMuted.Render("sin recomendación disponible")}
+	}
+	lines := wrapText(plan.Summary, width)
+	for i, step := range plan.Steps {
+		lines = append(lines, stepLines(i+1, step, width)...)
+	}
+	return lines
+}
+
+// stepLines numera un paso y envuelve el comando con sangría de continuación.
+func stepLines(index int, step remediation.Step, width int) []string {
+	prefix := fmt.Sprintf("%d. ", index)
+	lines := make([]string, 0, 3)
+	wrapped := wrapText(step.Text, max(width-len(prefix), 1))
+	lines = append(lines, prefix+wrapped[0])
+	for _, line := range wrapped[1:] {
+		lines = append(lines, strings.Repeat(" ", len(prefix))+line)
+	}
+	if step.Command == "" {
+		return lines
+	}
+	commandIndent := "   "
+	commandWidth := max(width-len(commandIndent), 1)
+	commandLines := wrapText("$ "+step.Command, commandWidth)
+	for i, line := range commandLines {
+		if i == 0 {
+			lines = append(lines, commandIndent+line)
+			continue
+		}
+		lines = append(lines, strings.Repeat(" ", len(commandIndent)+2)+line)
+	}
+	return lines
 }
 
 func serviceLabel(candidate priority.Candidate) string {
@@ -779,8 +878,12 @@ func (m Model) footerLines() []string {
 		}
 	}
 
+	moveLabel := "mover"
+	if m.view == viewPriority && m.focus == focusDetail {
+		moveLabel = "desplazar"
+	}
 	pairs := [][2]string{
-		{"j/k", "mover"},
+		{"j/k", moveLabel},
 		{"tab", "panel"},
 		{"enter", "CVE"},
 		{"/", "filtrar"},
@@ -959,7 +1062,7 @@ func (m Model) renderHelp() string {
 	contentW := width - 4
 
 	rows := [][2]string{
-		{"j / k, ↑ / ↓", "mover en el panel activo"},
+		{"j / k, ↑ / ↓", "mover en el panel activo; el detalle se desplaza"},
 		{"tab", "cambiar entre lista y detalle"},
 		{"enter", "abrir el popup de la CVE seleccionada"},
 		{"esc", "cerrar popup, volver al panel o limpiar filtro"},
