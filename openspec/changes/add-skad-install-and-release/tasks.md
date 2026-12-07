@@ -66,7 +66,7 @@
   targets en `/tmp/opencode/dist`, empaquetar, descomprimir linux/amd64 en un
   directorio vacío y correr `./skad --version`, `./skad triage --json --db ...`
   y `./skad inventory --json --db ...`. Evidencia: salidas y `sha256sum -c`.
-- [ ] 3.4 Empujar el tag `v0.0.1` después del merge y verificar el pipeline.
+- [x] 3.4 Empujar el tag `v0.0.1` después del merge y verificar el pipeline.
   Evidencia: URL del pipeline y lista de artefactos (3 paquetes y
   `SHA256SUMS`). Sin tag no se marca.
 
@@ -89,5 +89,5 @@
 - [x] 5.1 `go test ./... -count=1`, `go vet ./...`, `gofmt -l .`,
   `bash -n scripts/run && bash -n scripts/install`, `git diff --check`.
 - [x] 5.2 `openspec validate add-skad-install-and-release --strict`.
-- [ ] 5.3 Un solo MR; el tag y el release se hacen después del merge. No
+- [x] 5.3 Un solo MR; el tag y el release se hacen después del merge. No
   archivar el change hasta que el pipeline del tag esté verde.
