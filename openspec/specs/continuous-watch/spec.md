@@ -9,20 +9,20 @@ resumen diario con el resto.
 
 ### Requirement: Modo watch con ciclos periódicos
 
-`tui watch` SHALL ejecutar un ciclo al arrancar y luego uno cada
+`skad watch` SHALL ejecutar un ciclo al arrancar y luego uno cada
 `WATCH_INTERVAL` (default `1h`), y SHALL aceptar `--once` para ejecutar un solo
 ciclo y salir con código 0. Cada ciclo SHALL guardar su escaneo en SQLite y
 calcular el diff contra el anterior con las mismas garantías de C5.
 
 #### Scenario: Un ciclo por intervalo
 
-- **WHEN** `tui watch` corre durante tres intervalos sin errores
+- **WHEN** `skad watch` corre durante tres intervalos sin errores
 - **THEN** se ejecutan cuatro ciclos (el inicial más tres)
 - **AND** cada ciclo deja un escaneo nuevo en SQLite
 
 #### Scenario: Una sola corrida
 
-- **WHEN** se ejecuta `tui watch --once`
+- **WHEN** se ejecuta `skad watch --once`
 - **THEN** se ejecuta exactamente un ciclo y el proceso sale con código 0
 
 #### Scenario: Intervalo inválido
@@ -141,7 +141,7 @@ Un valor inválido SHALL impedir el arranque con un mensaje accionable.
 
 #### Scenario: Sin canal
 
-- **WHEN** se ejecuta `tui watch` sin webhook ni syslog
+- **WHEN** se ejecuta `skad watch` sin webhook ni syslog
 - **THEN** el proceso falla al arrancar y explica que configure un canal
 
 #### Scenario: Flag sobre variable

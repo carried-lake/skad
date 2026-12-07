@@ -34,6 +34,60 @@ siempre que se ponga detrás de TLS (ver [Panel local](#panel-local)).
 El detalle funcional por área y las fuentes de datos están en
 [`docs/resumen.md`](docs/resumen.md).
 
+## Instalación
+
+El release publica `skad` y `skad-server` para linux/amd64, linux/arm64 y
+windows/amd64 desde el pipeline del tag (`vX.Y.Z`), junto a `SHA256SUMS`. El
+binario no necesita Go, bash ni el repositorio en la máquina destino: lleva el
+mapping curado embebido.
+
+### Linux
+
+Descargá `skad_<versión>_linux_amd64.tar.gz` (o `arm64`) y `SHA256SUMS` de los
+artefactos del pipeline del tag:
+
+```bash
+sha256sum -c --ignore-missing SHA256SUMS
+tar -xzf skad_<versión>_linux_amd64.tar.gz
+install -m 0755 skad skad-server ~/.local/bin/
+export PATH="$HOME/.local/bin:$PATH"
+skad --version
+```
+
+`skad` guarda su historial en `$XDG_DATA_HOME/api-noticias-y-cves/scans.db` o,
+sin esa variable, en `~/.local/share/api-noticias-y-cves/scans.db`.
+`skad-server` sigue exigiendo `DATABASE_URL` con Postgres.
+
+La demo (`--demo` y `--fixtures`) sigue leyendo `demo/`: ejecutala desde el
+repo o copiá esa carpeta junto al binario. El resto de los comandos no necesita
+el repositorio.
+
+### Windows (experimental)
+
+El soporte de Windows es **experimental** hasta completar la aceptación en
+hardware real (C10). No hay instalador: descomprimí
+`skad_<versión>_windows_amd64.zip` en una carpeta, agregala al `PATH` e invocá
+`skad.exe` (el mapping ya viaja dentro del binario).
+
+```powershell
+Expand-Archive skad_<versión>_windows_amd64.zip -DestinationPath "$env:LOCALAPPDATA\skad"
+$env:PATH = "$env:LOCALAPPDATA\skad;$env:PATH"
+skad.exe --version
+```
+
+### Desde el código (desarrollo)
+
+```bash
+./scripts/install              # compila y copia a ~/.local/bin
+./scripts/install /usr/local/bin --force
+SKAD_BIN_DIR=/opt/skad ./scripts/install
+```
+
+`./scripts/install [directorio] [--force]` compila `skad` y `skad-server` al
+directorio indicado, a `SKAD_BIN_DIR` o a `~/.local/bin`, en ese orden, y
+rechaza pisar un binario existente sin `--force`. Para ejecutar sin instalar,
+`./scripts/run` corre la TUI con `go run` y acepta los mismos subcomandos.
+
 ## Arranque rápido
 
 Requisitos: **Go 1.26 o superior** y un **Postgres** accesible (probado con
@@ -115,7 +169,7 @@ entorno del proceso. Las variables de entorno tienen prioridad sobre `.env`.
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` o `error`. Un valor desconocido impide arrancar. |
 | `LOG_DIR` | `logs` | Carpeta de logs rotados por día. |
 | `TUI_MIN_SEVERITY` | `alta` | Nivel mínimo de la TUI (`critica`, `alta`, `media`, `baja`, `todas`). `--min-severity` gana. |
-| `WATCH_INTERVAL` | `1h` | Intervalo entre ciclos de `tui watch`. Una duración inválida o no positiva impide arrancar. |
+| `WATCH_INTERVAL` | `1h` | Intervalo entre ciclos de `skad watch`. Una duración inválida o no positiva impide arrancar. |
 | `WATCH_SUMMARY_HOUR` | `8` | Hora local (0–23) del resumen diario. |
 | `WATCH_SHUTDOWN_TIMEOUT` | `10s` | Espera máxima del ciclo en curso al recibir SIGTERM/SIGINT. |
 | `WATCH_MAX_DELIVERIES` | `100` | Eventos pendientes que intenta entregar cada ciclo. |
@@ -224,30 +278,35 @@ go run ./cmd/server
 go build -o api ./cmd/server
 ./api
 
-# Comandos de demo sin base de datos
-go run ./cmd/tui inventory --fixtures
-go run ./cmd/tui --fixtures
-go run ./cmd/tui help
+# Comandos de demo sin base de datos (skad instalado; en desarrollo usá ./scripts/run)
+skad inventory --fixtures
+skad --fixtures
+skad --demo
+skad help
 
 # Detección nativa (host + contenedores soportados)
-go run ./cmd/tui inventory
-go run ./cmd/tui
+skad inventory
+skad
 
 # Historial local del escáner en un archivo explícito (opcional)
-go run ./cmd/tui inventory --fixtures --db /tmp/scan.db
+skad inventory --fixtures --db /tmp/scan.db
 
 # Vigilancia continua: un ciclo con fixtures y webhook local
-go run ./cmd/tui watch --once --fixtures \
+skad watch --once --fixtures \
   --webhook http://127.0.0.1:9000/hook --log /tmp/watch.log
 
 # Clasificar un hallazgo para que deje de alertar
-go run ./cmd/tui triage --set cve:apache2:CVE-2026-0001 \
+skad triage --set cve:apache2:CVE-2026-0001 \
   --state mitigado --note "parche pendiente"
-go run ./cmd/tui triage --json
+skad triage --json
 
 # Enriquecer CVEs viejas (requiere DATABASE_URL y usa NVD_API_KEY si existe)
 go run ./cmd/server backfill-cves --limit 100
 ```
+
+En desarrollo, `./scripts/run` reemplaza a `skad` y ejecuta desde el código con
+`go run`: `./scripts/run inventory --fixtures`, `./scripts/run --demo`,
+`./scripts/run watch --once`. No se enlaza en el `PATH`.
 
 Schedulers:
 
@@ -291,7 +350,7 @@ usa siempre el backend nativo.
 
 ### Windows nativo
 
-`cmd/tui` corre en Windows 10 22H2, Windows 11 y Windows Server 2019/2022/2025
+El escáner (`cmd/tui`) corre en Windows 10 22H2, Windows 11 y Windows Server 2019/2022/2025
 (x64 y ARM64) sin CGO. El descubrimiento es nativo, no remoto:
 
 - servicios Win32 en ejecución desde el Service Control Manager (SCM), con
@@ -305,10 +364,10 @@ usa siempre el backend nativo.
 Compilación y ejecución en una máquina Windows:
 
 ```powershell
-go build -o tui.exe ./cmd/tui
-.\tui.exe inventory --json
-.\tui.exe inventory --distro=windows
-.\tui.exe
+go build -o skad.exe ./cmd/tui
+.\skad.exe inventory --json
+.\skad.exe inventory --distro=windows
+.\skad.exe
 ```
 
 Permisos: servicios, software y puertos funcionan como usuario estándar en la
@@ -330,8 +389,8 @@ inventaría y muestra `—`; no se inventan conteos.
 Demo determinista en Linux/CI, sin comandos del host ni red:
 
 ```bash
-go run ./cmd/tui inventory --fixtures --distro=windows --json
-go run ./cmd/tui --fixtures --distro=windows
+./scripts/run inventory --fixtures --distro=windows --json
+./scripts/run --fixtures --distro=windows
 ```
 
 Usa `demo/windows-fixtures.json` y `demo/msrc-fixtures.json` con un host Windows
@@ -402,7 +461,7 @@ usa con un aviso y su fecha; sin caché la fuente queda como no disponible y no
 se presenta la ausencia de marcas como "sin alertas".
 
 ```bash
-go run ./cmd/tui inventory --fixtures --json \
+./scripts/run inventory --fixtures --json \
   | jq '.priority.actuar[] | select(.alerted) | {cve_id, alerts}'
 ```
 
@@ -473,7 +532,7 @@ entradas `scan` de ese host. Exige el mismo Bearer que las otras mutaciones y
 está disponible aunque `PANEL_ENABLED=false`.
 
 ```bash
-go run ./cmd/tui inventory --json --host=ci-web-01 > scan.json
+skad inventory --json --host=ci-web-01 > scan.json
 curl -sS -X POST http://127.0.0.1:8080/api/scans \
   -H "Authorization: Bearer $API_KEY" \
   -H "Content-Type: application/json" \
@@ -743,15 +802,15 @@ que explica cómo activarlo. Los endpoints de `/api/*` y `/health` no cambian.
 
 ## Vigilancia continua y Wazuh
 
-`tui watch` corre el escáner en segundo plano. Hace un ciclo al arrancar y luego
+`skad watch` corre el escáner en segundo plano. Hace un ciclo al arrancar y luego
 uno cada `WATCH_INTERVAL`. Cada ciclo guarda el escaneo en SQLite, compara con
 el anterior y avisa al SIEM; `--once` ejecuta un solo ciclo y sale.
 
 ```bash
-go run ./cmd/tui watch --once --fixtures --webhook http://127.0.0.1:9000/hook
+skad watch --once --fixtures --webhook http://127.0.0.1:9000/hook
 
 # Servicio continuo con syslog hacia Wazuh
-go run ./cmd/tui watch --syslog udp://wazuh.local:514
+skad watch --syslog udp://wazuh.local:514
 ```
 
 Reglas de aviso:
@@ -804,18 +863,18 @@ Webhook: `POST` con `Content-Type: application/json`, timeout de 10 s y
 RFC 5424 sobre `udp://` o `tcp://`, aplicación `scanner`, msgid `CVE_ACTUAR` o
 `RESUMEN` y el JSON como mensaje. La integración con el manager está en
 [`docs/wazuh.md`](docs/wazuh.md) y el ejemplo de servicio en
-[`deploy/systemd/tui-watch.service`](deploy/systemd/tui-watch.service).
+[`deploy/systemd/skad-watch.service`](deploy/systemd/skad-watch.service).
 
 ### Triage
 
-`tui triage` lista y cambia el estado de un hallazgo. Los estados son `nuevo`,
+`skad triage` lista y cambia el estado de un hallazgo. Los estados son `nuevo`,
 `en_revision`, `mitigado` y `riesgo_aceptado`; se aceptan mayúsculas, espacios y
 guiones bajos.
 
 ```bash
-go run ./cmd/tui triage
-go run ./cmd/tui triage --set telnet-23 --state riesgo_aceptado --note "red interna"
-go run ./cmd/tui triage --json
+skad triage
+skad triage --set telnet-23 --state riesgo_aceptado --note "red interna"
+skad triage --json
 ```
 
 `nuevo` alerta de inmediato y aparece en el resumen; `en_revision` solo aparece
@@ -871,7 +930,7 @@ El job se llama `checks`. Un archivo sin `gofmt` hace fallar el pipeline, y
 
 - La API escribe JSON a **stdout** y a `LOG_DIR/app-YYYY-MM-DD.log`.
 - La TUI escribe solo a `LOG_DIR/tui.log` para no romper la interfaz.
-- `tui watch` escribe a `logs/watch.log` (o `--log`) para no mezclar los ciclos
+- `skad watch` escribe a `logs/watch.log` (o `--log`) para no mezclar los ciclos
   con la salida estándar.
 - Cada request se registra con método, ruta, status y duración.
 
@@ -903,7 +962,8 @@ internal/catalog/           catálogo JSON de CVEs (demo)
 internal/catalog/postgres/  backend Postgres del catálogo (servidor)
 internal/tui/               interfaz de terminal (demo)
 migrations/                 esquema sqlx (up/down)
-deploy/systemd/             unidad de ejemplo para `tui watch`
+deploy/systemd/             unidad de ejemplo para `skad watch`
+scripts/                    run (go run en desarrollo) e install (compila e instala)
 docs/                       demo, Wazuh, revisiones e historial de cerrados
 ```
 
@@ -911,13 +971,14 @@ docs/                       demo, Wazuh, revisiones e historial de cerrados
 
 ### Lanzador `skad`
 
-`scripts/skad` evita memorizar comandos. Para dejarlo en el `PATH`:
+`skad` es el binario instalado; en desarrollo, `./scripts/run` ejecuta el mismo
+código con `go run`. Para instalar (ver [Instalación](#instalación)):
 
 ```bash
-ln -sf "$PWD/scripts/skad" ~/.local/bin/skad
+./scripts/install          # compila skad y skad-server en ~/.local/bin
 ```
 
-Uso:
+Uso con el binario instalado:
 
 ```bash
 skad --run                 # TUI con el backend nativo (dpkg o pacman)
@@ -925,22 +986,29 @@ skad --demo                # TUI con el host Debian de fixtures
 skad --inventory --json    # inventario JSON
 skad --watch --once        # una corrida de vigilancia (requiere webhook/syslog)
 skad --triage --json       # estados de triage
+skad --version             # versión inyectada en el build (dev sin tag)
 ```
+
+En desarrollo, reemplazá `skad` por `./scripts/run`: acepta los mismos
+subcomandos y flags, pero no se enlaza en el `PATH` con el nombre `skad`.
+
+Tutorial paso a paso, de la demo al triage y la vigilancia:
+[`docs/tutorial-skad.md`](docs/tutorial-skad.md).
 
 `skad --run` detecta la familia y usa el backend nativo: `dpkg` en Debian,
 `pacman` en Arch/CachyOS y derivadas. Ya no hay fallback automático a la demo:
 si el backend falla, la TUI sigue con systemd, puertos y contenedores, muestra
 un aviso y deja las versiones vacías. `skad --demo` es la única forma de pedir
 el host sintético y solo agrega `--fixtures`; ya no se necesitan stubs en el
-`PATH` ni `scripts/demo-stubs`. También podés llamar `go run ./cmd/tui`
-directamente, con `--distro=debian|arch` si querés forzar la familia.
+`PATH` ni `scripts/demo-stubs`. En desarrollo, `./scripts/run` ejecuta desde el
+código con `go run`, con `--distro=debian|arch` si querés forzar la familia.
 
 Con `--fixtures` no necesita base de datos ni red, y el resultado es idéntico
 en Arch, Debian o macOS:
 
 ```bash
-go run ./cmd/tui --fixtures
-go run ./cmd/tui inventory --fixtures
+skad --fixtures
+skad inventory --fixtures
 ```
 
 La demo descubre servicios `systemd` y contenedores, los cruza contra
