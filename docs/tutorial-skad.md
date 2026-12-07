@@ -14,11 +14,11 @@ triage. Solo el servidor del paso 8 pide una base Postgres.
 - El repo clonado, porque la demo lee `demo/`.
 - Una terminal interactiva para la TUI y otra para el receptor de syslog.
 
-Si no querés instalar nada, reemplazá `skad` por `./scripts/run` en todos los
+Si no quieres instalar nada, reemplaza `skad` por `./scripts/run` en todos los
 comandos: ejecuta el mismo código con `go run`, acepta los mismos subcomandos y
 no deja un binario en el `PATH`.
 
-Para que las pruebas no ensucien tu historial real, trabajá con una base
+Para que las pruebas no ensucien tu historial real, trabaja con una base
 aparte:
 
 ```bash
@@ -104,7 +104,8 @@ Teclas que vas a usar:
 
 | Tecla | Acción |
 | --- | --- |
-| `j` / `k` o flechas | moverte en el panel activo |
+| `j` / `k` o flechas | moverte en el panel activo; con el foco en el detalle, desplazar el contenido |
+| `pgup` / `pgdown`, `home` / `end` | desplazar el detalle cuando tiene el foco |
 | `tab` | cambiar entre lista y detalle |
 | `enter` | abrir el popup de la CVE o el hallazgo |
 | `esc` | cerrar el popup, volver al panel o limpiar el filtro |
@@ -121,9 +122,17 @@ La ayuda recuerda la leyenda importante: `0/N` significa «0 afectan de N
 revisadas en este catálogo», no «servicio seguro». Un `—` significa que no hay
 catálogo o fuente para ese servicio.
 
+El detalle del hallazgo seleccionado muestra su resumen y, en un panel propio a
+todo el ancho debajo de la lista y el detalle, la sección **Solución** con los
+pasos de remediación y comandos de referencia según la familia del host. Ese
+panel está siempre visible: no hace falta mover el foco ni desplazar nada. Si
+el detalle no cabe completo, pasa el foco con `tab` y usa `j`/`k` o
+`pgup`/`pgdown` para desplazarlo; el footer cambia a `j/k desplazar` cuando el
+detalle tiene el foco.
+
 **Aprendido:** `skad demo` es la forma corta de abrir la TUI con fixtures
 (equivale a `skad tui --fixtures`); ya no hace falta preparar stubs ni
-variables de entorno. La demo lee `demo/`, así que ejecutala desde la raíz del
+variables de entorno. La demo lee `demo/`, así que ejecútala desde la raíz del
 repo o desde una carpeta que contenga `demo/`.
 
 ## 3. Abrir la TUI contra tu máquina
@@ -142,7 +151,7 @@ Las respuestas se cachean 24 horas en el SQLite local; sin red se usa el caché
 aunque esté vencido. Si tampoco hay caché, los conteos quedan en `—` con un
 aviso, nunca en `0`.
 
-Si querés forzar otra familia sobre el mismo host:
+Si quieres forzar otra familia sobre el mismo host:
 
 ```bash
 skad tui --distro=debian --db "$SKAD_HOST"
@@ -279,7 +288,7 @@ cve:CVE-2007-2446:samba	ALTA
 
 Con el umbral por defecto (`ALTA`) la lista priorizada esconde lo que queda por
 debajo; `hidden` resume cuánto estás ocultando. Algunos hallazgos sin severidad
-pueden aparecer igual si KEV o EPSS los promueven. Para ver todo agregá
+pueden aparecer igual si KEV o EPSS los promueven. Para ver todo agrega
 `--min-severity todas`.
 
 **Aprendido:** la clave no se inventa. Siempre sale del inventario y es la que
@@ -328,7 +337,7 @@ Qué hace cada estado en la vigilancia:
 El estado vive en el mismo SQLite que el historial. `--db` sirve para aislar
 una prueba; sin ese flag se escribe en el archivo por defecto. El triage no
 valida la clave contra el inventario: si copiás mal un nombre, el estado se
-guarda igual y no silencia nada. Sacá la clave del JSON o del detalle de la TUI.
+guarda igual y no silencia nada. Saca la clave del JSON o del detalle de la TUI.
 
 **Aprendido:** el triage es una nota persistente por clave, no una edición del
 inventario ni del catálogo.
@@ -348,7 +357,7 @@ while True:
 "
 ```
 
-En la primera terminal, ejecutá un solo ciclo con una base propia para la
+En la primera terminal, ejecuta un solo ciclo con una base propia para la
 vigilancia:
 
 ```bash
@@ -390,7 +399,7 @@ Reglas que conviene retener:
 - `mitigado` y `riesgo_aceptado` no generan avisos; `en_revision` solo aparece
   en el resumen.
 
-Para ver el efecto del triage, usá una base nueva con el hallazgo ya
+Para ver el efecto del triage, usa una base nueva con el hallazgo ya
 silenciado:
 
 ```bash
@@ -419,7 +428,7 @@ skad watch --fixtures --syslog udp://127.0.0.1:5514 \
 ```
 
 Al recibir `SIGINT` o `SIGTERM` deja de programar, espera el ciclo en curso
-hasta `WATCH_SHUTDOWN_TIMEOUT` (10 s por defecto) y sale limpio. También podés
+hasta `WATCH_SHUTDOWN_TIMEOUT` (10 s por defecto) y sale limpio. También puedes
 entregar por webhook:
 
 ```bash
@@ -459,7 +468,7 @@ Con `PANEL_ENABLED=true`, `API_KEY` es obligatoria y `/` pide login. Si vas a
 exponerlo fuera de loopback, ponelo detrás de TLS y activá
 `PANEL_COOKIE_SECURE=true`.
 
-**Aprendido:** el escáner y el servidor son binarios distintos; podés usar
+**Aprendido:** el escáner y el servidor son binarios distintos; puedes usar
 `skad` durante semanas sin levantar la API.
 
 ## Limpiar lo que dejó la práctica
@@ -472,20 +481,20 @@ rm -f /tmp/opencode/skad-host.db /tmp/opencode/skad-practica.db \
 
 Si en algún momento corriste comandos sin `--db`, el historial real quedó en
 `~/.local/share/api-noticias-y-cves/scans.db` (o `$XDG_DATA_HOME/...`).
-Borralo solo si querés perder también el diff y el triage de tu máquina.
+Bórralo solo si quieres perder también el diff y el triage de tu máquina.
 
 ## Problemas comunes
 
 | Síntoma | Causa y salida |
 | --- | --- |
-| `skad: orden no encontrada` o `command not found` | `~/.local/bin` no está en el `PATH`, o hay un symlink roto en el destino; comprobá `command -v skad` y reinstalá con `./scripts/install --force` |
+| `skad: orden no encontrada` o `command not found` | `~/.local/bin` no está en el `PATH`, o hay un symlink roto en el destino; comprueba `command -v skad` y reinstala con `./scripts/install --force` |
 | `comando desconocido: bogus` | El subcomando no existe; imprime la ayuda y sale con código 2 |
-| `install: … ya existe; usá --force para reemplazarlo` | Hay otro binario en el destino; agregá `--force` o instalá en otro directorio |
+| `install: … ya existe; usa --force para reemplazarlo` | Hay otro binario en el destino; agrega `--force` o instala en otro directorio |
 | `error: config: watch necesita WATCH_WEBHOOK_URL o WATCH_SYSLOG_ADDR` | Falta `--webhook` o `--syslog` |
 | `error: triage: estado inválido "..."` | Usá `nuevo`, `en_revision`, `mitigado` o `riesgo_aceptado` |
 | `error: discovery: leer fixtures demo/host-fixtures.json: ...` | Ejecutá desde la raíz del repo o desde una carpeta con `demo/` |
-| `invalid go version '1.26.0'` | Hay un `go` viejo en el `PATH` (a veces `gccgo`); instalá Go 1.26+ |
-| `error: bubbletea: ... /dev/tty` | No hay TTY; en CI usá `skad inventory --json` |
+| `invalid go version '1.26.0'` | Hay un `go` viejo en el `PATH` (a veces `gccgo`); instala Go 1.26+ |
+| `error: bubbletea: ... /dev/tty` | No hay TTY; en CI usa `skad inventory --json` |
 | `aviso: SSH: no se pudo leer .../authorized_keys` | Corré como el usuario dueño o aceptá la revisión de SSH incompleta |
 | `exit status 1` después de un error de `skad` | El mensaje real está en la línea anterior; `./scripts/run` además propaga el código de `go run` |
 

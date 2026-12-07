@@ -121,6 +121,18 @@ marcada como incompleta con un aviso; nunca se presenta como “sin hallazgos”
   muestran aunque estén bajo el umbral.
 - Teclas principales: `v` inventario, `n` diff, `r` recargar, `/` filtrar, `?`
   ayuda.
+- La vista priorizada muestra un panel **Solución** a todo el ancho, debajo de
+  los paneles de hallazgos y detalle, con el resumen y los pasos de remediación
+  del hallazgo seleccionado. Está siempre visible, sin mover el foco. Los
+  comandos son de referencia: la TUI no ejecuta nada ni edita archivos del
+  sistema.
+- La guía cubre CVEs con versión corregida en Debian/Ubuntu (`apt`), Arch
+  (`pacman -Syu`, actualización completa) y Windows/MSRC (KB o build y Windows
+  Update), CVEs sin versión publicada (aviso del proveedor y mitigación) y los
+  hallazgos de Telnet, SSH sin uso y servicios en todas las interfaces.
+- Con el foco en el detalle, `tab` + `j`/`k`, `pgup`/`pgdown`, `home` o `end`
+  desplazan su contenido cuando no cabe completo. El footer muestra
+  `j/k desplazar` cuando el foco está en el detalle.
 
 ### Historial y diff
 
