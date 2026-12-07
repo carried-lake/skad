@@ -13,6 +13,13 @@ type Product struct {
 	CPE     string
 }
 
+// Reference es una referencia publicada por NVD para un CVE.
+type Reference struct {
+	URL    string
+	Source string
+	Tags   []string
+}
+
 type CVE struct {
 	ID           string
 	Description  string
@@ -20,6 +27,7 @@ type CVE struct {
 	Vendor       string
 	Product      string
 	Products     []Product
+	References   []Reference
 	CVSSScore    *float64
 	CVSSVector   string
 	Published    time.Time
@@ -39,6 +47,13 @@ type cve struct {
 	Metrics        metrics         `json:"metrics"`
 	Configurations []configuration `json:"configurations"`
 	Affected       []affected      `json:"affected"`
+	References     []referenceJSON `json:"references"`
+}
+
+type referenceJSON struct {
+	URL    string   `json:"url"`
+	Source string   `json:"source"`
+	Tags   []string `json:"tags"`
 }
 
 type description struct {
@@ -103,11 +118,29 @@ func mapCVE(c cve) CVE {
 		Vendor:       vendor,
 		Product:      product,
 		Products:     products,
+		References:   mapReferences(c.References),
 		CVSSScore:    score,
 		CVSSVector:   vector,
 		Published:    parseTime(c.Published),
 		LastModified: parseTime(c.LastModified),
 	}
+}
+
+// mapReferences conserva las referencias con URL y copia sus etiquetas.
+func mapReferences(refs []referenceJSON) []Reference {
+	out := make([]Reference, 0, len(refs))
+	for _, ref := range refs {
+		refURL := strings.TrimSpace(ref.URL)
+		if refURL == "" {
+			continue
+		}
+		out = append(out, Reference{
+			URL:    refURL,
+			Source: strings.TrimSpace(ref.Source),
+			Tags:   append([]string(nil), ref.Tags...),
+		})
+	}
+	return out
 }
 
 func englishDescription(descs []description) string {

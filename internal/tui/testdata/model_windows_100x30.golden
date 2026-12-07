@@ -16,15 +16,15 @@ Fuentes: MSRC 2026-12-06
 │                                                      ││ Catálogo (msrc): CRÍTICA                 │
 │                                                      ││ KEV: sin datos                           │
 │                                                      ││ EPSS: sin datos                          │
-│                                                      ││ CSIRT Chile: sin datos                   │
-│                                                      ││                                          │
 ╰──────────────────────────────────────────────────────╯╰──────────────────────────────────────────╯
-╭──────────────────────────────────────────────────────────────────────────────────────────────────╮
-│  Solución                                                                                        │
-│ Aplicar la actualización KB5000001 en windows.                                                   │
-│ 1. Instala la actualización acumulativa KB5000001 desde Windows Update.                          │
-│ 2. Confirma el build instalado y reinicia el equipo.                                             │
-│ 3. Volvé a escanear con r para confirmar que la CVE ya no aparece.                               │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────╮╭──────────────────────────────────────────╮
+│  Solución                                            ││  Contexto                                │
+│ Aplicar la actualización KB5000001 en windows.       ││ contexto externo no configurado          │
+│ 1. Instala la actualización acumulativa KB5000001    ││                                          │
+│    desde Windows Update.                             ││                                          │
+│ 2. Confirma el build instalado y reinicia el equipo. ││                                          │
+│ 3. Volvé a escanear con r para confirmar que la CVE  ││                                          │
+│    ya no aparece.                                    ││                                          │
+╰──────────────────────────────────────────────────────╯╰──────────────────────────────────────────╯
 [j/k] mover  [tab] panel  [enter] CVE  [/] filtrar  [a] todas  [s] severidad  [v] vista             
 [n] novedades  [r] recargar  [?] ayuda  [q] salir                                                   

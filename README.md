@@ -943,6 +943,7 @@ internal/config/            carga y defaults de variables de entorno
 internal/handlers/          endpoints HTTP, auth, paginación, syncs
 internal/hackernews/        cliente de Hacker News con rate limit
 internal/nvd/               cliente de NVD y mapeo de CVEs
+internal/cvecontext/        contexto externo por CVE: HN y referencias NVD con caché local
 internal/models/            modelos JSON/DB
 internal/supabase/          pool de pgx
 internal/log/               slog JSON con rotación diaria

@@ -43,10 +43,13 @@ type Options struct {
 	MinSeverity   priority.Level
 	EPSSThreshold float64
 	Triage        map[string]store.TriageEntry
+	// Context carga HN y NVD por CVE; nil deja el panel sin configuración.
+	Context ContextLoader
 }
 
 type resources struct {
 	bundle *inventory.Bundle
+	cancel context.CancelFunc
 }
 
 // Model es el estado completo de la TUI. Update devuelve copias para que las
@@ -100,6 +103,10 @@ type Model struct {
 	popupScroll int
 	help        bool
 
+	contexts      map[string]contextState
+	contextSeq    int
+	contextCancel context.CancelFunc
+
 	res *resources
 }
 
@@ -121,6 +128,7 @@ func NewModel(ctx context.Context, opts Options) Model {
 		epssThreshold: threshold,
 		triage:        opts.Triage,
 		view:          viewPriority,
+		contexts:      map[string]contextState{},
 		res:           &resources{},
 	}
 }
@@ -132,6 +140,13 @@ func (m Model) Init() tea.Cmd {
 
 // Close libera los recursos de la carga. Es idempotente.
 func (m Model) Close() {
+	if m.res != nil && m.res.cancel != nil {
+		m.res.cancel()
+		m.res.cancel = nil
+	}
+	if m.contextCancel != nil {
+		m.contextCancel()
+	}
 	if m.res == nil || m.res.bundle == nil {
 		return
 	}

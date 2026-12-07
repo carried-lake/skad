@@ -30,7 +30,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.res.bundle = msg.bundle
 		m = m.withInventory(msg.bundle)
-		return m, m.catalogCommand()
+		m, contextCmd := m.requestContext()
+		return m, tea.Batch(m.catalogCommand(), contextCmd)
+
+	case contextMsg:
+		return m.handleContextMsg(msg)
 
 	case cvesMsg:
 		m.cves = msg.cves
@@ -160,11 +164,16 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.focus = focusServices
 		m = m.clamp()
 	case "s":
+		before, hadBefore := m.selectedCandidate()
 		m.level = m.level.Next()
 		m.priorityCursor = 0
 		m.priorityOffset = 0
 		m.detailOffset = 0
 		m = m.classify()
+		after, hasAfter := m.selectedCandidate()
+		if hasAfter && (!hadBefore || after.Key != before.Key) {
+			return m.requestContext()
+		}
 	case "/":
 		if m.view == viewInventory {
 			m.filtering = true
@@ -182,7 +191,8 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "r":
 		m.loading = true
 		m.err = nil
-		return m, refreshCmd(m.ctx, m.opts.Inventory)
+		m, contextCmd := m.requestContext()
+		return m, tea.Batch(refreshCmd(m.ctx, m.opts.Inventory), contextCmd)
 	case "tab":
 		if m.focus == focusServices {
 			m.focus = focusDetail
@@ -195,7 +205,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			if m.focus == focusDetail {
 				m = m.scrollDetail(-1)
 			} else {
-				m = m.movePriority(-1)
+				return m.movePriorityWithContext(-1)
 			}
 		} else {
 			m = m.move(-1)
@@ -205,7 +215,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			if m.focus == focusDetail {
 				m = m.scrollDetail(1)
 			} else {
-				m = m.movePriority(1)
+				return m.movePriorityWithContext(1)
 			}
 		} else {
 			m = m.move(1)
@@ -215,7 +225,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			if m.focus == focusDetail {
 				m = m.scrollDetail(-m.detailPage())
 			} else {
-				m = m.movePriority(-m.priorityPanelRows())
+				return m.movePriorityWithContext(-m.priorityPanelRows())
 			}
 		}
 	case "pgdown":
@@ -223,7 +233,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			if m.focus == focusDetail {
 				m = m.scrollDetail(m.detailPage())
 			} else {
-				m = m.movePriority(m.priorityPanelRows())
+				return m.movePriorityWithContext(m.priorityPanelRows())
 			}
 		}
 	case "home":
@@ -231,7 +241,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			if m.focus == focusDetail {
 				m.detailOffset = 0
 			} else {
-				m = m.movePriority(-len(m.visibleCandidates()))
+				return m.movePriorityWithContext(-len(m.visibleCandidates()))
 			}
 		}
 	case "end":
@@ -239,7 +249,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			if m.focus == focusDetail {
 				m.detailOffset = m.detailMaxScroll()
 			} else {
-				m = m.movePriority(len(m.visibleCandidates()))
+				return m.movePriorityWithContext(len(m.visibleCandidates()))
 			}
 		}
 	case "enter":

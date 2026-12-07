@@ -15,16 +15,16 @@ Fuentes: —
 │                                                      ││ Fuentes                                  │
 │                                                      ││ Catálogo (apache2): ALTA                 │
 │                                                      ││ KEV: sin datos                           │
-│                                                      ││ EPSS: sin datos                          │
 ╰──────────────────────────────────────────────────────╯╰──────────────────────────────────────────╯
-╭──────────────────────────────────────────────────────────────────────────────────────────────────╮
-│  Solución                                                                                        │
-│ Actualizar apache2 a 2.4.67-1.                                                                   │
-│ 1. Actualiza el paquete.                                                                         │
-│    $ sudo apt install --only-upgrade apache2                                                     │
-│ 2. Verifica la versión instalada.                                                                │
-│    $ dpkg-query -W -f='${Version}' apache2                                                       │
-│ 3. Reinicia el servicio afectado y vuelve a escanear con r.                                      │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────╮╭──────────────────────────────────────────╮
+│  Solución                                            ││  Contexto                                │
+│ Actualizar apache2 a 2.4.67-1.                       ││ contexto externo no configurado          │
+│ 1. Actualiza el paquete.                             ││                                          │
+│    $ sudo apt install --only-upgrade apache2         ││                                          │
+│ 2. Verifica la versión instalada.                    ││                                          │
+│    $ dpkg-query -W -f='${Version}' apache2           ││                                          │
+│ 3. Reinicia el servicio afectado y vuelve a escanear ││                                          │
+│    con r.                                            ││                                          │
+╰──────────────────────────────────────────────────────╯╰──────────────────────────────────────────╯
 [j/k] mover  [tab] panel  [enter] CVE  [/] filtrar  [a] todas  [s] severidad  [v] vista             
 [n] novedades  [r] recargar  [?] ayuda  [q] salir                                                   

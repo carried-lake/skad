@@ -114,7 +114,7 @@ Teclas que vas a usar:
 | `s` | rotar severidad mínima: crítica → alta → media → baja → todas |
 | `v` | alternar hallazgos priorizados e inventario por servicio |
 | `n` | ver las novedades del último diff |
-| `r` | volver a descubrir y recargar el catálogo |
+| `r` | volver a descubrir, recargar el catálogo y refrescar el contexto |
 | `?` | ayuda |
 | `q` | salir |
 
@@ -122,13 +122,19 @@ La ayuda recuerda la leyenda importante: `0/N` significa «0 afectan de N
 revisadas en este catálogo», no «servicio seguro». Un `—` significa que no hay
 catálogo o fuente para ese servicio.
 
-El detalle del hallazgo seleccionado muestra su resumen y, en un panel propio a
-todo el ancho debajo de la lista y el detalle, la sección **Solución** con los
-pasos de remediación y comandos de referencia según la familia del host. Ese
-panel está siempre visible: no hace falta mover el foco ni desplazar nada. Si
-el detalle no cabe completo, pasa el foco con `tab` y usa `j`/`k` o
-`pgup`/`pgdown` para desplazarlo; el footer cambia a `j/k desplazar` cuando el
-detalle tiene el foco.
+El detalle del hallazgo seleccionado muestra su resumen y, debajo de la lista y
+el detalle, dos paneles con el mismo alto: **Solución** a la izquierda con los
+pasos de remediación y comandos de referencia según la familia del host, y
+**Contexto** a la derecha con las menciones de Hacker News (puntos, comentarios y
+fecha) y las referencias de NVD (origen y etiquetas) de la CVE. Ambos están
+siempre visibles: no hace falta mover el foco ni desplazar nada. El contexto se
+carga en segundo plano y se guarda 24 horas en el SQLite local; si la red falla,
+la TUI muestra la copia guardada con su fecha y un aviso, o "no disponible" si no
+hay caché. Los hallazgos sin CVE indican "sin contexto externo", y `r` vuelve a
+consultar la selección actual. La demo lee `demo/cve-context.json`, así que el
+contenido aparece incluso sin red. Si el detalle no cabe completo, pasa el foco
+con `tab` y usa `j`/`k` o `pgup`/`pgdown` para desplazarlo; el footer cambia a
+`j/k desplazar` cuando el detalle tiene el foco.
 
 **Aprendido:** `skad demo` es la forma corta de abrir la TUI con fixtures
 (equivale a `skad tui --fixtures`); ya no hace falta preparar stubs ni
