@@ -1,45 +1,104 @@
-# Tutorial: del primer `skad` a la primera vigilancia
+# Tutorial: de cero a la primera vigilancia con `skad`
 
-Recorrido guiado en siete pasos para usar `skad`: ver la TUI con datos
-fijos, leer el inventario real, clasificar un hallazgo y dejar una corrida de
-vigilancia funcionando. Cada paso indica el comando, qué mirar y qué queda
-aprendido.
+En unos 15 minutos vas a instalar `skad`, recorrer la TUI con datos fijos,
+leer el inventario de tu máquina, clasificar un hallazgo y dejar una corrida de
+vigilancia entregando eventos. Cada paso trae el comando, qué mirar y qué te
+llevás.
 
-Esto no reemplaza la referencia de flags ni las explicaciones del
-[`README.md`](../README.md#instalación); solo muestra el orden en que conviene
-usarlos.
+El escáner no necesita Postgres: usa un SQLite local para el historial y el
+triage. Solo el servidor del paso 8 pide una base Postgres.
 
-Requisitos: Go 1.26 o superior y el repo clonado para instalar o ejecutar desde
-el código. El escáner no necesita Postgres; solo `skad-server` lo requiere.
+## Antes de empezar
 
-## Paso 0: instalar `skad`
+- Go 1.26 o superior si vas a compilar desde el código.
+- El repo clonado, porque la demo lee `demo/`.
+- Una terminal interactiva para la TUI y otra para el receptor de syslog.
+
+Si no querés instalar nada, reemplazá `skad` por `./scripts/run` en todos los
+comandos: ejecuta el mismo código con `go run`, acepta los mismos subcomandos y
+no deja un binario en el `PATH`.
+
+Para que las pruebas no ensucien tu historial real, trabajá con una base
+aparte:
+
+```bash
+export SKAD_HOST=/tmp/opencode/skad-host.db
+export SKAD_PRACTICA=/tmp/opencode/skad-practica.db
+```
+
+Sin `--db`, el historial vive en
+`~/.local/share/api-noticias-y-cves/scans.db` (o `$XDG_DATA_HOME/...`). Las
+prácticas con fixtures usan `$SKAD_PRACTICA` y las lecturas de tu host usan
+`$SKAD_HOST`, para que los diffs de uno y otro no se mezclen.
+
+### Subcomandos y alias
+
+| Subcomando | Alias equivalente |
+| --- | --- |
+| `skad tui` | `skad`, `skad --run` |
+| `skad demo` | `skad --demo` |
+| `skad inventory` | `skad --inventory` |
+| `skad triage` | `skad --triage` |
+| `skad watch` | `skad --watch` |
+| `skad version` | `skad --version` |
+| `skad help` | `skad --help` |
+
+Los ejemplos usan los subcomandos porque se leen mejor; los alias hacen lo
+mismo.
+
+## 1. Instalar `skad`
 
 ```bash
 ./scripts/install
-skad --version
-skad --help
+skad version
+skad help
 ```
 
-`./scripts/install` compila `skad` y `skad-server` y los copia a `~/.local/bin`
-(o a `SKAD_BIN_DIR`, o al directorio que pases como argumento). Avisa si el
-destino no está en `PATH` y se niega a pisar un binario existente sin `--force`.
+Salida esperada de la instalación:
 
-Si preferís no instalar nada, `./scripts/run` ejecuta la TUI desde el código con
-`go run` y acepta los mismos subcomandos (`./scripts/run --demo`,
-`./scripts/run inventory --fixtures`). No se enlaza en el `PATH` con el nombre
-`skad`, así que nunca hay dos programas homónimos.
+```text
+instalado skad <versión> en /home/<usuario>/.local/bin
+```
 
-## Paso 1: la pantalla que no depende de tu máquina
+La versión sale de `git describe`; sin tags aparece `skad dev`. El instalador
+compila `skad` y `skad-server` con CGO desactivado y los copia al directorio
+que le pases; si no indicás ninguno, usa `SKAD_BIN_DIR` y, si tampoco está
+definido, `~/.local/bin`. Si el destino no está en el `PATH`, lo avisa. Si ya
+hay un binario con ese nombre, se niega a pisarlo salvo que agregues `--force`:
 
 ```bash
-skad --demo
+./scripts/install /usr/local/bin --force
+SKAD_BIN_DIR=/opt/skad ./scripts/install
 ```
 
-Es la TUI con el host sintético de `demo/` (`snapshot=2026-12-03`) y sin red, sin
-Postgres y sin permisos especiales. Esperá cuatro servicios, `0/261` en
-`apache2` y `—` en `ssh`. La demo lee `demo/`, así que ejecutala desde el repo
-(o copiá esa carpeta junto al binario); fuera del repo el resto de los comandos
-sigue funcionando con el mapping embebido.
+`skad help` imprime los subcomandos y los flags principales. `skad version`
+sirve para confirmar que estás ejecutando el binario recién instalado y no otro
+del `PATH`. Si `~/.local/bin/skad` era un symlink viejo o roto, `--force` lo
+reemplaza por el binario compilado.
+
+## 2. Ver la demo sin tocar tu host
+
+```bash
+cd /ruta/al/repo
+skad demo --db "$SKAD_PRACTICA"
+```
+
+La demo usa el host sintético de `demo/` y el catálogo de fixtures. No toca
+systemd, no ejecuta `dpkg` ni `pacman`, no consulta la red y no abre Postgres.
+La cabecera debería parecerse a esto:
+
+```text
+INVENTARIO LOCAL  ·  <tu-host>
+1 actuar · 12 revisar · severidad ≥ ALTA · 4 exposición
+snapshot 2026-12-03 (fixtures) · fixtures/debian
+Fuentes: KEV 2026-12-03 · EPSS 2026-12-04 · CSIRT 2026-12-01
+```
+
+Sobre la lista priorizada, `v` cambia al inventario por servicio y la cabecera
+pasa a mostrar `4/5 relevantes · 0 afectan · 576 revisadas`. Ahí vas a ver
+`apache2` en `0/261` y `ssh` en `—`: el primero tiene 261 CVEs revisadas y
+ninguna afecta la versión instalada; el segundo no tiene catálogo para su
+producto, así que no se inventa un cero.
 
 Teclas que vas a usar:
 
@@ -47,124 +106,237 @@ Teclas que vas a usar:
 | --- | --- |
 | `j` / `k` o flechas | moverte en el panel activo |
 | `tab` | cambiar entre lista y detalle |
-| `enter` | abrir el popup de la CVE |
-| `/` | filtrar por nombre o producto |
-| `a` | alternar relevantes / todas |
-| `s` | rotar severidad mínima |
-| `v` | alternar prioridad / inventario por servicio |
-| `n` | ver novedades del último diff |
-| `r` | volver a descubrir |
+| `enter` | abrir el popup de la CVE o el hallazgo |
+| `esc` | cerrar el popup, volver al panel o limpiar el filtro |
+| `/` | filtrar por nombre o producto (vista inventario) |
+| `a` | alternar relevantes / todas (vista inventario) |
+| `s` | rotar severidad mínima: crítica → alta → media → baja → todas |
+| `v` | alternar hallazgos priorizados e inventario por servicio |
+| `n` | ver las novedades del último diff |
+| `r` | volver a descubrir y recargar el catálogo |
 | `?` | ayuda |
 | `q` | salir |
 
-Recordá la leyenda de la propia ayuda: `0/N` significa «0 afectan de N
-revisadas en este catálogo», no «servicio seguro».
+La ayuda recuerda la leyenda importante: `0/N` significa «0 afectan de N
+revisadas en este catálogo», no «servicio seguro». Un `—` significa que no hay
+catálogo o fuente para ese servicio.
 
-**Aprendido:** `--demo` es la única forma de pedir la demo Debian; ya no hace
-falta preparar nada en el `PATH`.
+**Aprendido:** `skad demo` es la forma corta de abrir la TUI con fixtures
+(equivale a `skad tui --fixtures`); ya no hace falta preparar stubs ni
+variables de entorno. La demo lee `demo/`, así que ejecutala desde la raíz del
+repo o desde una carpeta que contenga `demo/`.
 
-## Paso 2: la TUI contra tu máquina
+## 3. Abrir la TUI contra tu máquina
 
 ```bash
-skad
+skad tui --db "$SKAD_HOST"   # o simplemente skad
 ```
 
-Sin argumentos equivale a `skad --run`. Detecta la familia y usa `dpkg` en
-Debian/Ubuntu o `pacman` en Arch y derivadas. Si el backend falla, la TUI sigue
-con systemd, puertos y contenedores, y deja las versiones vacías con un aviso:
-no cae a la demo por su cuenta.
+`skad` sin argumentos equivale a `skad tui`. Detecta la familia y elige el
+backend nativo: `dpkg` en Debian/Ubuntu, `pacman` en Arch y derivadas, registro
+y SCM en Windows (experimental). El descubrimiento incluye systemd, puertos en
+escucha y contenedores activos.
 
-Si querés otra familia sobre los mismos fixtures, el flag existe:
+La primera carga puede tardar unos segundos porque consulta la fuente de CVEs.
+Las respuestas se cachean 24 horas en el SQLite local; sin red se usa el caché
+aunque esté vencido. Si tampoco hay caché, los conteos quedan en `—` con un
+aviso, nunca en `0`.
+
+Si querés forzar otra familia sobre el mismo host:
 
 ```bash
-skad --run --distro=windows --fixtures
+skad tui --distro=debian --db "$SKAD_HOST"
+skad tui --distro=arch --db "$SKAD_HOST"
 ```
 
-**Aprendido:** `--run` muestra tu host; `--demo` muestra el host de mentira.
-Nunca se mezclan.
+Si el backend de paquetes falla, la TUI no cae a la demo: sigue con systemd,
+puertos y contenedores, deja las versiones vacías y muestra el aviso. Eso es
+deliberado, para no confundir tu máquina con el host de mentira.
 
-## Paso 3: el mismo inventario, legible por máquina
+**Aprendido:** `skad tui` muestra tu host; `skad demo` muestra el host de
+fixtures. Nunca se mezclan.
+
+## 4. Leer el mismo inventario como texto
 
 ```bash
-skad --inventory --fixtures
+skad inventory --db "$SKAD_HOST"
 ```
 
-La salida de texto trae la tabla de servicios, las revisiones de exposición y la
-lista priorizada en `ACTUAR AHORA` / `REVISAR DESPUÉS`. Para guardarla o
-procesarla:
+La salida tiene cinco bloques: la tabla de servicios, los totales, las
+revisiones de exposición, la prioridad y las novedades del diff. Para practicar
+sin depender de tu máquina, corré la versión determinista:
 
 ```bash
-skad --inventory --fixtures --json > /tmp/opencode/inventario.json
-jq '{totals, hidden, findings: (.findings | length)}' /tmp/opencode/inventario.json
+skad inventory --fixtures --db "$SKAD_PRACTICA"
+```
+
+Salida esperada (los avisos de SSH van a `stderr` y pueden variar):
+
+```text
+SNAPSHOT  2026-12-03 (fixtures)
+SERVICIO  TIPO     VERSIÓN       PRODUCTO  PUERTOS                  AFECTAN/REVISADAS
+apache2   systemd  2.4.71        apache2   80 (todas)               0/261
+cups      systemd  2.4.10        cups      631 (loopback)           0/109
+smbd      systemd  4.22.11+dfsg  samba     139 (todas),445 (todas)  0/206
+ssh       systemd  9.9p1         openssh   22 (todas)               —
+
+servicios=4 todas=5 mapeadas=4 revisadas=576 afectan=0
+
+EXPOSICIÓN (4)
+ALTA   telnet           tcp/23  —  ss: 0.0.0.0:23 (todas)
+...
+
+PRIORIDAD (severidad >= ALTA)
+ACTUAR AHORA (1)
+  ALTA  telnet  tcp/23  ss: 0.0.0.0:23 (todas)
+REVISAR DESPUÉS (12)
+  ALTA  CVE-2002-2196  samba
+...
+ocultos: 29 medias · 81 bajas · 457 sin severidad ocultas
+```
+
+Cómo leerlo:
+
+- `AFECTAN/REVISADAS` es la cuenta del catálogo para ese producto y versión;
+  `—` indica que no hay catálogo.
+- `PUERTOS` muestra el ámbito: `(todas)`, `(loopback)` o `(red)`.
+- `servicios` cuenta los servicios relevantes y `todas` incluye las unidades
+  que no están en el mapping curado.
+- `EXPOSICIÓN` revisa Telnet, SSH sin uso y servicios escuchando en todas las
+  interfaces. Es una señal local, no una prueba de firewall.
+- `ACTUAR AHORA` y `REVISAR DESPUÉS` son la lista priorizada según severidad,
+  KEV, EPSS, exposición y novedades. `TUI_MIN_SEVERITY` o `--min-severity`
+  deciden el umbral.
+
+Si repetís el comando con la misma `--db`, la sección `NOVEDADES` muestra el
+diff:
+
+```text
+NOVEDADES
+nuevos=0 resueltos=0 cambiados=0
+```
+
+**Aprendido:** el inventario de texto es la vista humana de lo mismo que ves en
+la TUI, con el diff y la prioridad ya calculados.
+
+## 5. Llevar el inventario a JSON y extraer claves
+
+El contrato estable para scripts es `--json`:
+
+```bash
+skad inventory --fixtures --json --db "$SKAD_PRACTICA" \
+  > /tmp/opencode/inventario.json
+
+jq '{snapshot, totals, min_severity: .priority.min_severity, hidden}' \
+  /tmp/opencode/inventario.json
+```
+
+Salida esperada:
+
+```json
+{
+  "snapshot": "2026-12-03",
+  "totals": {
+    "services": 4,
+    "all": 5,
+    "mapped": 4,
+    "reviewed": 576,
+    "affecting": 0
+  },
+  "min_severity": "ALTA",
+  "hidden": {
+    "critica": 0,
+    "alta": 0,
+    "media": 29,
+    "baja": 81,
+    "sin_severidad": 457
+  }
+}
 ```
 
 El JSON trae `services`, `findings`, `priority.actuar`, `priority.revisar`,
-`hidden`, `changes` y `sources`. Los conteos dependen de tu host; en fixtures los
-totales son `reviewed=576` y `affecting=0`.
+`hidden`, `changes` y `sources`. Cada hallazgo priorizado tiene una clave con
+una de estas formas:
 
-**Aprendido:** `--inventory --json` es el contrato estable para scripts; la TUI
-es la misma información presentada.
+- `cve:<CVE>:<producto>`, por ejemplo `cve:CVE-2021-41773:apache2`.
+- `exposure:<tipo>:<valor>`, por ejemplo `exposure:telnet:tcp/23`,
+  `exposure:all-interfaces:apache2` o `exposure:ssh-unused:<usuario>`.
 
-## Paso 4: obtener la clave de un hallazgo
-
-El triage y la vigilancia identifican cada hallazgo por una clave con forma
-`cve:<CVE>:<producto>` o `exposure:<tipo>:<puerto>`. La sacás del JSON:
+Para listar las primeras claves:
 
 ```bash
-skad --inventory --fixtures --json \
-  | jq -r '.priority.actuar[], .priority.revisar[] | [.key, .severity] | @tsv' \
-  | head -5
+jq -r '.priority.actuar[], .priority.revisar[] | [.key, .severity] | @tsv' \
+  /tmp/opencode/inventario.json | head -5
 ```
 
 Salida esperada (recortada):
 
-```
+```text
 exposure:telnet:tcp/23	alta
 cve:CVE-2002-2196:samba	ALTA
 cve:CVE-2007-2446:samba	ALTA
 ```
 
-Para ver también lo que la severidad mínima oculta, agregá `--min-severity
-todas`.
+Con el umbral por defecto (`ALTA`) la lista priorizada esconde lo que queda por
+debajo; `hidden` resume cuánto estás ocultando. Algunos hallazgos sin severidad
+pueden aparecer igual si KEV o EPSS los promueven. Para ver todo agregá
+`--min-severity todas`.
 
-**Aprendido:** la clave no se inventa; siempre sale del inventario.
+**Aprendido:** la clave no se inventa. Siempre sale del inventario y es la que
+usan el triage y la vigilancia para referirse al mismo hallazgo.
 
-## Paso 5: clasificar el hallazgo
+## 6. Clasificar un hallazgo
 
-Un estado de triage evita que el mismo hallazgo aparezca en cada resumen. Los
-estados válidos son `nuevo`, `en_revision`, `mitigado` y `riesgo_aceptado`.
+El triage guarda una nota por clave y evita que el mismo hallazgo aparezca en
+cada resumen. Los estados válidos son `nuevo`, `en_revision`, `mitigado` y
+`riesgo_aceptado`; se aceptan mayúsculas, espacios y guiones.
 
 ```bash
-skad --triage --set cve:CVE-2021-41773:apache2 --state en_revision \
+skad triage --db "$SKAD_PRACTICA" \
+  --set cve:CVE-2021-41773:apache2 \
+  --state en_revision \
   --note "revisando con el equipo"
-skad --triage
-skad --triage --json
 ```
 
 Salida esperada:
 
+```text
+cve:CVE-2021-41773:apache2	EN REVISIÓN	revisando con el equipo
 ```
+
+Para listar todo lo clasificado:
+
+```bash
+skad triage --db "$SKAD_PRACTICA"
+skad triage --db "$SKAD_PRACTICA" --json
+```
+
+```text
 CLAVE                       ESTADO       NOTA                     ACTUALIZADO
 cve:CVE-2021-41773:apache2  EN REVISIÓN  revisando con el equipo  2026-12-07T12:07:49Z
 ```
 
-`mitigado` y `riesgo_aceptado` silencian el hallazgo en la vigilancia; `nuevo` y
-`en_revision` lo siguen contando. El estado vive en el mismo SQLite que el
-historial (`~/.local/share/api-noticias-y-cves/scans.db`, o `$XDG_DATA_HOME/...`),
-así que `--db` sirve para aislar una prueba:
+Qué hace cada estado en la vigilancia:
 
-```bash
-skad --triage --db /tmp/opencode/prueba.db --set exposure:telnet:tcp/23 \
-  --state riesgo_aceptado --note "telnet cerrado en el firewall"
-```
+| Estado | Alerta inmediata | Resumen diario | Efecto |
+| --- | --- | --- | --- |
+| `nuevo` | sí | sí | comportamiento por defecto |
+| `en_revision` | no | sí | queda visible en el resumen |
+| `mitigado` | no | no | se cuenta como silenciado |
+| `riesgo_aceptado` | no | no | se cuenta como silenciado |
+
+El estado vive en el mismo SQLite que el historial. `--db` sirve para aislar
+una prueba; sin ese flag se escribe en el archivo por defecto. El triage no
+valida la clave contra el inventario: si copiás mal un nombre, el estado se
+guarda igual y no silencia nada. Sacá la clave del JSON o del detalle de la TUI.
 
 **Aprendido:** el triage es una nota persistente por clave, no una edición del
-inventario.
+inventario ni del catálogo.
 
-## Paso 6: una corrida de vigilancia
+## 7. Una corrida de vigilancia
 
 `watch` no arranca sin un canal de entrega: webhook o syslog. Para probar sin
-SIEM, escuchá un syslog local en otra terminal:
+SIEM, escuchá un syslog local en una segunda terminal:
 
 ```bash
 python3 -c "
@@ -176,58 +348,146 @@ while True:
 "
 ```
 
-Y en la primera terminal:
+En la primera terminal, ejecutá un solo ciclo con una base propia para la
+vigilancia:
 
 ```bash
-skad --watch --once --fixtures --syslog udp://127.0.0.1:5514 \
-  --db /tmp/opencode/vigilancia.db --log /tmp/opencode/watch.log
+export SKAD_VIGILANCIA=/tmp/opencode/skad-vigilancia.db
+
+skad watch --once --fixtures --syslog udp://127.0.0.1:5514 \
+  --db "$SKAD_VIGILANCIA" --summary-hour 0 \
+  --log /tmp/opencode/watch.log
 tail -1 /tmp/opencode/watch.log
 ```
 
-La terminal del emisor no imprime nada: el resultado queda en el log como una
-línea JSON con `"resumen":true` y los contadores `alertas`, `encolados`,
-`entregados` y `silenciados`. El receptor del syslog muestra el evento
-`scanner.event/v1`.
+La terminal del emisor no imprime nada: el ciclo escribe al log una línea JSON.
+Salida esperada (resumida):
+
+```json
+{"time":"...","level":"INFO","msg":"Ciclo de vigilancia completado","scan_id":1,
+ "alertas":0,"encolados":1,"entregados":1,"fallidos":0,"pendientes":0,
+ "resumen":true,"silenciados":0}
+```
+
+El receptor del syslog muestra el evento `scanner.event/v1` con `msgid
+RESUMEN`. `--summary-hour 0` fuerza el resumen del día en cualquier horario; sin
+ese flag se envía recién a partir de la hora configurada (8 por defecto), así
+que una corrida temprana puede no encolar nada.
 
 Repetí el mismo comando con la misma `--db` y compará las dos líneas del log: el
 resumen ya enviado no se reenvía, así que `entregados` baja a `0` aunque
-`encolados` siga en `1`. `alertas` cuenta hallazgos nuevos que matchean la
-watchlist, y en fixtures sin cambios se mantiene en `0`.
+`encolados` siga en `1`. `alertas` cuenta los hallazgos nuevos o cambiados que
+caen en «Actuar ahora»; en fixtures sin cambios se mantiene en `0`, y el primer
+escaneo nunca alerta porque no hay uno anterior con el que comparar.
+
+Reglas que conviene retener:
+
+- Solo «Actuar ahora» genera alerta inmediata, y solo si el hallazgo es nuevo o
+  cambió respecto del escaneo anterior.
+- El resumen diario sale una vez por fecha local, aunque no haya hallazgos.
+- La outbox `alert_outbox` evita duplicados entre corridas y reinicios; un envío
+  fallido queda pendiente y se reintenta en el ciclo siguiente.
+- `mitigado` y `riesgo_aceptado` no generan avisos; `en_revision` solo aparece
+  en el resumen.
+
+Para ver el efecto del triage, usá una base nueva con el hallazgo ya
+silenciado:
+
+```bash
+export SKAD_SILENCIO=/tmp/opencode/skad-silencio.db
+
+skad triage --db "$SKAD_SILENCIO" --set exposure:telnet:tcp/23 \
+  --state riesgo_aceptado --note "telnet cerrado en el firewall"
+
+skad watch --once --fixtures --syslog udp://127.0.0.1:5514 \
+  --db "$SKAD_SILENCIO" --summary-hour 0 \
+  --log /tmp/opencode/watch.log
+```
+
+En el evento `RESUMEN` que muestra el receptor, el bloque `resumen` pasa a
+`"actuar":0,"silenciados":1` porque Telnet era el único hallazgo de «Actuar
+ahora» y quedó silenciado. El campo `silenciados` de la línea de log cuenta
+otra cosa: alertas inmediatas descartadas por el triage.
+
+Sin `--once`, la vigilancia hace un ciclo al arrancar y luego uno cada
+`--interval` (una hora por defecto) hasta `Ctrl+C`:
+
+```bash
+skad watch --fixtures --syslog udp://127.0.0.1:5514 \
+  --db "$SKAD_VIGILANCIA" --interval 5m \
+  --log /tmp/opencode/watch.log
+```
+
+Al recibir `SIGINT` o `SIGTERM` deja de programar, espera el ciclo en curso
+hasta `WATCH_SHUTDOWN_TIMEOUT` (10 s por defecto) y sale limpio. También podés
+entregar por webhook:
+
+```bash
+skad watch --once --fixtures \
+  --webhook http://127.0.0.1:9000/hook \
+  --webhook-token "$TOKEN" \
+  --db "$SKAD_VIGILANCIA" --log /tmp/opencode/watch.log
+```
 
 **Aprendido:** `--once` hace un ciclo y sale; sin `--once` la vigilancia se
-repite cada `--interval` hasta `Ctrl+C`.
+repite sola. El resumen y la outbox hacen que reintentar no duplique eventos.
 
-## Paso 7: cerrar el servidor (opcional)
+## 8. Arrancar el servidor (opcional)
+
+Este paso no hace falta para el escáner. `skad-server` es la API con panel y
+exige Postgres y las migraciones aplicadas.
 
 ```bash
 export DATABASE_URL='postgres://usuario:clave@127.0.0.1:5432/api?sslmode=disable'
+export API_KEY="$(openssl rand -hex 32)"
 skad-server
 ```
 
-Es la API con panel; necesita Postgres y `API_KEY` si el panel está habilitado.
-Si no vas a usar el servidor, este paso no hace falta para el escáner.
-
-## Limpiar lo que dejó la prueba
+Comprobación rápida:
 
 ```bash
-rm -f /tmp/opencode/inventario.json /tmp/opencode/vigilancia.db \
-  /tmp/opencode/watch.log /tmp/opencode/prueba.db
+curl http://127.0.0.1:8080/health
 ```
 
-El historial real queda en `~/.local/share/api-noticias-y-cves/scans.db`; borralo
-solo si querés perder el diff y el triage.
+El panel web está apagado por defecto. Para probarlo en local:
+
+```bash
+PANEL_ENABLED=true skad-server
+```
+
+Con `PANEL_ENABLED=true`, `API_KEY` es obligatoria y `/` pide login. Si vas a
+exponerlo fuera de loopback, ponelo detrás de TLS y activá
+`PANEL_COOKIE_SECURE=true`.
+
+**Aprendido:** el escáner y el servidor son binarios distintos; podés usar
+`skad` durante semanas sin levantar la API.
+
+## Limpiar lo que dejó la práctica
+
+```bash
+rm -f /tmp/opencode/skad-host.db /tmp/opencode/skad-practica.db \
+  /tmp/opencode/skad-vigilancia.db /tmp/opencode/skad-silencio.db \
+  /tmp/opencode/inventario.json /tmp/opencode/watch.log
+```
+
+Si en algún momento corriste comandos sin `--db`, el historial real quedó en
+`~/.local/share/api-noticias-y-cves/scans.db` (o `$XDG_DATA_HOME/...`).
+Borralo solo si querés perder también el diff y el triage de tu máquina.
 
 ## Problemas comunes
 
 | Síntoma | Causa y salida |
 | --- | --- |
-| `comando desconocido: bogus` | El comando no existe; imprime la ayuda y sale con código 2 |
-| `install: … ya existe; usá --force` | Hay otro `skad` en el destino; agregá `--force` o instalá en otro directorio |
-| `config: watch necesita WATCH_WEBHOOK_URL o WATCH_SYSLOG_ADDR` | Falta `--webhook` o `--syslog` |
-| `invalid go version '1.26.0'` | Hay un `go` viejo en el `PATH` (a veces `gccgo`) |
-| La TUI no dibuja nada en CI | No hay TTY; usá `skad --inventory --json` |
-| `aviso: SSH: no se pudo leer /root/.ssh/authorized_keys` | Corré como el usuario dueño o aceptá la revisión incompleta |
-| `exit status 1` después de un error de `skad` | el mensaje real está en la línea anterior; `./scripts/run` además propaga el código de `go run` |
+| `skad: orden no encontrada` o `command not found` | `~/.local/bin` no está en el `PATH`, o hay un symlink roto en el destino; comprobá `command -v skad` y reinstalá con `./scripts/install --force` |
+| `comando desconocido: bogus` | El subcomando no existe; imprime la ayuda y sale con código 2 |
+| `install: … ya existe; usá --force para reemplazarlo` | Hay otro binario en el destino; agregá `--force` o instalá en otro directorio |
+| `error: config: watch necesita WATCH_WEBHOOK_URL o WATCH_SYSLOG_ADDR` | Falta `--webhook` o `--syslog` |
+| `error: triage: estado inválido "..."` | Usá `nuevo`, `en_revision`, `mitigado` o `riesgo_aceptado` |
+| `error: discovery: leer fixtures demo/host-fixtures.json: ...` | Ejecutá desde la raíz del repo o desde una carpeta con `demo/` |
+| `invalid go version '1.26.0'` | Hay un `go` viejo en el `PATH` (a veces `gccgo`); instalá Go 1.26+ |
+| `error: bubbletea: ... /dev/tty` | No hay TTY; en CI usá `skad inventory --json` |
+| `aviso: SSH: no se pudo leer .../authorized_keys` | Corré como el usuario dueño o aceptá la revisión de SSH incompleta |
+| `exit status 1` después de un error de `skad` | El mensaje real está en la línea anterior; `./scripts/run` además propaga el código de `go run` |
 
 ## Siguiente lectura
 
