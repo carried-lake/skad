@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"strings"
 	"time"
@@ -45,7 +46,9 @@ const (
 // Options configura una carga del inventario.
 type Options struct {
 	MappingPath string
-	CatalogPath string
+	// MappingExplicit indica que el usuario pasó --mapping: el error se propaga.
+	MappingExplicit bool
+	CatalogPath     string
 	// FixturePath apunta al host sintético de la demo.
 	FixturePath string
 	// WindowsFixturePath apunta al host Windows sintético.
@@ -188,14 +191,11 @@ func resolveScannedAt(scanned time.Time) time.Time {
 // Arch o catálogo JSON con --fixtures). Un fallo de la fuente no invalida el
 // inventario: se degrada a warning.
 func Load(ctx context.Context, opts Options) (*Bundle, error) {
-	if opts.MappingPath == "" {
-		opts.MappingPath = DefaultMappingPath
-	}
 	if opts.CatalogPath == "" {
 		opts.CatalogPath = DefaultCatalogPath
 	}
 
-	mapping, err := discovery.LoadMapping(opts.MappingPath)
+	mapping, err := loadMapping(opts)
 	if err != nil {
 		return nil, err
 	}
@@ -260,6 +260,26 @@ func Load(ctx context.Context, opts Options) (*Bundle, error) {
 		}
 	}
 	return bundle, nil
+}
+
+// loadMapping resuelve --mapping, demo/mapping.json o el mapping embebido.
+func loadMapping(opts Options) (*discovery.Mapping, error) {
+	if opts.MappingExplicit {
+		return discovery.LoadMapping(opts.MappingPath)
+	}
+	path := opts.MappingPath
+	if path == "" {
+		path = DefaultMappingPath
+	}
+
+	mapping, err := discovery.LoadMapping(path)
+	if err == nil {
+		return mapping, nil
+	}
+	if path != DefaultMappingPath || !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	return discovery.ParseMapping(EmbeddedMapping, "mapping embebido")
 }
 
 // resolveSelection usa el host de fixtures o detecta la familia del host real.

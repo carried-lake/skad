@@ -91,6 +91,7 @@ func runInventory(args []string) int {
 
 	bundle, err := inventory.Load(ctx, inventory.Options{
 		MappingPath:     *flags.MappingPath,
+		MappingExplicit: flagWasSet(fs, "mapping"),
 		CatalogPath:     *flags.CatalogPath,
 		Fixtures:        *flags.Fixtures,
 		Distro:          distro,

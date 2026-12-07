@@ -1,6 +1,6 @@
 # TODO: api-noticias-y-cves
 
-Actualizado: 2026-12-06
+Actualizado: 2026-12-07
 Leyenda: `[ ]` pendiente, `[x]` hecho, `[~]` en curso.
 
 Lista accionable: solo lo pendiente. El historial de ítems cerrados con su
@@ -11,26 +11,76 @@ estado por fase en [`ROADMAP.md`](ROADMAP.md).
 Ordenado por prioridad. Un ítem no se marca hecho sin evidencia: test que falla
 antes, test que pasa después o comando ejecutado con su salida.
 
+## Release 0.0.1: `skad` instalable y matriz de release
+
+Objetivo: un solo `skad` (binario) para quien usa el escáner y `./scripts/run`
+para desarrollo; `./scripts/install` compila e instala. Un nombre, un
+comportamiento. Windows queda experimental hasta cerrar la aceptación de C10.
+
+Decisiones: stage shell (sin GoReleaser), mapping embebido como respaldo, tags
+`vX.Y.Z` a mano, primer release `v0.0.1` y unidad systemd renombrada a
+`skad-watch.service`. Orden R1 → R2 → R3 → R4, un solo MR y el tag después del
+merge. El plan completo vive en
+[`openspec/changes/add-skad-install-and-release/`](openspec/changes/add-skad-install-and-release/).
+
+### [ ] R1 CLI único y binario instalado
+
+- **Alcance:** `cmd/tui/main.go` con `parseCommand` (alias `--run`, `--demo`,
+  `--inventory`, `--watch`, `--triage`, `--help`, `--version`) y comando
+  `demo`; `var version = "dev"`; `scripts/skad` → `scripts/run`, que solo hace
+  `go run`; `scripts/install` compila `skad` y `skad-server` en el `PATH` con
+  `[directorio] [--force]`; `deploy/systemd/tui-watch.service` →
+  `skad-watch.service`; `dist/` en `.gitignore`.
+- **Fuera de alcance:** subcomando `install` dentro del binario.
+- **Aceptación:** `go test ./... -count=1`, `go vet ./...`, `gofmt -l`,
+  `bash -n scripts/run && bash -n scripts/install`; `scripts/install` dos veces en un
+  `HOME` temporal, conflicto sin y con `--force`; `skad --version` con
+  `PATH=/usr/bin:/bin`; `./scripts/run inventory --fixtures --json` conserva
+  `reviewed=576`.
+
+### [ ] R2 Mapping embebido como fallback
+
+- **Alcance:** `discovery.ParseMapping` separado de `LoadMapping`;
+  `internal/inventory/mapping.default.json` con `//go:embed`;
+  `inventory.Load` usa el embebido solo si no se pasó `--mapping` y el archivo
+  por defecto no existe.
+- **Aceptación:** `TestEmbeddedMappingIgualAlDemo` (bytes iguales a
+  `demo/mapping.json`) y `TestLoadSinMappingEnDisco` con `t.Chdir`; desde un
+  directorio vacío `skad inventory --json` resuelve los productos con el mapping
+  embebido (`--fixtures` necesita `demo/` y no aplica fuera del repo).
+
+### [ ] R3 Matriz de release por tag
+
+- **Alcance:** stage `release` con `rules` de tag `^v\d+\.\d+\.\d+$`; targets
+  linux/amd64, linux/arm64 y windows/amd64; `CGO_ENABLED=0`, `-trimpath` y
+  `-ldflags "-s -w -X main.version=$VERSION"`; `.tar.gz` en Linux y `.zip` en
+  Windows con `skad`, `skad-server` y `README.md`; `SHA256SUMS`; smoke del
+  archivo descomprimido en un directorio vacío; `bash -n` de los scripts en el
+  job `checks`.
+- **Aceptación:** el tag `v0.0.1` produce 3 paquetes y `SHA256SUMS` (4 archivos), y el `.zip`
+  de Windows corre sin Go instalado (experimental). La evidencia se completa
+  después del merge y del push del tag.
+
+### [ ] R4 Documentación de instalación
+
+- **Alcance:** README con sección «Instalación» (Windows experimental, Linux,
+  `PATH`) y separación instalado / desarrollo; ejemplos `go run ./cmd/tui` →
+  `./scripts/run` y `tui watch` → `skad watch`; tutorial con
+  `./scripts/install`; `docs/resumen.md`, estructura del README y este archivo.
+- **Aceptación:** `grep -rn "scripts/skad\|scripts/dev\|tui watch"` no devuelve
+  referencias vigentes fuera del historial, los cambios archivados y las notas
+  de ítems ya cerrados.
+
 ## C11: detección nativa sin Trivy
 
-En curso 2026-12-06 con el change `remove-trivy-native-detection`. La
-documentación y las specs ya están escritas y la detección nativa (OSV en
-Debian/Ubuntu, tracker de Arch y MSRC en Windows) ya está implementada; falta la
-validación final y el MR. El binario, el instalador y los fixtures de Trivy se
-retiraron. El resumen funcional está en
-[`docs/resumen.md`](docs/resumen.md) y el plan en
-[`openspec/changes/remove-trivy-native-detection/`](openspec/changes/remove-trivy-native-detection/).
-
-### [~] Reemplazo de Trivy por fuentes nativas
-
-- **Alcance:** `internal/detect`, wiring en `internal/inventory`, release y
-  paquete fuente en `internal/discovery`, caché en SQLite, contenedores
-  Debian/Ubuntu/Arch y limpieza de artefactos.
-- **Fuera de alcance:** imágenes RPM/Oracle Linux, NVD/CPE local y escaneo
-  remoto.
-- **Aceptación:** `go test ./...`, `go vet ./...`, `gofmt`, builds y smoke real
-  en Debian/Ubuntu y Arch; sin red se usa el caché y sin caché los conteos
-  quedan en `—`. Ver `tasks.md` del change.
+Cerrado 2026-12-06 y mergeado en `main` (`0f3edeb`), con el change
+`remove-trivy-native-detection`. Se retiraron el binario, el instalador
+`scripts/install-trivy.sh` y los fixtures de Trivy; la detección usa OSV en
+Debian/Ubuntu, el tracker de Arch y MSRC en Windows, y `scripts/skad` queda como
+único lanzador. Evidencia en
+[`docs/done/2026-12-06-historial.md`](docs/done/2026-12-06-historial.md) y el
+plan archivado en
+[`openspec/changes/archive/2026-12-06-remove-trivy-native-detection/`](openspec/changes/archive/2026-12-06-remove-trivy-native-detection/).
 
 ## C10: escáner nativo en Windows
 

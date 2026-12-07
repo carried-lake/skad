@@ -133,7 +133,7 @@ marcada como incompleta con un aviso; nunca se presenta como “sin hallazgos”
 
 ### Vigilancia continua y SIEM
 
-- `tui watch` ejecuta un ciclo al arrancar y luego cada `WATCH_INTERVAL`.
+- `skad watch` ejecuta un ciclo al arrancar y luego cada `WATCH_INTERVAL`.
 - Solo alerta lo nuevo o cambiado que cae en Actuar ahora; el primer escaneo no
   alerta.
 - La outbox SQLite evita duplicados entre corridas y reintenta entregas
@@ -178,20 +178,22 @@ marcada como incompleta con un aviso; nunca se presenta como “sin hallazgos”
 go run ./cmd/server
 
 # Escáner y TUI
-go run ./cmd/tui
-go run ./cmd/tui inventory --json
-go run ./cmd/tui inventory --fixtures --json
+skad
+skad inventory --json
+skad inventory --fixtures --json
 
 # Vigilancia y triage
-go run ./cmd/tui watch --once --fixtures --webhook http://127.0.0.1:9000/hook
-go run ./cmd/tui triage --json
+skad watch --once --fixtures --webhook http://127.0.0.1:9000/hook
+skad triage --json
 
 # Backfill de CVEs viejas
 go run ./cmd/server backfill-cves --limit 100
 ```
 
-El lanzador `scripts/skad` evita memorizar flags: `skad --run`, `skad --demo`,
-`skad --inventory --json`, `skad --watch --once` y `skad --triage --json`.
+`skad` es el binario instalado (`./scripts/install`); en desarrollo,
+`./scripts/run` ejecuta los mismos subcomandos con `go run`. Alias disponibles:
+`skad --run`, `skad --demo`, `skad --inventory --json`, `skad --watch --once` y
+`skad --triage --json`.
 
 ## Seguridad
 

@@ -1,0 +1,134 @@
+{
+  "apache2": {
+    "label": "Apache HTTP Server",
+    "ports": [80, 443],
+    "sources": ["apache2", "apache"],
+    "units": ["apache2", "httpd"],
+    "images": [],
+    "catalog": true,
+    "cpe": {"vendor": "apache", "product": "http_server"},
+    "windows": {
+      "services": ["Apache2.4"],
+      "executables": ["httpd.exe"],
+      "software": ["Apache HTTP Server"]
+    }
+  },
+  "samba": {
+    "label": "Samba",
+    "ports": [139, 445],
+    "sources": ["samba"],
+    "units": ["smbd", "nmbd", "winbind", "samba"],
+    "images": ["samba"],
+    "catalog": true,
+    "cpe": {"vendor": "samba", "product": "samba"}
+  },
+  "nfs-utils": {
+    "label": "NFS",
+    "ports": [2049, 111],
+    "sources": ["nfs-utils"],
+    "units": ["nfs-server", "nfs-mountd", "nfs-idmapd", "nfsdcld", "rpc-statd", "rpcbind", "nfs-blkmap"],
+    "images": [],
+    "catalog": true,
+    "cpe": {"vendor": "linux-nfs", "product": "nfs-utils"}
+  },
+  "clamav": {
+    "label": "ClamAV",
+    "ports": [3310],
+    "sources": ["clamav"],
+    "units": ["clamav-daemon", "clamav-freshclam"],
+    "images": ["clamav"],
+    "catalog": true,
+    "cpe": {"vendor": "clamav", "product": "clamav"}
+  },
+  "cups": {
+    "label": "CUPS",
+    "ports": [631],
+    "sources": ["cups"],
+    "units": ["cups", "cups-browsed", "cupsd"],
+    "images": [],
+    "catalog": true,
+    "cpe": {"vendor": "openprinting", "product": "cups"}
+  },
+  "exim4": {
+    "label": "Exim",
+    "ports": [25],
+    "sources": ["exim4"],
+    "units": ["exim4"],
+    "images": [],
+    "catalog": true,
+    "cpe": {"vendor": "exim", "product": "exim"}
+  },
+  "openssh": {
+    "label": "OpenSSH",
+    "ports": [22],
+    "sources": ["openssh"],
+    "units": ["ssh", "sshd"],
+    "images": [],
+    "catalog": false,
+    "cpe": {"vendor": "openbsd", "product": "openssh"},
+    "windows": {
+      "services": ["sshd"],
+      "executables": ["sshd.exe"],
+      "software": ["OpenSSH for Windows", "OpenSSH-Win64"]
+    }
+  },
+  "postgresql": {
+    "label": "PostgreSQL",
+    "ports": [5432],
+    "sources": ["postgresql-16", "postgresql"],
+    "units": ["postgresql", "postgresql@16-main"],
+    "images": ["postgres"],
+    "catalog": false,
+    "cpe": {"vendor": "postgresql", "product": "postgresql"}
+  },
+  "mysql": {
+    "label": "MySQL",
+    "ports": [3306],
+    "sources": ["mysql-server-8.0", "mysql-server"],
+    "units": ["mysql", "mysqld"],
+    "images": ["mysql"],
+    "catalog": false,
+    "cpe": {"vendor": "oracle", "product": "mysql"}
+  },
+  "mariadb": {
+    "label": "MariaDB",
+    "ports": [3306],
+    "sources": ["mariadb"],
+    "units": ["mariadb", "mariadbd"],
+    "images": ["mariadb"],
+    "catalog": false,
+    "cpe": {"vendor": "mariadb", "product": "mariadb"}
+  },
+  "nginx": {
+    "label": "nginx",
+    "ports": [80, 443],
+    "sources": ["nginx"],
+    "units": ["nginx"],
+    "images": ["nginx"],
+    "catalog": false,
+    "cpe": {"vendor": "nginx", "product": "nginx"}
+  },
+  "httpd": {
+    "label": "Apache httpd (contenedor)",
+    "ports": [80, 443],
+    "sources": [],
+    "units": [],
+    "images": ["httpd"],
+    "catalog": false,
+    "cpe": {"vendor": "apache", "product": "http_server"}
+  },
+  "windows": {
+    "label": "Windows",
+    "ports": [],
+    "sources": [],
+    "units": [],
+    "images": [],
+    "catalog": true,
+    "cpe": {"vendor": "microsoft", "product": "windows"},
+    "windows": {
+      "services": [],
+      "executables": [],
+      "software": ["Windows 10", "Windows 11", "Windows Server 2019", "Windows Server 2022", "Windows Server 2025"]
+    }
+  }
+}

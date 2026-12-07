@@ -53,10 +53,14 @@ func LoadMapping(path string) (*Mapping, error) {
 	if err != nil {
 		return nil, fmt.Errorf("discovery: leer mapping %s: %w", path, err)
 	}
+	return ParseMapping(raw, path)
+}
 
+// ParseMapping construye el mapping desde bytes y usa source en los errores.
+func ParseMapping(raw []byte, source string) (*Mapping, error) {
 	var products map[string]Product
 	if err := json.Unmarshal(raw, &products); err != nil {
-		return nil, fmt.Errorf("discovery: decodificar mapping %s: %w", path, err)
+		return nil, fmt.Errorf("discovery: decodificar mapping %s: %w", source, err)
 	}
 
 	m := &Mapping{

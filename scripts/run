@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Desarrollo: ejecuta la TUI desde el código con go run.
+set -euo pipefail
+
+SCRIPT_PATH="$(readlink -f -- "${BASH_SOURCE[0]}")"
+SCRIPT_DIR="$(cd -- "$(dirname -- "$SCRIPT_PATH")" && pwd)"
+ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+
+cd "$ROOT"
+
+case "${1:-}" in
+  --server|server|--serve|serve)
+    shift
+    exec go run ./cmd/server "$@"
+    ;;
+esac
+
+exec go run ./cmd/tui "$@"

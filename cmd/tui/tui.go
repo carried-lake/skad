@@ -76,6 +76,7 @@ func runTUI(args []string) int {
 	model := tui.NewModel(ctx, tui.Options{
 		Inventory: inventory.Options{
 			MappingPath:     *flags.MappingPath,
+			MappingExplicit: flagWasSet(fs, "mapping"),
 			CatalogPath:     *flags.CatalogPath,
 			Fixtures:        *flags.Fixtures,
 			Distro:          distro,

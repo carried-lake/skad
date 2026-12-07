@@ -67,7 +67,7 @@ variable.
 #### Scenario: Valor inválido
 
 - **WHEN** se pasa `--distro=fedora`
-- **THEN** `inventory`, `tui` y `watch` no arrancan
+- **THEN** `inventory`, `skad` y `watch` no arrancan
 - **AND** el error nombra `--distro` y `DISTRO` con los valores válidos
 
 ### Requirement: Lectura de paquetes Arch
@@ -279,9 +279,12 @@ escaneo real. En Windows, `package_backend` SHALL ser `registry` y
 
 ### Requirement: Lanzador skad alineado
 
-`skad --run` SHALL ejecutar el descubrimiento nativo y SHALL NOT agregar
-`--fixtures` automáticamente en hosts Arch. `skad --demo` SHALL ser la única
-forma de pedir la demo Debian y SHALL hacerlo solo con `--fixtures`.
+`skad` SHALL ser el binario instalado y SHALL aceptar los subcomandos
+`inventory`, `watch`, `triage` y `demo`, además de los alias `--inventory`,
+`--watch`, `--triage`, `--demo` y `--run`. `skad --run` SHALL ejecutar el
+descubrimiento nativo y SHALL NOT agregar `--fixtures` automáticamente.
+`skad --demo` SHALL ser la única forma de pedir la demo Debian y SHALL hacerlo
+solo con `--fixtures`.
 
 #### Scenario: `skad --run` en Arch
 
@@ -294,3 +297,32 @@ forma de pedir la demo Debian y SHALL hacerlo solo con `--fixtures`.
 - **WHEN** se ejecuta `skad --demo` en CachyOS
 - **THEN** la TUI muestra el host Debian de fixtures
 - **AND** queda claro que es una demo
+
+#### Scenario: Forma con subcomando y con guion
+
+- **WHEN** se ejecuta `skad inventory --fixtures --json` y luego
+  `skad --inventory --fixtures --json`
+- **THEN** ambas invocaciones producen el mismo inventario
+
+### Requirement: Versión del binario
+
+`skad --version` SHALL imprimir el nombre del programa y la versión inyectada
+en el build, o `dev` cuando el binario no proviene de un tag.
+
+#### Scenario: Versión en el binario
+
+- **WHEN** se ejecuta `skad --version`
+- **THEN** imprime `skad` y la versión del build
+- **AND** sin tag imprime `dev`
+
+### Requirement: Desarrollo desde el código
+
+El repositorio SHALL ofrecer `scripts/run` para ejecutar la TUI desde el código
+con `go run`. `scripts/run` SHALL NOT publicarse en el `PATH` con el nombre
+`skad`.
+
+#### Scenario: Desarrollo sin binario
+
+- **WHEN** se ejecuta `./scripts/run inventory --fixtures --json`
+- **THEN** corre desde el código con `go run`
+- **AND** no requiere que `skad` esté instalado en el `PATH`

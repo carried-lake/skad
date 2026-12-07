@@ -19,9 +19,9 @@ La outbox en SQLite guarda pendientes y evita duplicados entre corridas.
 El manager de Wazuh escucha syslog remoto. En el escáner:
 
 ```bash
-tui watch --syslog udp://wazuh.local:514
+skad watch --syslog udp://wazuh.local:514
 # o, si preferís entrega confiable en la misma red:
-tui watch --syslog tcp://wazuh.local:514
+skad watch --syslog tcp://wazuh.local:514
 ```
 
 Cada mensaje es:
@@ -46,7 +46,7 @@ un `2xx` cuenta como entrega; un `4xx/5xx` deja el evento pendiente y lo
 reintenta en el ciclo siguiente.
 
 ```bash
-tui watch --webhook https://wazuh.local:55000/integration/scanner \
+skad watch --webhook https://wazuh.local:55000/integration/scanner \
   --webhook-token "$TOKEN"
 ```
 
@@ -125,7 +125,7 @@ en este repo.
 ```bash
 # Un ciclo con fixtures y un receptor local
 python3 -m http.server 9000 --bind 127.0.0.1 &
-tui watch --once --fixtures --webhook http://127.0.0.1:9000/hook \
+skad watch --once --fixtures --webhook http://127.0.0.1:9000/hook \
   --log /tmp/watch.log
 
 # La outbox muestra qué se entregó y qué quedó pendiente

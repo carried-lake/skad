@@ -831,6 +831,20 @@ regla del archivo: no se marca hecho sin evidencia.
 - **Evidencia:** anotado en `ROADMAP.md` (F2), `DESIGN.md` y
   `docs/demo/TODO-DEMO.md`.
 
+### [x] C11 Reemplazo de Trivy por fuentes nativas
+
+- **Hecho 2026-12-06:** change `remove-trivy-native-detection` (archivado). Se
+  eliminaron `scripts/install-trivy.sh`, `internal/detect/scanner.go`, los
+  fixtures `demo/trivy-*.json` y `TRIVY_CACHE_DIR`. `internal/detect` consulta
+  OSV.dev en Debian/Ubuntu, el tracker de Arch con `vercmp` propio y MSRC en
+  Windows, con caché diaria en `source_cache` y conteos en `—` sin fuente.
+  `scripts/skad` queda como único lanzador (`--run`, `--demo`, `--inventory`,
+  `--watch`, `--triage`).
+- **Evidencia:** `go test ./... -count=1`, `go vet ./...`, `gofmt -l`,
+  `go build ./cmd/tui ./cmd/server`, builds cruzados de Windows amd64/arm64 y
+  `openspec validate remove-trivy-native-detection --strict`; smoke real en
+  Debian/Ubuntu y Arch (sin red usa el caché con aviso; sin caché queda en `—`).
+
 ## F2: watchlist y matching
 
 Store, matching y seed cerrados. La alimentación automática desde el escaneo

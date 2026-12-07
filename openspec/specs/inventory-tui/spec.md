@@ -194,7 +194,7 @@ en un archivo y no contaminar stdout.
 
 #### Scenario: TUI y JSON coinciden
 
-- **WHEN** se comparan `tui --fixtures` e `inventory --fixtures --json`
+- **WHEN** se comparan `skad --fixtures` e `inventory --fixtures --json`
 - **THEN** ambos muestran los mismos hallazgos en "Actuar ahora" y "Revisar después" y los mismos totales
 
 #### Scenario: Logs fuera de stdout
@@ -221,7 +221,7 @@ hallazgos nuevos, resueltos y cambiados.
 
 La TUI SHALL filtrar por un nivel mínimo de severidad configurable, con ALTA
 por defecto: CRÍTICA, ALTA, MEDIA, BAJA y TODAS. El nivel SHALL configurarse
-con `--min-severity=<nivel>` en `tui` e `inventory` o con `TUI_MIN_SEVERITY`,
+con `--min-severity=<nivel>` en `skad` e `inventory` o con `TUI_MIN_SEVERITY`,
 y el flag SHALL ganar. Un valor inválido SHALL impedir el arranque con un
 mensaje que nombre el flag o la variable. El nivel activo SHALL verse en la
 cabecera, la tecla `s` SHALL rotarlo en caliente y el footer y la ayuda SHALL

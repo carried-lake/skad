@@ -29,6 +29,7 @@ type watchOptions struct {
 	Once            bool
 	DBPath          string
 	MappingPath     string
+	MappingExplicit bool
 	CatalogPath     string
 	Fixtures        bool
 	Distro          string
@@ -68,6 +69,7 @@ func watchCommand(args []string, out, errOut io.Writer) int {
 		Load: func(ctx context.Context) (*inventory.Bundle, error) {
 			return inventory.Load(ctx, inventory.Options{
 				MappingPath:     opts.MappingPath,
+				MappingExplicit: opts.MappingExplicit,
 				CatalogPath:     opts.CatalogPath,
 				Fixtures:        opts.Fixtures,
 				Distro:          opts.Distro,
@@ -187,6 +189,7 @@ func parseWatchOptions(args []string, getenv func(string) string, errOut io.Writ
 		Once:            *once,
 		DBPath:          *dbPath,
 		MappingPath:     *mappingPath,
+		MappingExplicit: flagWasSet(fs, "mapping"),
 		CatalogPath:     *catalogPath,
 		Fixtures:        *fixtures,
 		Distro:          resolvedDistro,
