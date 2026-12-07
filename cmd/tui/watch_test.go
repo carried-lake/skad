@@ -112,7 +112,7 @@ func TestWatchErrorNoMataElLoop(t *testing.T) {
 		count++
 		calls <- count
 		if count == 1 {
-			return watch.Result{}, errors.New("Trivy falló")
+			return watch.Result{}, errors.New("OSV falló")
 		}
 		return watch.Result{}, nil
 	}

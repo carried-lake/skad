@@ -66,7 +66,7 @@ func TestPanelFrescuraPorHost(t *testing.T) {
 		}},
 		sources: map[string][]ingest.Source{
 			"ci-web-01": {
-				{Name: "trivy", UpdatedAt: escaneado.Add(-time.Hour)},
+				{Name: "osv", UpdatedAt: escaneado.Add(-time.Hour)},
 				{Name: "kev", UpdatedAt: escaneado.Add(-2 * time.Hour)},
 			},
 		},
@@ -76,7 +76,7 @@ func TestPanelFrescuraPorHost(t *testing.T) {
 
 	cuerpo := rec.Body.String()
 	for _, texto := range []string{"Escaneos", "ci-web-01", "hace 2 h", "7 mapeados",
-		"3 sin mapear", "trivy", "kev"} {
+		"3 sin mapear", "osv", "kev"} {
 		if !strings.Contains(cuerpo, texto) {
 			t.Fatalf("falta %q en la frescura: %s", texto, cuerpo)
 		}

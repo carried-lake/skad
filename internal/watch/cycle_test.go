@@ -58,7 +58,7 @@ func alertBundle() *inventory.Bundle {
 			}},
 			Revisar: []priority.Candidate{},
 		},
-		Sources: []store.Source{{Name: "trivy", UpdatedAt: time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC)}},
+		Sources: []store.Source{{Name: "osv", UpdatedAt: time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC)}},
 	}
 }
 

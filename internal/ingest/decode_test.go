@@ -16,7 +16,7 @@ func TestDecodeValido(t *testing.T) {
 			{"name": "Apache2", "version": "2.4.66", "cpe": {"vendor": "Apache", "product": "HTTP_Server"}},
 			{"name": "sin-cpe"}
 		],
-		"sources": [{"name": "trivy", "updated_at": "2026-12-06T17:00:00Z"}]
+		"sources": [{"name": "osv", "updated_at": "2026-12-06T17:00:00Z"}]
 	}`))
 	if err != nil {
 		t.Fatalf("Decode: %v", err)

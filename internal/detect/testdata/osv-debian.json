@@ -1,0 +1,41 @@
+{
+  "vulns": [
+    {
+      "id": "DEBIAN-CVE-2026-1111",
+      "summary": "apache2 request smuggling",
+      "details": "Apache HTTP Server: request smuggling\nsegunda línea",
+      "aliases": ["CVE-2026-1111"],
+      "upstream": ["CVE-2026-1111"],
+      "affected": [
+        {
+          "package": {"name": "apache2", "ecosystem": "Debian:13"},
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [{"introduced": "0"}, {"fixed": "2.4.72-1~deb13u1"}]
+            }
+          ],
+          "ecosystem_specific": {"urgency": "high"}
+        }
+      ]
+    },
+    {
+      "id": "DEBIAN-CVE-2026-2222",
+      "summary": "CUPS issue",
+      "details": "CUPS issue",
+      "aliases": ["CVE-2026-2222"],
+      "affected": [
+        {
+          "package": {"name": "apache2", "ecosystem": "Debian:13"},
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [{"introduced": "0"}]
+            }
+          ],
+          "ecosystem_specific": {"urgency": "medium"}
+        }
+      ]
+    }
+  ]
+}

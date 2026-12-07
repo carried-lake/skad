@@ -54,7 +54,7 @@ func TestSaveScanYLatestScan(t *testing.T) {
 		},
 	}
 	wantSources := []store.Source{
-		{Name: "trivy", UpdatedAt: scannedAt.Add(-2 * time.Hour)},
+		{Name: "osv", UpdatedAt: scannedAt.Add(-2 * time.Hour)},
 		{Name: "kev", UpdatedAt: scannedAt.Add(-time.Hour)},
 	}
 

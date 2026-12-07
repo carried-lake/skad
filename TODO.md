@@ -14,9 +14,10 @@ antes, test que pasa después o comando ejecutado con su salida.
 ## C11: detección nativa sin Trivy
 
 En curso 2026-12-06 con el change `remove-trivy-native-detection`. La
-documentación y las specs ya están escritas; falta implementar la detección
-nativa (OSV en Debian/Ubuntu, tracker de Arch y MSRC en Windows) y retirar el
-binario, el instalador y los fixtures de Trivy. El resumen funcional está en
+documentación y las specs ya están escritas y la detección nativa (OSV en
+Debian/Ubuntu, tracker de Arch y MSRC en Windows) ya está implementada; falta la
+validación final y el MR. El binario, el instalador y los fixtures de Trivy se
+retiraron. El resumen funcional está en
 [`docs/resumen.md`](docs/resumen.md) y el plan en
 [`openspec/changes/remove-trivy-native-detection/`](openspec/changes/remove-trivy-native-detection/).
 

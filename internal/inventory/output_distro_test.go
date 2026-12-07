@@ -15,7 +15,7 @@ func TestOutputIncluyeDistroYBackend(t *testing.T) {
 		CatalogPath: writeFile(t, "catalog.json", testCatalog),
 		Distro:      discovery.DistroArch,
 		Runner:      runner,
-		Scanner:     failingScanner(runner, t.TempDir()),
+		Native:      failingNative(),
 	})
 	if err != nil {
 		t.Fatalf("Load: %v", err)

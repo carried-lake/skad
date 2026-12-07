@@ -35,7 +35,8 @@ const (
 // Orígenes del catálogo cargado.
 const (
 	SourceFixtures = "fixtures"
-	SourceTrivy    = "trivy"
+	SourceOSV      = "osv"
+	SourceArch     = "arch-asa"
 	SourceCatalog  = "catalog"
 	SourceMSRC     = "msrc"
 	SourceNone     = "none"
@@ -59,9 +60,11 @@ type Options struct {
 	CatalogExplicit bool
 	// Runner permite inyectar un descubrimiento falso en los tests.
 	Runner discovery.Runner
-	// Scanner permite inyectar Trivy en los tests; nil usa el binario real.
-	Scanner *detect.Scanner
-	// CacheStore guarda el caché MSRC; nil desactiva el caché de esa fuente.
+	// Native permite inyectar fuentes nativas en los tests; nil usa OSV/Arch.
+	Native *detect.Native
+	// Ecosystem fuerza el ecosistema OSV en los tests.
+	Ecosystem string
+	// CacheStore guarda el caché de las fuentes; nil desactiva el caché.
 	CacheStore CacheStore
 	// Saver persiste el escaneo al terminar; nil desactiva el historial.
 	Saver Saver
@@ -181,8 +184,9 @@ func resolveScannedAt(scanned time.Time) time.Time {
 	return scanned.UTC()
 }
 
-// Load descubre servicios y carga la detección de CVEs (Trivy o catálogo JSON
-// con --fixtures). Un fallo de la fuente no invalida el inventario: se degrada a warning.
+// Load descubre servicios y carga la detección nativa de CVEs (OSV, tracker de
+// Arch o catálogo JSON con --fixtures). Un fallo de la fuente no invalida el
+// inventario: se degrada a warning.
 func Load(ctx context.Context, opts Options) (*Bundle, error) {
 	if opts.MappingPath == "" {
 		opts.MappingPath = DefaultMappingPath
@@ -229,9 +233,17 @@ func Load(ctx context.Context, opts Options) (*Bundle, error) {
 		}
 	} else if selection.Family == discovery.FamilyWindows {
 		bundle.loadWindowsDetection(ctx, opts, windowsData, false)
-	} else if err := bundle.loadDetect(ctx, opts, mapping); err != nil {
+	} else if opts.CatalogExplicit {
+		if selection.Family != discovery.FamilyDebian {
+			bundle.Warnings = append(bundle.Warnings,
+				"catálogo explícito: puede no corresponder a la distro "+selection.Family)
+		}
+		if err := bundle.loadCatalog(ctx, opts, SourceCatalog); err != nil {
+			return nil, err
+		}
+	} else if err := bundle.loadNative(ctx, opts, mapping, runner); err != nil {
 		bundle.Warnings = append(bundle.Warnings,
-			"detección Trivy no disponible: "+err.Error())
+			"detección nativa no disponible: "+err.Error())
 		if err := bundle.loadFallbackCatalog(ctx, opts, selection.Family); err != nil {
 			return nil, err
 		}
@@ -321,8 +333,8 @@ func discoverWindowsInventory(ctx context.Context, opts Options, mapping *discov
 	return inv, data, nil
 }
 
-// loadWindowsDetection carga MSRC o el catálogo explícito; nunca usa Trivy ni el
-// catálogo Debian, y ante un fallo de MSRC deja el host sin conteos.
+// loadWindowsDetection carga MSRC o el catálogo explícito; nunca usa fuentes
+// Linux ni el catálogo Debian, y ante un fallo de MSRC deja el host sin conteos.
 func (b *Bundle) loadWindowsDetection(ctx context.Context, opts Options, data discovery.WindowsData, fixtures bool) {
 	if opts.CatalogExplicit {
 		b.Warnings = append(b.Warnings,
@@ -401,92 +413,123 @@ func (b *Bundle) loadFallbackCatalog(ctx context.Context, opts Options, family s
 		return b.loadCatalog(ctx, opts, SourceFixtures)
 	}
 	b.Warnings = append(b.Warnings,
-		"catálogo Debian no aplica a la familia "+family+"; instalá Trivy o pasá --catalog")
+		"fuente nativa no disponible para la familia "+family+"; el catálogo Debian no aplica, pasá --catalog")
 	b.Inventory.SetCounts(nil)
 	return nil
 }
 
-func (b *Bundle) loadDetect(ctx context.Context, opts Options, mapping *discovery.Mapping) error {
-	scanner := opts.Scanner
-	if scanner == nil {
-		scanner = detect.NewScanner(detect.Options{Runner: opts.Runner})
+func (b *Bundle) loadNative(ctx context.Context, opts Options, mapping *discovery.Mapping, runner discovery.Runner) error {
+	native := opts.Native
+	if native == nil {
+		native = detect.NewNative(
+			detect.NewOSVSource(detect.OSVClient{}, opts.CacheStore),
+			detect.NewArchSource(detect.ArchHTTPClient{}, opts.CacheStore),
+		)
 	}
 
-	host, err := scanner.Rootfs(ctx)
-	if err != nil {
-		return fmt.Errorf("host: %w", err)
+	ecosystem := strings.TrimSpace(opts.Ecosystem)
+	if ecosystem == "" && b.Inventory != nil {
+		ecosystem = b.Inventory.Ecosystem
 	}
-	reports := []detect.Report{*host}
+	family := ""
+	if b.Inventory != nil {
+		family = b.Inventory.Distro
+	}
 
-	imageProduct := make(map[string]string)
-	scanned := make(map[string]bool)
+	queries := make([]detect.Query, 0, len(b.Inventory.All))
 	for _, service := range b.Inventory.All {
-		if service.Kind != discovery.KindContainer || service.Image == "" {
+		if service.Product == "" || service.SourcePackage == "" || service.Version == "" {
 			continue
 		}
-		if scanned[service.Image] {
+		if family == discovery.FamilyDebian && ecosystem == "" {
 			continue
 		}
-		scanned[service.Image] = true
-
-		report, err := scanner.Image(ctx, service.Image)
-		if err != nil {
-			b.Warnings = append(b.Warnings, fmt.Sprintf("Trivy no pudo escanear %s: %v", service.Name, err))
-			continue
-		}
-		reports = append(reports, *report)
-		if service.Product != "" {
-			imageProduct[service.Image] = service.Product
-		}
+		queries = append(queries, detect.Query{
+			Family:        family,
+			Ecosystem:     ecosystem,
+			SourcePackage: service.SourcePackage,
+			Version:       service.Version,
+			Product:       service.Product,
+			Target:        service.Name,
+			Kind:          detect.KindHost,
+		})
+	}
+	if family == discovery.FamilyDebian && ecosystem == "" && len(b.Inventory.All) > 0 {
+		b.Warnings = append(b.Warnings,
+			"release de la distro desconocida: no se puede elegir el ecosistema OSV; conteos en —")
 	}
 
-	resolve := func(report detect.Report, vulnerability detect.Vulnerability) string {
-		if report.Kind == detect.KindImage {
-			return imageProduct[report.Target]
-		}
-		for _, candidate := range []string{vulnerability.SourcePackage, vulnerability.Package} {
-			if product, ok := mapping.ProductBySource(candidate); ok {
-				return product.Key
-			}
-		}
-		return vulnerability.SourcePackage
-	}
-
-	detectStore := detect.NewStore(reports, resolve)
-
-	covered := make([]string, 0, len(b.Inventory.All))
-	for i := range b.Inventory.All {
-		service := &b.Inventory.All[i]
-		if service.Product == "" {
+	containerScanner := detect.ContainerScanner{Runner: runner}
+	for _, service := range b.Inventory.All {
+		if service.Kind != discovery.KindContainer || service.Product == "" {
 			continue
 		}
-		if service.Kind == discovery.KindContainer {
-			if _, ok := imageProduct[service.Image]; ok {
-				service.Catalog = true
-				covered = append(covered, service.Product)
-			}
+		product, ok := mapping.Product(service.Product)
+		if !ok {
 			continue
 		}
-		// El escaneo del host cubre todos los paquetes del sistema.
-		service.Catalog = true
-		covered = append(covered, service.Product)
-	}
-	detectStore.Cover(covered...)
-
-	counts, err := detectStore.Counts(ctx)
-	if err != nil {
-		return err
-	}
-	b.use(detectStore, counts, SourceTrivy)
-
-	for _, report := range reports {
-		for _, warning := range report.Warnings {
+		inspection := containerScanner.Inspect(ctx, service.Name, service.Image, product.Sources)
+		for _, warning := range inspection.Warnings {
 			if !containsString(b.Warnings, warning) {
 				b.Warnings = append(b.Warnings, warning)
 			}
 		}
+		for sourcePackage, version := range inspection.Packages {
+			if inspection.Family == discovery.FamilyDebian && inspection.Ecosystem == "" {
+				continue
+			}
+			queries = append(queries, detect.Query{
+				Family:        inspection.Family,
+				Ecosystem:     inspection.Ecosystem,
+				SourcePackage: sourcePackage,
+				Version:       version,
+				Product:       service.Product,
+				Target:        service.Name,
+				Kind:          detect.KindImage,
+			})
+		}
+	}
+
+	result, err := native.Load(ctx, queries)
+	if err != nil {
+		return err
+	}
+	if len(result.Sources) == 0 && len(result.Covered) == 0 {
+		b.Inventory.SetCounts(nil)
+		b.Warnings = append(b.Warnings,
+			"sin fuente de detección disponible; los conteos quedan en —")
+		return nil
+	}
+
+	detectStore := detect.StoreFromFindings(result.Findings)
+	detectStore.Cover(result.Covered...)
+	counts, err := detectStore.Counts(ctx)
+	if err != nil {
+		return err
+	}
+	b.use(detectStore, counts, nativeSource(result.Sources))
+
+	for _, source := range result.Sources {
+		b.Sources = append(b.Sources, store.Source{Name: source.Name, UpdatedAt: source.UpdatedAt})
+	}
+	for _, warning := range result.Warnings {
+		if !containsString(b.Warnings, warning) {
+			b.Warnings = append(b.Warnings, warning)
+		}
 	}
 	return nil
+}
+
+func nativeSource(sources []detect.SourceDate) string {
+	if len(sources) == 0 {
+		return SourceNone
+	}
+	for _, source := range sources {
+		if source.Name == detect.SourceOSV {
+			return SourceOSV
+		}
+	}
+	return SourceArch
 }
 
 func containsString(values []string, want string) bool {
