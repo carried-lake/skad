@@ -1,0 +1,29 @@
+[
+  {
+    "name": "AVG-2026-1",
+    "severity": "High",
+    "status": "Vulnerable",
+    "affected": "2.4.62-1",
+    "fixed": "2.4.63-1",
+    "packages": ["apache"],
+    "issues": ["CVE-2026-1111"]
+  },
+  {
+    "name": "AVG-2026-2",
+    "severity": "Medium",
+    "status": "Vulnerable",
+    "affected": "2.5.0-1",
+    "fixed": null,
+    "packages": ["apache"],
+    "issues": ["CVE-2026-2222"]
+  },
+  {
+    "name": "AVG-other",
+    "severity": "Critical",
+    "status": "Vulnerable",
+    "affected": "9.0-1",
+    "fixed": "9.1-1",
+    "packages": ["nginx"],
+    "issues": ["CVE-2026-3333"]
+  }
+]

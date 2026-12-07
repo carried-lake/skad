@@ -1,28 +1,27 @@
-// Package detect traduce la salida JSON de Trivy al catálogo que consume la TUI.
+// Package detect consulta fuentes nativas de CVEs y las traduce al catálogo
+// que consume la TUI.
 package detect
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"net/url"
 	"strings"
 	"time"
 
 	"github.com/fabian/api-noticias-y-cves/internal/catalog"
 )
 
-// Tipos de reporte y nombre de la fuente.
+// Tipos de reporte y nombres de las fuentes nativas.
 const (
-	KindHost  = "host"
-	KindImage = "image"
-	Source    = "trivy"
+	KindHost   = "host"
+	KindImage  = "image"
+	SourceOSV  = "osv"
+	SourceArch = "arch-asa"
 )
 
-// SeverityBySource guarda la severidad que declara cada fuente (distro, NVD, GHSA).
+// SeverityBySource guarda la severidad que declara cada fuente.
 type SeverityBySource map[string]string
 
-// Vulnerability es un hallazgo de Trivy ya traducido al modelo propio.
+// Vulnerability es un hallazgo de una fuente nativa ya traducido.
 type Vulnerability struct {
 	CVEID            string
 	Package          string
@@ -37,200 +36,39 @@ type Vulnerability struct {
 	Target           string
 }
 
-// Report es el resultado de un escaneo de Trivy.
+// Report es el resultado de una fuente de detección.
 type Report struct {
 	Target          string
 	Kind            string
 	Artifact        string
-	TrivyVersion    string
+	Product         string
 	DatabaseDate    time.Time
 	Vulnerabilities []Vulnerability
 	Warnings        []string
 }
 
-type trivyReport struct {
-	SchemaVersion int `json:"SchemaVersion"`
-	Trivy         struct {
-		Version string `json:"Version"`
-	} `json:"Trivy"`
-	ArtifactName string `json:"ArtifactName"`
-	ArtifactType string `json:"ArtifactType"`
-	Results      []struct {
-		Target          string               `json:"Target"`
-		Class           string               `json:"Class"`
-		Type            string               `json:"Type"`
-		Vulnerabilities []trivyVulnerability `json:"Vulnerabilities"`
-	} `json:"Results"`
+// SourceFindings agrupa los hallazgos de una fuente para un producto.
+type SourceFindings struct {
+	Product         string
+	Target          string
+	Kind            string
+	UpdatedAt       time.Time
+	Vulnerabilities []Vulnerability
 }
 
-type trivyVulnerability struct {
-	VulnerabilityID string `json:"VulnerabilityID"`
-	PkgName         string `json:"PkgName"`
-	PkgIdentifier   struct {
-		PURL string `json:"PURL"`
-	} `json:"PkgIdentifier"`
-	InstalledVersion string               `json:"InstalledVersion"`
-	FixedVersion     string               `json:"FixedVersion"`
-	Status           string               `json:"Status"`
-	Severity         string               `json:"Severity"`
-	SeveritySource   string               `json:"SeveritySource"`
-	Title            string               `json:"Title"`
-	Description      string               `json:"Description"`
-	CVSS             map[string]trivyCVSS `json:"CVSS"`
-	VendorSeverity   map[string]int       `json:"VendorSeverity"`
-}
-
-type trivyCVSS struct {
-	V2Score  float64 `json:"V2Score"`
-	V3Score  float64 `json:"V3Score"`
-	V40Score float64 `json:"V40Score"`
-}
-
-// Parse decodifica un JSON de Trivy y lo traduce al modelo propio.
-func Parse(data []byte, target, kind string) (*Report, error) {
-	var raw trivyReport
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return nil, fmt.Errorf("detect: JSON de Trivy inválido: %w", err)
+// StoreFromFindings construye un catálogo a partir de hallazgos nativos.
+func StoreFromFindings(findings []SourceFindings) *Store {
+	reports := make([]Report, 0, len(findings))
+	for _, finding := range findings {
+		reports = append(reports, Report{
+			Target:          finding.Target,
+			Kind:            finding.Kind,
+			Product:         finding.Product,
+			DatabaseDate:    finding.UpdatedAt,
+			Vulnerabilities: finding.Vulnerabilities,
+		})
 	}
-	if raw.SchemaVersion == 0 && raw.Results == nil && raw.Trivy.Version == "" && raw.ArtifactName == "" {
-		return nil, fmt.Errorf("detect: JSON de Trivy inesperado: falta SchemaVersion y Results")
-	}
-	if kind == "" {
-		kind = KindHost
-	}
-	if target == "" {
-		target = raw.ArtifactName
-	}
-
-	report := &Report{
-		Target:          target,
-		Kind:            kind,
-		Artifact:        raw.ArtifactName,
-		TrivyVersion:    raw.Trivy.Version,
-		Vulnerabilities: make([]Vulnerability, 0),
-	}
-	for _, result := range raw.Results {
-		for _, item := range result.Vulnerabilities {
-			report.Vulnerabilities = append(report.Vulnerabilities, translate(item, target))
-		}
-	}
-	return report, nil
-}
-
-func translate(item trivyVulnerability, target string) Vulnerability {
-	bySource := severityBySource(item)
-	severity := normalizeSeverityName(item.Severity)
-	if severity == "" {
-		severity = highestSeverity(bySource)
-	}
-
-	summaries := strings.TrimSpace(item.Title)
-	if summaries == "" {
-		summaries = firstLine(item.Description, 240)
-	}
-
-	return Vulnerability{
-		CVEID:            strings.ToUpper(strings.TrimSpace(item.VulnerabilityID)),
-		Package:          strings.ToLower(strings.TrimSpace(item.PkgName)),
-		SourcePackage:    sourcePackage(item.PkgIdentifier.PURL),
-		InstalledVersion: strings.TrimSpace(item.InstalledVersion),
-		FixedVersion:     strings.TrimSpace(item.FixedVersion),
-		Status:           strings.TrimSpace(item.Status),
-		Severity:         severity,
-		SeveritySource:   strings.ToLower(strings.TrimSpace(item.SeveritySource)),
-		SeverityBySource: bySource,
-		Summary:          summaries,
-		Target:           target,
-	}
-}
-
-func severityBySource(item trivyVulnerability) SeverityBySource {
-	out := make(SeverityBySource)
-	if source := strings.ToLower(strings.TrimSpace(item.SeveritySource)); source != "" {
-		if severity := normalizeSeverityName(item.Severity); severity != "" {
-			out[source] = severity
-		}
-	}
-	for source, level := range item.VendorSeverity {
-		if severity := severityFromLevel(level); severity != "" {
-			out[strings.ToLower(strings.TrimSpace(source))] = severity
-		}
-	}
-	for source, cvss := range item.CVSS {
-		key := strings.ToLower(strings.TrimSpace(source))
-		if _, ok := out[key]; ok {
-			continue
-		}
-		if severity := severityFromScore(cvss.maxScore()); severity != "" {
-			out[key] = severity
-		}
-	}
-	if len(out) == 0 && item.Severity != "" {
-		out[Source] = normalizeSeverityName(item.Severity)
-	}
-	return out
-}
-
-func (c trivyCVSS) maxScore() float64 {
-	score := c.V2Score
-	if c.V3Score > score {
-		score = c.V3Score
-	}
-	if c.V40Score > score {
-		score = c.V40Score
-	}
-	return score
-}
-
-func severityFromLevel(level int) string {
-	switch level {
-	case 1:
-		return "LOW"
-	case 2:
-		return "MEDIUM"
-	case 3:
-		return "HIGH"
-	case 4:
-		return "CRITICAL"
-	default:
-		return ""
-	}
-}
-
-func severityFromScore(score float64) string {
-	switch {
-	case score >= 9:
-		return "CRITICAL"
-	case score >= 7:
-		return "HIGH"
-	case score >= 4:
-		return "MEDIUM"
-	case score > 0:
-		return "LOW"
-	default:
-		return ""
-	}
-}
-
-func normalizeSeverityName(value string) string {
-	value = strings.ToUpper(strings.TrimSpace(value))
-	switch value {
-	case "", "UNKNOWN", "NONE":
-		return ""
-	default:
-		return value
-	}
-}
-
-func highestSeverity(bySource SeverityBySource) string {
-	rank := map[string]int{"LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
-	best := ""
-	for _, severity := range bySource {
-		if rank[severity] > rank[best] {
-			best = severity
-		}
-	}
-	return best
+	return NewStore(reports, nil)
 }
 
 // DisplaySeverity devuelve la severidad que usa el catálogo de la TUI.
@@ -257,31 +95,25 @@ func catalogSeverity(value string) string {
 	}
 }
 
-// sourcePackage obtiene el paquete fuente del PURL de Trivy. Para Debian,
-// pkg:deb/debian/apache2@... devuelve apache2.
-func sourcePackage(purl string) string {
-	raw := strings.TrimPrefix(strings.TrimSpace(purl), "pkg:")
-	parts := strings.SplitN(raw, "/", 3)
-	if len(parts) != 3 {
+func normalizeSeverityName(value string) string {
+	value = strings.ToUpper(strings.TrimSpace(value))
+	switch value {
+	case "", "UNKNOWN", "NONE":
 		return ""
-	}
-	switch parts[0] {
-	case "deb", "rpm", "apk":
 	default:
-		return ""
+		return value
 	}
+}
 
-	name := parts[2]
-	if i := strings.IndexAny(name, "@?#"); i >= 0 {
-		name = name[:i]
+func highestSeverity(bySource SeverityBySource) string {
+	rank := map[string]int{"LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
+	best := ""
+	for _, severity := range bySource {
+		if rank[severity] > rank[best] {
+			best = severity
+		}
 	}
-	if i := strings.IndexByte(name, '/'); i >= 0 {
-		name = name[:i]
-	}
-	if decoded, err := url.PathUnescape(name); err == nil {
-		name = decoded
-	}
-	return strings.ToLower(strings.TrimSpace(name))
+	return best
 }
 
 func firstLine(value string, limit int) string {
@@ -300,7 +132,7 @@ func firstLine(value string, limit int) string {
 // Resolver decide a qué producto del inventario pertenece un hallazgo.
 type Resolver func(Report, Vulnerability) string
 
-// Store implementa catalog.Store sobre los reportes de Trivy ya parseados.
+// Store implementa catalog.Store sobre los hallazgos ya parseados.
 type Store struct {
 	loaded       bool
 	snapshot     string
@@ -310,10 +142,16 @@ type Store struct {
 	reports      []Report
 }
 
-// NewStore indexa los reportes por producto. Si resolve es nil, usa el paquete.
+// NewStore indexa los reportes por producto. Si resolve es nil, usa el
+// producto del reporte y, si no hay, el paquete.
 func NewStore(reports []Report, resolve Resolver) *Store {
 	if resolve == nil {
-		resolve = func(_ Report, v Vulnerability) string { return v.Package }
+		resolve = func(report Report, v Vulnerability) string {
+			if report.Product != "" {
+				return report.Product
+			}
+			return v.Package
+		}
 	}
 
 	store := &Store{
@@ -370,7 +208,7 @@ func sourceLabel(v Vulnerability) string {
 	if v.SeveritySource != "" {
 		return v.SeveritySource
 	}
-	return Source
+	return SourceOSV
 }
 
 // mergeCVE conserva una fila por CVE y producto, con la mejor versión que
@@ -455,20 +293,12 @@ func (s *Store) Load(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// Snapshot devuelve la fecha de la base de Trivy en formato YYYY-MM-DD.
+// Snapshot devuelve la fecha de la fuente usada en formato YYYY-MM-DD.
 func (s *Store) Snapshot() string {
 	if s == nil {
 		return ""
 	}
 	return s.snapshot
-}
-
-// DatabaseDate devuelve la fecha de la base de Trivy.
-func (s *Store) DatabaseDate() time.Time {
-	if s == nil {
-		return time.Time{}
-	}
-	return s.databaseDate
 }
 
 // ByProducts devuelve los hallazgos de los productos pedidos.

@@ -65,9 +65,6 @@ implícitamente: sin fuente nativa los conteos quedan en `—` con un aviso, sal
 
 ## Detección nativa de CVEs
 
-> Estado objetivo del change `remove-trivy-native-detection`: hasta que se
-> implemente, el binario sigue usando Trivy.
-
 ```bash
 go run ./cmd/tui inventory          # host + contenedores soportados
 go run ./cmd/tui                    # la misma detección en la TUI

@@ -58,7 +58,7 @@ func TestResumenAntesDeLaHora(t *testing.T) {
 func TestResumenCuentaSilenciados(t *testing.T) {
 	plan := Plan{Actuar: 2, Revisar: 5, Silenciados: 3}
 	event, ok := SummaryEvent(time.Date(2026, 12, 6, 9, 0, 0, 0, time.Local),
-		8, "host", plan, []store.Source{{Name: "trivy", UpdatedAt: time.Now()}})
+		8, "host", plan, []store.Source{{Name: "osv", UpdatedAt: time.Now()}})
 	if !ok {
 		t.Fatal("esperaba resumen")
 	}
@@ -66,7 +66,7 @@ func TestResumenCuentaSilenciados(t *testing.T) {
 		event.Summary.Silenciados != 3 || event.Summary.Total != 10 {
 		t.Fatalf("resumen = %+v", event.Summary)
 	}
-	if len(event.Sources) != 1 || event.Sources[0].Name != "trivy" {
+	if len(event.Sources) != 1 || event.Sources[0].Name != "osv" {
 		t.Fatalf("sources = %+v", event.Sources)
 	}
 }

@@ -4,10 +4,6 @@ Documento de visión de conjunto. El setup, la configuración, los contratos de 
 API y los detalles de operación están en [`../README.md`](../README.md); la demo
 local en [`demo/README.md`](demo/README.md).
 
-> **Estado:** este resumen describe el estado objetivo del change
-> [`remove-trivy-native-detection`](../openspec/changes/remove-trivy-native-detection/).
-> Hasta que se implemente, el binario sigue usando Trivy.
-
 ## Qué es
 
 Un proyecto en Go con dos binarios que comparten lógica en `internal/`:

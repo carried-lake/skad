@@ -151,18 +151,15 @@ func TestWindowsUsaMSRC(t *testing.T) {
 	}
 }
 
-func TestWindowsNoUsaTrivy(t *testing.T) {
-	runner := &fakeRunner{outputs: map[string][]byte{}}
-	bundle := loadWindowsBundle(t, func(opts *Options) {
-		opts.Scanner = failingScanner(runner, t.TempDir())
-	})
+func TestWindowsNoUsaFuentesLinux(t *testing.T) {
+	bundle := loadWindowsBundle(t, nil)
 	defer bundle.Close()
 
 	if bundle.Source != SourceMSRC {
 		t.Fatalf("origen = %q, quiero msrc", bundle.Source)
 	}
-	if warningsContain(bundle.Warnings, "Trivy") {
-		t.Fatalf("Windows no debe usar Trivy: %v", bundle.Warnings)
+	if warningsContain(bundle.Warnings, "OSV") || warningsContain(bundle.Warnings, "arch-asa") {
+		t.Fatalf("Windows no debe usar fuentes Linux: %v", bundle.Warnings)
 	}
 }
 

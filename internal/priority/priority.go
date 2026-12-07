@@ -44,7 +44,7 @@ func (s Severity) Label() string {
 	}
 }
 
-// ParseSeverity normaliza los nombres que usan Debian, NVD, Trivy y la TUI.
+// ParseSeverity normaliza los nombres que usan Debian, NVD, OSV y la TUI.
 func ParseSeverity(value string) Severity {
 	switch strings.ToUpper(strings.TrimSpace(value)) {
 	case "CRITICA", "CRÍTICA", "CRITICAL":

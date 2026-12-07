@@ -34,7 +34,7 @@ const scanValido = `{
 		{"name": "apache2", "cpe": {"vendor": "apache", "product": "http_server"}},
 		{"name": "sin-cpe"}
 	],
-	"sources": [{"name": "trivy", "updated_at": "2026-12-06T17:00:00Z"}]
+	"sources": [{"name": "osv", "updated_at": "2026-12-06T17:00:00Z"}]
 }`
 
 func TestIngestHandlerExito(t *testing.T) {

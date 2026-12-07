@@ -72,7 +72,7 @@ func scanPayload(host string, scanned time.Time, services ...ingest.Service) ing
 		ScannedAt:       scanned,
 		Services:        services,
 		Sources: []ingest.Source{
-			{Name: "trivy", UpdatedAt: scanned.Add(-time.Hour)},
+			{Name: "osv", UpdatedAt: scanned.Add(-time.Hour)},
 		},
 	}
 }

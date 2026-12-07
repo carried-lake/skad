@@ -40,6 +40,8 @@ type Service struct {
 	Label   string `json:"-"`
 	Mapped  bool   `json:"-"`
 	Catalog bool   `json:"-"`
+	// SourcePackage es el paquete fuente que resolvió la versión.
+	SourcePackage string `json:"-"`
 }
 
 // Totals resume el inventario. Reviewed y Affecting cuentan productos únicos
@@ -61,6 +63,7 @@ type Inventory struct {
 	Distro         string    `json:"distro,omitempty"`
 	PackageBackend string    `json:"package_backend,omitempty"`
 	PackageSource  string    `json:"package_source,omitempty"`
+	Ecosystem      string    `json:"-"`
 	Services       []Service `json:"services"`
 	Totals         Totals    `json:"totals"`
 
@@ -160,6 +163,9 @@ func DiscoverWith(ctx context.Context, runner Runner, mapping *Mapping, selectio
 		Distro:         selection.Family,
 		PackageBackend: backendName(selection.Backend),
 		PackageSource:  selection.Source,
+	}
+	if ecosystem, ok := selection.Release.Ecosystem(); ok {
+		inv.Ecosystem = ecosystem
 	}
 
 	listening, err := listListeningPorts(ctx, runner)
@@ -291,33 +297,38 @@ func resolveUnit(unit Unit, mapping *Mapping, packages map[string]Package, owner
 			firstVersion = pkg.Version
 		}
 		if product, ok := mapping.ProductBySource(pkg.SourceName()); ok {
-			return fillProduct(service, product, versions, pkg.Version, listening)
+			return fillProduct(service, product, versions, pkg.Version, pkg.SourceName(), listening)
 		}
 	}
 
 	// Fallback del mapping: unidades cuyo paquete fuente no coincide (por
 	// ejemplo nfs-server, cups-browsed o rpcbind) se resuelven por nombre.
 	if product, ok := mapping.ProductByUnit(unit.Name); ok {
-		return fillProduct(service, product, versions, firstVersion, listening)
+		return fillProduct(service, product, versions, firstVersion, "", listening)
 	}
 
 	service.Version = firstVersion
 	return service
 }
 
-func fillProduct(service Service, product Product, versions map[string]string, fallbackVersion string, listening []ListeningPort) Service {
+func fillProduct(service Service, product Product, versions map[string]string, fallbackVersion, sourcePackage string, listening []ListeningPort) Service {
 	service.Product = product.Key
 	service.Label = product.Label
 	service.Mapped = true
 	service.Catalog = product.Catalog
 	service.CPE = product.CPE
+	service.SourcePackage = strings.TrimSpace(sourcePackage)
 
 	service.Version = fallbackVersion
 	for _, source := range product.Sources {
 		if version := versions[source]; version != "" {
 			service.Version = version
+			service.SourcePackage = source
 			break
 		}
+	}
+	if service.SourcePackage == "" && len(product.Sources) > 0 {
+		service.SourcePackage = product.Sources[0]
 	}
 
 	service.Ports = intersectPorts(product.Ports, listening)

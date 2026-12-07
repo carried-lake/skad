@@ -81,7 +81,7 @@ func TestFuentesHost(t *testing.T) {
 
 	primero := scanPayload("it-fuentes", hora(6, 12), servicio("nginx", "nginx", "nginx"))
 	primero.Sources = []ingest.Source{
-		{Name: "trivy", UpdatedAt: hora(6, 10)},
+		{Name: "osv", UpdatedAt: hora(6, 10)},
 		{Name: "kev", UpdatedAt: hora(6, 9)},
 	}
 	if _, err := store.IngestScan(ctx, primero); err != nil {

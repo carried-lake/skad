@@ -23,7 +23,8 @@ const (
 	FindingCVE      = "cve"
 	FindingExposure = "exposure"
 
-	CacheTrivy = "trivy"
+	CacheOSV   = "osv"
+	CacheArch  = "arch-asa"
 	CacheKEV   = "kev"
 	CacheEPSS  = "epss"
 	CacheCSIRT = "csirt"

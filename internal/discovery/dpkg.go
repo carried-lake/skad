@@ -105,6 +105,12 @@ func sourceVersions(packages []Package) map[string]string {
 	return versions
 }
 
+// ParseDpkgPackages expone el parser de dpkg-query para otras fuentes.
+func ParseDpkgPackages(data []byte) ([]Package, error) {
+	return parsePackageList(data)
+}
+
+// readPackages lee la lista instalada con dpkg-query.
 func readPackages(ctx context.Context, runner Runner) ([]Package, error) {
 	out, err := runner.Run(ctx, "dpkg-query", "-W", "-f=${Package}\t${source:Package}\t${Version}\n")
 	if err != nil {

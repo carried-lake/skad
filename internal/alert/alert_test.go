@@ -26,9 +26,9 @@ func TestEventoAlertaJSON(t *testing.T) {
 			EPSS:         &epss,
 			FixedVersion: "2.4.66-1",
 			Evidence:     "escucha en 0.0.0.0:80",
-			Source:       "trivy",
+			Source:       "osv",
 		},
-		[]Source{{Name: "trivy", UpdatedAt: at}},
+		[]Source{{Name: "osv", UpdatedAt: at}},
 	)
 
 	body, err := json.Marshal(event)

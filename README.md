@@ -34,11 +34,6 @@ siempre que se ponga detrás de TLS (ver [Panel local](#panel-local)).
 El detalle funcional por área y las fuentes de datos están en
 [`docs/resumen.md`](docs/resumen.md).
 
-> **Estado de la detección nativa:** está especificada en el change
-> [`remove-trivy-native-detection`](openspec/changes/remove-trivy-native-detection/)
-> y se implementa en las fases 1 y 2. Hasta que ese change cierre, el binario
-> sigue usando Trivy; esta sección y el resumen describen el estado objetivo.
-
 ## Arranque rápido
 
 Requisitos: **Go 1.26 o superior** y un **Postgres** accesible (probado con

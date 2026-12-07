@@ -33,6 +33,11 @@ func (PacmanBackend) Owners(ctx context.Context, runner Runner, paths []string) 
 	return parsePacmanQo(out), nil
 }
 
+// ParsePacmanPackages expone el parser de pacman -Q para otras fuentes.
+func ParsePacmanPackages(data []byte) ([]Package, error) {
+	return parsePacmanQ(data)
+}
+
 // parsePacmanQ lee `pacman -Q`: nombre y versión separados por el último espacio.
 func parsePacmanQ(data []byte) ([]Package, error) {
 	var packages []Package

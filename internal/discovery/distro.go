@@ -45,6 +45,7 @@ type Selection struct {
 	Family  string
 	Backend PackageBackend
 	Source  string
+	Release Release
 }
 
 // DetectOptions controla la detección. OSRelease permite inyectar el contenido
@@ -85,8 +86,11 @@ func Detect(ctx context.Context, runner Runner, opts DetectOptions) (Selection, 
 	if data == nil {
 		data = readOSRelease(opts.OSReleasePath)
 	}
-	if family := familyFromOSRelease(parseOSRelease(data)); family != FamilyUnknown {
-		return selection(family, SourceOSRelease), nil
+	release := ParseRelease(data)
+	if family := release.Family(); family != FamilyUnknown {
+		selected := selection(family, SourceOSRelease)
+		selected.Release = release
+		return selected, nil
 	}
 	if family := probeFamily(ctx, runner); family != FamilyUnknown {
 		return selection(family, SourceProbe), nil

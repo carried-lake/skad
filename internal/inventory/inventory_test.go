@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/fabian/api-noticias-y-cves/internal/catalog"
-	"github.com/fabian/api-noticias-y-cves/internal/detect"
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
 	"github.com/fabian/api-noticias-y-cves/internal/enrich"
 	"github.com/fabian/api-noticias-y-cves/internal/exposure"
@@ -423,93 +422,6 @@ func changeKeys(changes []history.Change) string {
 	return strings.Join(keys, ",")
 }
 
-func detectionRunner(t *testing.T, trivy []byte) *fakeRunner {
-	t.Helper()
-	return &fakeRunner{outputs: map[string][]byte{
-		"systemctl list-units": []byte(`[{"unit":"apache2.service","description":"Apache"}]`),
-		"systemctl show": []byte(`Id=apache2.service
-ExecStart={ path=/usr/sbin/apache2 ; argv[]=/usr/sbin/apache2 -k start ; }
-
-`),
-		"dpkg-query -W": []byte("apache2\tapache2\t2.4.71-1~deb13u1\n"),
-		"dpkg-query -S": []byte("apache2: /usr/sbin/apache2\n"),
-		"ss -ltnH":      []byte("LISTEN 0 511 0.0.0.0:80 0.0.0.0:*\n"),
-		"podman ps":     []byte(`[{"Names":["compras-mysql8"],"Image":"docker.io/library/mysql:8.0.31","State":"running","Ports":null}]`),
-		"trivy version": []byte(`{"Version":"0.77.0"}`),
-		"trivy rootfs":  trivy,
-		"trivy image":   trivy,
-	}}
-}
-
-func TestLoadConDeteccionTrivyMarcaElContenedor(t *testing.T) {
-	fixture, err := os.ReadFile("../detect/testdata/trivy-report.json")
-	if err != nil {
-		t.Fatalf("leer fixture de Trivy: %v", err)
-	}
-	cacheDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(cacheDir, "db"), 0o700); err != nil {
-		t.Fatalf("crear caché: %v", err)
-	}
-	metadata := `{"Version":2,"UpdatedAt":"2026-12-04T07:08:40Z"}`
-	if err := os.WriteFile(filepath.Join(cacheDir, "db", "metadata.json"), []byte(metadata), 0o600); err != nil {
-		t.Fatalf("escribir metadata: %v", err)
-	}
-
-	runner := detectionRunner(t, fixture)
-	bundle, err := Load(context.Background(), Options{
-		MappingPath: writeFile(t, "mapping.json", testMapping),
-		CatalogPath: writeFile(t, "catalog.json", testCatalog),
-		Distro:      discovery.DistroDebian,
-		Runner:      runner,
-		Scanner: detect.NewScanner(detect.Options{
-			Runner:   runner,
-			CacheDir: cacheDir,
-		}),
-	})
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	defer bundle.Close()
-
-	if bundle.Source != SourceTrivy {
-		t.Fatalf("origen = %q, quiero %q", bundle.Source, SourceTrivy)
-	}
-	if bundle.Snapshot != "2026-12-04" {
-		t.Fatalf("snapshot = %q", bundle.Snapshot)
-	}
-
-	var apache, mysql *discovery.Service
-	for i := range bundle.Inventory.Services {
-		service := &bundle.Inventory.Services[i]
-		switch service.Name {
-		case "apache2":
-			apache = service
-		case "compras-mysql8":
-			mysql = service
-		}
-	}
-	if apache == nil || mysql == nil {
-		t.Fatalf("servicios = %+v", bundle.Inventory.Services)
-	}
-	if !apache.Catalog || apache.CVEs == 0 {
-		t.Fatalf("apache = %+v", apache)
-	}
-	if !mysql.Catalog || mysql.CVEs == 0 || mysql.Reviewed == 0 {
-		t.Fatalf("mysql = %+v", mysql)
-	}
-
-	cves, err := bundle.Catalog.ByProducts(context.Background(), []string{"mysql"})
-	if err != nil {
-		t.Fatalf("ByProducts: %v", err)
-	}
-	if len(cves) != 3 {
-		t.Fatalf("CVEs de mysql = %d, quiero 3", len(cves))
-	}
-	if cves[0].FixedVersion == "" {
-		t.Fatalf("primera CVE sin versión que corrige: %+v", cves[0])
-	}
-}
-
 func TestLoadEnriquecimientoMarcaCVEs(t *testing.T) {
 	runner := &fakeRunner{outputs: map[string][]byte{
 		"systemctl list-units": []byte(`[{"unit":"apache2.service","description":"Apache"}]`),
@@ -629,8 +541,9 @@ ExecStart={ path=/usr/sbin/apache2 ; argv[]=/usr/sbin/apache2 -k start ; }
 		MappingPath: writeFile(t, "mapping.json", testMapping),
 		CatalogPath: writeFile(t, "catalog.json", testCatalog),
 		Distro:      discovery.DistroDebian,
+		Ecosystem:   "Debian:13",
 		Runner:      runner,
-		Scanner:     detect.NewScanner(detect.Options{Runner: runner, CacheDir: t.TempDir()}),
+		Native:      failingNative(),
 	})
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -640,14 +553,8 @@ ExecStart={ path=/usr/sbin/apache2 ; argv[]=/usr/sbin/apache2 -k start ; }
 	if bundle.Source != SourceFixtures {
 		t.Fatalf("origen = %q, quiero %q", bundle.Source, SourceFixtures)
 	}
-	found := false
-	for _, warning := range bundle.Warnings {
-		if strings.Contains(warning, "Trivy") {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("falta el warning de Trivy: %v", bundle.Warnings)
+	if !warningsContain(bundle.Warnings, "nativa") {
+		t.Fatalf("falta el warning de la fuente nativa: %v", bundle.Warnings)
 	}
 }
 

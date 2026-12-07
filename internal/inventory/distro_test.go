@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fabian/api-noticias-y-cves/internal/detect"
 	"github.com/fabian/api-noticias-y-cves/internal/discovery"
 )
 
@@ -24,10 +23,6 @@ Id=httpd.service
 	}}
 }
 
-func failingScanner(runner *fakeRunner, cacheDir string) *detect.Scanner {
-	return detect.NewScanner(detect.Options{Runner: runner, CacheDir: cacheDir})
-}
-
 func warningsContain(warnings []string, needle string) bool {
 	for _, warning := range warnings {
 		if strings.Contains(warning, needle) {
@@ -37,14 +32,14 @@ func warningsContain(warnings []string, needle string) bool {
 	return false
 }
 
-func TestArchSinTrivyNoCargaCatalogoDebian(t *testing.T) {
+func TestArchSinFuenteNoCargaCatalogoDebian(t *testing.T) {
 	runner := archRunner()
 	bundle, err := Load(context.Background(), Options{
 		MappingPath: archDiscoveryMapping,
 		CatalogPath: writeFile(t, "catalog.json", testCatalog),
 		Distro:      discovery.DistroArch,
 		Runner:      runner,
-		Scanner:     failingScanner(runner, t.TempDir()),
+		Native:      failingNative(),
 	})
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -52,7 +47,7 @@ func TestArchSinTrivyNoCargaCatalogoDebian(t *testing.T) {
 	defer bundle.Close()
 
 	if bundle.Source != SourceNone || bundle.Catalog != nil {
-		t.Fatalf("catálogo = %v (%q), en Arch sin Trivy no debe cargarse", bundle.Catalog, bundle.Source)
+		t.Fatalf("catálogo = %v (%q), en Arch sin fuente no debe cargarse", bundle.Catalog, bundle.Source)
 	}
 	if bundle.Inventory.Distro != discovery.FamilyArch || bundle.Inventory.PackageBackend != "pacman" {
 		t.Fatalf("distro/backend = %q/%q", bundle.Inventory.Distro, bundle.Inventory.PackageBackend)
@@ -69,7 +64,7 @@ func TestArchSinTrivyNoCargaCatalogoDebian(t *testing.T) {
 	}
 }
 
-func TestDebianSinTrivyMantieneFallback(t *testing.T) {
+func TestDebianSinFuenteMantieneFallback(t *testing.T) {
 	runner := &fakeRunner{outputs: map[string][]byte{
 		"systemctl list-units": []byte(`[{"unit":"apache2.service","description":"Apache"}]`),
 		"systemctl show": []byte(`ExecStart={ path=/usr/sbin/apache2 ; argv[]=/usr/sbin/apache2 -k start ; }
@@ -84,8 +79,9 @@ Id=apache2.service
 		MappingPath: writeFile(t, "mapping.json", testMapping),
 		CatalogPath: writeFile(t, "catalog.json", testCatalog),
 		Distro:      discovery.DistroDebian,
+		Ecosystem:   "Debian:13",
 		Runner:      runner,
-		Scanner:     failingScanner(runner, t.TempDir()),
+		Native:      failingNative(),
 	})
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -108,7 +104,7 @@ func TestCatalogoExplicitoSeRespetaEnArch(t *testing.T) {
 		Distro:          discovery.DistroArch,
 		CatalogExplicit: true,
 		Runner:          runner,
-		Scanner:         failingScanner(runner, t.TempDir()),
+		Native:          failingNative(),
 	})
 	if err != nil {
 		t.Fatalf("Load: %v", err)
