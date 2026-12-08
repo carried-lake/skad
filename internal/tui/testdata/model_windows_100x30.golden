@@ -1,6 +1,6 @@
 INVENTARIO LOCAL  ·  win-lab                                                                        
 0 actuar · 1 revisar · severidad ≥ ALTA · 1 exposición                                              
-snapshot 2026-12-06 (msrc) · fixtures/windows                                                       
+snapshot 2026-12-06 (msrc) · fixtures/windows · host                                                
 Fuentes: MSRC 2026-12-06                                                                            
 ╭──────────────────────────────────────────────────────╮╭──────────────────────────────────────────╮
 │  HALLAZGOS · ≥ ALTA                                  ││  CVE-2026-0001                           │
@@ -18,7 +18,7 @@ Fuentes: MSRC 2026-12-06
 │                                                      ││ EPSS: sin datos                          │
 ╰──────────────────────────────────────────────────────╯╰──────────────────────────────────────────╯
 ╭──────────────────────────────────────────────────────╮╭──────────────────────────────────────────╮
-│  Solución                                            ││  Contexto                                │
+│  Solución · windows/registry · host                  ││  Contexto                                │
 │ Aplicar la actualización KB5000001 en windows.       ││ contexto externo no configurado          │
 │ 1. Instala la actualización acumulativa KB5000001    ││                                          │
 │    desde Windows Update.                             ││                                          │

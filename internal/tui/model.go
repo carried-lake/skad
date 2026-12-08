@@ -15,6 +15,8 @@ import (
 	"github.com/fabian/skad/internal/history"
 	"github.com/fabian/skad/internal/inventory"
 	"github.com/fabian/skad/internal/priority"
+	"github.com/fabian/skad/internal/remediation"
+	"github.com/fabian/skad/internal/runtimeenv"
 	"github.com/fabian/skad/internal/store"
 )
 
@@ -45,6 +47,8 @@ type Options struct {
 	Triage        map[string]store.TriageEntry
 	// Context carga HN y NVD por CVE; nil deja el panel sin configuración.
 	Context ContextLoader
+	// RuntimeEnv fija el entorno de ejecución; nil lo detecta (fixtures fuerza host).
+	RuntimeEnv *runtimeenv.Environment
 }
 
 type resources struct {
@@ -98,6 +102,7 @@ type Model struct {
 	distro         string
 	packageBackend string
 	packageSource  string
+	runtime        runtimeenv.Environment
 
 	popup       *catalog.CVE
 	popupScroll int
@@ -225,6 +230,45 @@ func (m Model) selectedCandidate() (priority.Candidate, bool) {
 	}
 	cursor := clamp(m.priorityCursor, 0, len(candidates)-1)
 	return candidates[cursor], true
+}
+
+// remediationTarget resuelve el objetivo contenedor sin tocar la priorización.
+// Prefiere host si el mismo producto también está instalado en el host.
+func (m Model) remediationTarget(candidate priority.Candidate) remediation.Target {
+	product := strings.TrimSpace(candidate.Service)
+	if product == "" {
+		return remediation.Target{}
+	}
+	matchName := candidate.Kind != priority.KindCVE
+	var match discovery.Service
+	count := 0
+	for _, service := range m.services {
+		if !serviceMatchesKey(service, product, matchName) {
+			continue
+		}
+		if service.Kind != discovery.KindContainer {
+			return remediation.Target{}
+		}
+		match = service
+		count++
+	}
+	if count == 0 {
+		return remediation.Target{}
+	}
+	target := remediation.Target{Container: true}
+	if count == 1 {
+		target.Name = match.Name
+		target.Image = match.Image
+	}
+	return target
+}
+
+// serviceMatchesKey compara el hallazgo con el producto y, si aplica, el nombre.
+func serviceMatchesKey(service discovery.Service, key string, matchName bool) bool {
+	if strings.EqualFold(strings.TrimSpace(service.Product), key) {
+		return true
+	}
+	return matchName && strings.EqualFold(strings.TrimSpace(service.Name), key)
 }
 
 func (m Model) classify() Model {
