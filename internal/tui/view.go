@@ -92,12 +92,27 @@ func (m Model) renderHeader() string {
 	}
 	line4 := "Fuentes: " + orDash(m.sourceDates())
 
-	return lipgloss.JoinVertical(lipgloss.Left,
-		truncate(line1, m.width),
-		truncate(styleMuted.Render(line2), m.width),
-		truncate(styleMuted.Render(line3), m.width),
-		truncate(styleMuted.Render(line4), m.width),
+	if !m.showPing() {
+		return lipgloss.JoinVertical(lipgloss.Left,
+			truncate(line1, m.width),
+			truncate(styleMuted.Render(line2), m.width),
+			truncate(styleMuted.Render(line3), m.width),
+			truncate(styleMuted.Render(line4), m.width),
+		)
+	}
+
+	// Con espacio, Ping va a la izquierda y el texto a la derecha.
+	textW := m.width - pingWidth - pingGap
+	text := lipgloss.JoinVertical(lipgloss.Left,
+		"",
+		truncate(line1, textW),
+		truncate(styleMuted.Render(line2), textW),
+		truncate(styleMuted.Render(line3), textW),
+		truncate(styleMuted.Render(line4), textW),
+		"",
 	)
+	return lipgloss.JoinHorizontal(lipgloss.Top,
+		renderPing(m.pingMood()), strings.Repeat(" ", pingGap), text)
 }
 
 // resolveRuntime detecta el entorno y lo fuerza a host en modo fixtures.
@@ -1021,6 +1036,9 @@ func key(value string) string {
 
 func (m Model) renderLoading() string {
 	content := lipgloss.JoinVertical(lipgloss.Center,
+		renderPing(pingScanning),
+		styleMuted.Render(pingCaption(pingScanning)),
+		"",
 		styleHeader.Render("INVENTARIO LOCAL"),
 		"",
 		styleMuted.Render("Descubriendo servicios y cargando catálogo…"),

@@ -446,6 +446,9 @@ func (m Model) bodyHeight() int {
 }
 
 func (m Model) headerHeight() int {
+	if m.showPing() {
+		return pingHeight
+	}
 	return 4
 }
 
