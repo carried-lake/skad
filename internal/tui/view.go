@@ -9,15 +9,15 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/fabian/api-noticias-y-cves/internal/catalog"
-	"github.com/fabian/api-noticias-y-cves/internal/discovery"
-	"github.com/fabian/api-noticias-y-cves/internal/exposure"
-	"github.com/fabian/api-noticias-y-cves/internal/history"
-	"github.com/fabian/api-noticias-y-cves/internal/inventory"
-	"github.com/fabian/api-noticias-y-cves/internal/priority"
-	"github.com/fabian/api-noticias-y-cves/internal/remediation"
-	"github.com/fabian/api-noticias-y-cves/internal/store"
-	"github.com/fabian/api-noticias-y-cves/internal/triage"
+	"github.com/fabian/skad/internal/catalog"
+	"github.com/fabian/skad/internal/discovery"
+	"github.com/fabian/skad/internal/exposure"
+	"github.com/fabian/skad/internal/history"
+	"github.com/fabian/skad/internal/inventory"
+	"github.com/fabian/skad/internal/priority"
+	"github.com/fabian/skad/internal/remediation"
+	"github.com/fabian/skad/internal/store"
+	"github.com/fabian/skad/internal/triage"
 )
 
 // View declara la pantalla completa. Bubble Tea aplica el perfil de color y el

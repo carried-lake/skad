@@ -129,9 +129,13 @@ skad watch --once --fixtures --webhook http://127.0.0.1:9000/hook \
   --log /tmp/watch.log
 
 # La outbox muestra qué se entregó y qué quedó pendiente
-sqlite3 ~/.local/share/api-noticias-y-cves/scans.db \
+sqlite3 ~/.local/share/skad/scans.db \
   'select clave, canal, entregado_en, intentos from alert_outbox'
 ```
+
+En una instalación migrada la base activa puede seguir en
+`~/.local/share/api-noticias-y-cves/scans.db` hasta que muevas el archivo; usá
+esa ruta si la nueva todavía no existe.
 
 Si el receptor no responde, el evento queda con `entregado_en = NULL` y el
 ciclo siguiente lo reintenta. Un evento ya entregado no se vuelve a enviar.

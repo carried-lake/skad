@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/fabian/api-noticias-y-cves/internal/catalog"
+	"github.com/fabian/skad/internal/catalog"
 )
 
 type fakeCatalog struct {

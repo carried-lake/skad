@@ -3,8 +3,8 @@ package watch
 import (
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/alert"
-	"github.com/fabian/api-noticias-y-cves/internal/store"
+	"github.com/fabian/skad/internal/alert"
+	"github.com/fabian/skad/internal/store"
 )
 
 const summaryDateLayout = "2006-01-02"

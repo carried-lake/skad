@@ -14,12 +14,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/alert"
-	"github.com/fabian/api-noticias-y-cves/internal/exposure"
-	"github.com/fabian/api-noticias-y-cves/internal/inventory"
-	"github.com/fabian/api-noticias-y-cves/internal/log"
-	"github.com/fabian/api-noticias-y-cves/internal/priority"
-	"github.com/fabian/api-noticias-y-cves/internal/watch"
+	"github.com/fabian/skad/internal/alert"
+	"github.com/fabian/skad/internal/exposure"
+	"github.com/fabian/skad/internal/inventory"
+	"github.com/fabian/skad/internal/log"
+	"github.com/fabian/skad/internal/priority"
+	"github.com/fabian/skad/internal/watch"
 	"github.com/joho/godotenv"
 )
 

@@ -13,8 +13,8 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/fabian/api-noticias-y-cves/internal/store"
-	"github.com/fabian/api-noticias-y-cves/internal/triage"
+	"github.com/fabian/skad/internal/store"
+	"github.com/fabian/skad/internal/triage"
 )
 
 var _ store.Store = (*Store)(nil)

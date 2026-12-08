@@ -3,10 +3,10 @@ package main
 import (
 	"fmt"
 
-	"github.com/fabian/api-noticias-y-cves/internal/enrich"
-	"github.com/fabian/api-noticias-y-cves/internal/news"
-	"github.com/fabian/api-noticias-y-cves/internal/store"
-	sqlitestore "github.com/fabian/api-noticias-y-cves/internal/store/sqlite"
+	"github.com/fabian/skad/internal/enrich"
+	"github.com/fabian/skad/internal/news"
+	"github.com/fabian/skad/internal/store"
+	sqlitestore "github.com/fabian/skad/internal/store/sqlite"
 )
 
 // openStore abre el historial local; vacío usa el archivo por defecto.

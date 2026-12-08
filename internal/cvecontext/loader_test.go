@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/hackernews"
-	"github.com/fabian/api-noticias-y-cves/internal/nvd"
-	"github.com/fabian/api-noticias-y-cves/internal/store"
+	"github.com/fabian/skad/internal/hackernews"
+	"github.com/fabian/skad/internal/nvd"
+	"github.com/fabian/skad/internal/store"
 )
 
 var fixedNow = time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)

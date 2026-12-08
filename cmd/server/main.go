@@ -15,13 +15,13 @@ import (
 	// Embebe la base de zonas IANA para imágenes mínimas sin /usr/share/zoneinfo.
 	_ "time/tzdata"
 
-	"github.com/fabian/api-noticias-y-cves/internal/config"
-	"github.com/fabian/api-noticias-y-cves/internal/hackernews"
-	"github.com/fabian/api-noticias-y-cves/internal/handlers"
-	ingestpostgres "github.com/fabian/api-noticias-y-cves/internal/ingest/postgres"
-	"github.com/fabian/api-noticias-y-cves/internal/log"
-	"github.com/fabian/api-noticias-y-cves/internal/nvd"
-	"github.com/fabian/api-noticias-y-cves/internal/supabase"
+	"github.com/fabian/skad/internal/config"
+	"github.com/fabian/skad/internal/hackernews"
+	"github.com/fabian/skad/internal/handlers"
+	ingestpostgres "github.com/fabian/skad/internal/ingest/postgres"
+	"github.com/fabian/skad/internal/log"
+	"github.com/fabian/skad/internal/nvd"
+	"github.com/fabian/skad/internal/supabase"
 )
 
 func main() {

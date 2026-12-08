@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/ingest"
+	"github.com/fabian/skad/internal/ingest"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

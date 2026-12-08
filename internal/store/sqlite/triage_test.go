@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/store"
-	"github.com/fabian/api-noticias-y-cves/internal/store/sqlite"
-	"github.com/fabian/api-noticias-y-cves/internal/triage"
+	"github.com/fabian/skad/internal/store"
+	"github.com/fabian/skad/internal/store/sqlite"
+	"github.com/fabian/skad/internal/triage"
 )
 
 func TestTriageUpsertYReabrir(t *testing.T) {

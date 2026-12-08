@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/store"
-	"github.com/fabian/api-noticias-y-cves/internal/store/sqlite"
+	"github.com/fabian/skad/internal/store"
+	"github.com/fabian/skad/internal/store/sqlite"
 )
 
 func outboxEvent(key, channel string) store.OutboxEvent {

@@ -1,4 +1,4 @@
-# Resumen funcional: api-noticias-y-cves
+# Resumen funcional: skad
 
 Documento de visión de conjunto. El setup, la configuración, los contratos de la
 API y los detalles de operación están en [`../README.md`](../README.md); la demo
@@ -143,7 +143,8 @@ marcada como incompleta con un aviso; nunca se presenta como “sin hallazgos”
 ### Historial y diff
 
 - Cada corrida guarda un escaneo en SQLite
-  (`~/.local/share/api-noticias-y-cves/scans.db` o `$XDG_DATA_HOME/...`).
+  (`~/.local/share/skad/scans.db` o `$XDG_DATA_HOME/...`); en una instalación
+  migrada puede seguir en `~/.local/share/api-noticias-y-cves/scans.db`.
 - `inventory --json` expone `changes` con `new`, `resolved` y `changed` contra
   el escaneo anterior.
 - Un hallazgo cambia cuando cambia su severidad, su prioridad o su marca de

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fabian/api-noticias-y-cves/internal/store"
-	"github.com/fabian/api-noticias-y-cves/internal/triage"
+	"github.com/fabian/skad/internal/store"
+	"github.com/fabian/skad/internal/triage"
 )
 
 func triageTestDB(t *testing.T) string {

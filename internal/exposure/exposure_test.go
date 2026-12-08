@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/discovery"
+	"github.com/fabian/skad/internal/discovery"
 )
 
 type fakeRunner struct {

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/catalog"
+	"github.com/fabian/skad/internal/catalog"
 )
 
 // Catalog expone la detección MSRC con la interfaz catalog.Store.

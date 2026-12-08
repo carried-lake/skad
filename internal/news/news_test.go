@@ -4,12 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/store"
+	"golang.org/x/time/rate"
+
+	"github.com/fabian/skad/internal/store"
 )
 
 type fakeDownloader struct {
@@ -303,5 +307,26 @@ func TestHTTPDownloaderLimiteDiezPorMinuto(t *testing.T) {
 	}
 	if downloader.limiter.Burst() > 10 {
 		t.Fatalf("burst = %d", downloader.limiter.Burst())
+	}
+}
+
+func TestHTTPDownloaderEnviaUserAgentSkad(t *testing.T) {
+	var gotUA, gotAccept string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotUA = r.Header.Get("User-Agent")
+		gotAccept = r.Header.Get("Accept")
+		w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+
+	downloader := &httpDownloader{client: srv.Client(), limiter: rate.NewLimiter(rate.Inf, 1)}
+	if _, err := downloader.Get(context.Background(), srv.URL); err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if gotUA != "skad (demo)" {
+		t.Fatalf("User-Agent = %q, quiero %q", gotUA, "skad (demo)")
+	}
+	if gotAccept != "application/json" {
+		t.Fatalf("Accept = %q, quiero application/json", gotAccept)
 	}
 }

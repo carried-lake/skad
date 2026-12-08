@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fabian/api-noticias-y-cves/internal/detect"
-	"github.com/fabian/api-noticias-y-cves/internal/discovery"
+	"github.com/fabian/skad/internal/detect"
+	"github.com/fabian/skad/internal/discovery"
 )
 
 type containerNativeRunner struct {

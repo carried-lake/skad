@@ -10,13 +10,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/catalog"
-	"github.com/fabian/api-noticias-y-cves/internal/discovery"
-	"github.com/fabian/api-noticias-y-cves/internal/enrich"
-	"github.com/fabian/api-noticias-y-cves/internal/exposure"
-	"github.com/fabian/api-noticias-y-cves/internal/history"
-	"github.com/fabian/api-noticias-y-cves/internal/priority"
-	"github.com/fabian/api-noticias-y-cves/internal/store"
+	"github.com/fabian/skad/internal/catalog"
+	"github.com/fabian/skad/internal/discovery"
+	"github.com/fabian/skad/internal/enrich"
+	"github.com/fabian/skad/internal/exposure"
+	"github.com/fabian/skad/internal/history"
+	"github.com/fabian/skad/internal/priority"
+	"github.com/fabian/skad/internal/store"
 )
 
 type fakeRunner struct {

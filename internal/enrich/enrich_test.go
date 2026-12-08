@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/catalog"
-	"github.com/fabian/api-noticias-y-cves/internal/store"
-	sqlitestore "github.com/fabian/api-noticias-y-cves/internal/store/sqlite"
+	"github.com/fabian/skad/internal/catalog"
+	"github.com/fabian/skad/internal/store"
+	sqlitestore "github.com/fabian/skad/internal/store/sqlite"
 )
 
 type fakeCache struct {

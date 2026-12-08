@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/triage"
+	"github.com/fabian/skad/internal/triage"
 )
 
 // ErrNotFound indica que el registro pedido no existe.
@@ -113,19 +113,35 @@ func DefaultPath() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("store: resolver el directorio de datos: %w", err)
 	}
-	return defaultPath(runtime.GOOS, os.Getenv, home), nil
+	path := defaultPath(runtime.GOOS, os.Getenv, home)
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		legacy := legacyPath(runtime.GOOS, os.Getenv, home)
+		if _, legacyErr := os.Stat(legacy); legacyErr == nil {
+			return legacy, nil
+		}
+	}
+	return path, nil
 }
 
 // defaultPath resuelve la ruta por SO; es pura para poder testear Windows.
 func defaultPath(goos string, getenv func(string) string, home string) string {
+	return dataPath(goos, getenv, home, "skad")
+}
+
+// legacyPath es la ruta previa al rename; solo se usa si el archivo existe.
+func legacyPath(goos string, getenv func(string) string, home string) string {
+	return dataPath(goos, getenv, home, "api-noticias-y-cves")
+}
+
+func dataPath(goos string, getenv func(string) string, home string, name string) string {
 	if goos == "windows" {
 		if dir := strings.TrimSpace(getenv("LocalAppData")); dir != "" {
-			return filepath.Join(dir, "api-noticias-y-cves", "scans.db")
+			return filepath.Join(dir, name, "scans.db")
 		}
-		return filepath.Join(home, "AppData", "Local", "api-noticias-y-cves", "scans.db")
+		return filepath.Join(home, "AppData", "Local", name, "scans.db")
 	}
 	if dir := strings.TrimSpace(getenv("XDG_DATA_HOME")); dir != "" {
-		return filepath.Join(dir, "api-noticias-y-cves", "scans.db")
+		return filepath.Join(dir, name, "scans.db")
 	}
-	return filepath.Join(home, ".local", "share", "api-noticias-y-cves", "scans.db")
+	return filepath.Join(home, ".local", "share", name, "scans.db")
 }

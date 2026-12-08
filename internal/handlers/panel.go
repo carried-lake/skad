@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/ingest"
-	"github.com/fabian/api-noticias-y-cves/internal/watchlist"
+	"github.com/fabian/skad/internal/ingest"
+	"github.com/fabian/skad/internal/watchlist"
 )
 
 //go:embed templates/*.html

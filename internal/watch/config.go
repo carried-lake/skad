@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/alert"
+	"github.com/fabian/skad/internal/alert"
 )
 
 // Config reúne las variables y flags del modo watch.

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/ingest"
+	"github.com/fabian/skad/internal/ingest"
 )
 
 type fakeScanStore struct {

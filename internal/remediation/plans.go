@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/fabian/api-noticias-y-cves/internal/priority"
+	"github.com/fabian/skad/internal/priority"
 )
 
 // sourceMSRC marca los hallazgos del catálogo de Microsoft.

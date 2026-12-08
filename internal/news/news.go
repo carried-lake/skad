@@ -17,8 +17,8 @@ import (
 
 	"golang.org/x/time/rate"
 
-	"github.com/fabian/api-noticias-y-cves/internal/catalog"
-	"github.com/fabian/api-noticias-y-cves/internal/store"
+	"github.com/fabian/skad/internal/catalog"
+	"github.com/fabian/skad/internal/store"
 )
 
 const (
@@ -332,7 +332,7 @@ func (d *httpDownloader) Get(ctx context.Context, rawURL string) ([]byte, error)
 		return nil, err
 	}
 	request.Header.Set("Accept", "application/json")
-	request.Header.Set("User-Agent", "api-noticias-y-cves (demo)")
+	request.Header.Set("User-Agent", "skad (demo)")
 
 	response, err := d.client.Do(request)
 	if err != nil {

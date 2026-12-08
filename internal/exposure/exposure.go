@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/discovery"
+	"github.com/fabian/skad/internal/discovery"
 )
 
 // Tipos de hallazgo de exposición.

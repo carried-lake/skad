@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/alert"
-	"github.com/fabian/api-noticias-y-cves/internal/store"
+	"github.com/fabian/skad/internal/alert"
+	"github.com/fabian/skad/internal/store"
 )
 
 func TestResumenUnaVezPorDia(t *testing.T) {

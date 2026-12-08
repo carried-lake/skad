@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/handlers"
+	"github.com/fabian/skad/internal/handlers"
 )
 
 // schedulerGroup agrupa los schedulers para poder drenarlos antes de cerrar

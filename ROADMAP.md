@@ -1,4 +1,4 @@
-# ROADMAP: api-noticias-y-cves
+# ROADMAP: skad
 
 Documento de scope a futuro. Define hacia dónde va el proyecto y en qué orden,
 sin fechas ni estimaciones. El detalle de ejecución de cada fase se resuelve al

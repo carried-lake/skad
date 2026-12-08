@@ -1,6 +1,6 @@
 [Unit]
 Description=skad: escáner local de CVEs (vigilancia continua)
-Documentation=file:///opt/api-noticias-y-cves/README.md
+Documentation=file:///opt/skad/README.md
 After=network-online.target
 Wants=network-online.target
 
@@ -8,17 +8,17 @@ Wants=network-online.target
 Type=simple
 User=scanner
 Group=scanner
-EnvironmentFile=-/etc/api-noticias-y-cves/watch.env
-Environment=XDG_DATA_HOME=/var/lib/api-noticias-y-cves
-ExecStart=/usr/local/bin/skad watch --log /var/lib/api-noticias-y-cves/watch.log
+EnvironmentFile=-/etc/skad/watch.env
+Environment=XDG_DATA_HOME=/var/lib/skad
+ExecStart=/usr/local/bin/skad watch --log /var/lib/skad/watch.log
 Restart=on-failure
 RestartSec=30s
-StateDirectory=api-noticias-y-cves
+StateDirectory=skad
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=/var/lib/api-noticias-y-cves
+ReadWritePaths=/var/lib/skad
 
 [Install]
 WantedBy=multi-user.target

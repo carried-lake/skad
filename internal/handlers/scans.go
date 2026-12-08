@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/fabian/api-noticias-y-cves/internal/ingest"
+	"github.com/fabian/skad/internal/ingest"
 )
 
 const maxScanBytes int64 = 8 << 20

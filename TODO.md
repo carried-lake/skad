@@ -1,4 +1,4 @@
-# TODO: api-noticias-y-cves
+# TODO: skad
 
 Actualizado: 2026-12-07
 Leyenda: `[ ]` pendiente, `[x]` hecho, `[~]` en curso.
@@ -165,6 +165,24 @@ F3 está cerrado; quedan la verificación manual de T11 y el endurecimiento T13.
 
 - **Alcance:** medir el arranque desde cero y cerrar los huecos que aparezcan.
 - **Aceptación:** alguien que no conoce el repo lo corre en menos de 10 minutos.
+
+## Deuda técnica
+
+### [ ] D1 Endurecer el fallback de historial de `DefaultPath`
+
+- **Origen:** revisión del rename a `skad` (2026-12-07).
+- **Problema:** el fallback solo consulta la ruta vieja si la nueva no existe; un
+  archivo nuevo vacío (primera corrida abortada, `touch`, backup) oculta para
+  siempre una base vieja poblada, sin aviso. Además, un error de `os.Stat`
+  distinto de `IsNotExist` saltea el fallback y el candidato viejo se acepta
+  aunque no sea un archivo regular.
+- **Alcance propuesto:** detectar base nueva vacía junto a una vieja poblada y
+  avisar o adoptar; exigir `Mode().IsRegular()` para el candidato viejo; cubrir
+  los branches de error con tests.
+- **Aceptación:** test que arranca con base nueva vacía y vieja poblada y verifica
+  el aviso o la adopción; `go test ./internal/store -count=1`.
+- **Flujo:** planificar con `/opsx-propose` (change `harden-defaultpath-fallback`)
+  antes de implementar.
 
 ## Notas de planificación
 

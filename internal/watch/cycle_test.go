@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/alert"
-	"github.com/fabian/api-noticias-y-cves/internal/history"
-	"github.com/fabian/api-noticias-y-cves/internal/inventory"
-	"github.com/fabian/api-noticias-y-cves/internal/priority"
-	"github.com/fabian/api-noticias-y-cves/internal/store"
-	"github.com/fabian/api-noticias-y-cves/internal/store/sqlite"
+	"github.com/fabian/skad/internal/alert"
+	"github.com/fabian/skad/internal/history"
+	"github.com/fabian/skad/internal/inventory"
+	"github.com/fabian/skad/internal/priority"
+	"github.com/fabian/skad/internal/store"
+	"github.com/fabian/skad/internal/store/sqlite"
 )
 
 type fakeTransport struct {

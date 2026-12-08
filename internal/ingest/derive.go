@@ -3,7 +3,7 @@ package ingest
 import (
 	"fmt"
 
-	"github.com/fabian/api-noticias-y-cves/internal/watchlist"
+	"github.com/fabian/skad/internal/watchlist"
 )
 
 // Item es una entrada de watchlist derivada de un servicio con CPE.

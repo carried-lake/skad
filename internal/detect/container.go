@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/fabian/api-noticias-y-cves/internal/discovery"
+	"github.com/fabian/skad/internal/discovery"
 )
 
 // Runner ejecuta comandos para inspeccionar contenedores.

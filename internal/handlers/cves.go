@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/models"
+	"github.com/fabian/skad/internal/models"
 	"github.com/jackc/pgx/v5"
 )
 

@@ -5,8 +5,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/fabian/api-noticias-y-cves/internal/catalog"
-	"github.com/fabian/api-noticias-y-cves/internal/inventory"
+	"github.com/fabian/skad/internal/catalog"
+	"github.com/fabian/skad/internal/inventory"
 )
 
 // Mensajes que cruzan el límite entre I/O y Update.

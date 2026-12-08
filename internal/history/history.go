@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/store"
+	"github.com/fabian/skad/internal/store"
 )
 
 // Nombres de las listas del diff.

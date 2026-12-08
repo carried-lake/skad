@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/store"
+	"github.com/fabian/skad/internal/store"
 )
 
 func readOSVFixture(t *testing.T) []byte {
