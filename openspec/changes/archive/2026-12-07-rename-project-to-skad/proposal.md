@@ -19,7 +19,8 @@ ve el usuario.
 - Mover el historial local por defecto de `.../api-noticias-y-cves/scans.db` a
   `.../skad/scans.db`, con fallback a la ruta vieja (lectura/escritura) cuando
   el archivo nuevo todavía no existe (no se pierde historial).
-- Actualizar el `User-Agent` de Hacker News, las rutas de
+- Actualizar el `User-Agent` del cargador de alertas CSIRT
+  (`internal/news`), las rutas de
   `deploy/systemd/skad-watch.service`, `.engram/config.json` y el nombre del
   directorio local del repo.
 - Actualizar títulos, rutas de datos y menciones al repositorio en `README.md`,

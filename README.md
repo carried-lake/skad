@@ -880,9 +880,11 @@ Si `/var/lib/skad` ya existe, mové el contenido con
 no anidar el directorio. El historial del usuario está en
 `~/.local/share/api-noticias-y-cves/scans.db` o `~/.local/share/skad/scans.db`;
 mientras no exista la ruta nueva, `skad` sigue usando la vieja (lectura y
-escritura). Los comandos de diagnóstico de más abajo muestran la ruta nueva: en
-una instalación migrada la base activa sigue siendo la vieja hasta que movés el
-archivo.
+escritura). Los comandos de diagnóstico de más abajo usan la ruta nueva: en una
+instalación migrada la base activa sigue siendo la vieja. Para completar la
+migración del servicio, pará la unidad y llevá la base a la ruta canónica
+`/var/lib/skad/skad/scans.db` (creá el directorio con el dueño de `scanner`),
+verificá el `triage` y recién entonces borrá la copia vieja.
 
 ### Triage
 

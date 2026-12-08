@@ -1,6 +1,6 @@
 INVENTARIO LOCAL  ·  demo-host                                                                      
 2 actuar · 1 revisar · severidad ≥ ALTA                                                             
-snapshot 2026-12-03 (fixtures) · fixtures/debian                                                    
+snapshot 2026-12-03 (fixtures) · fixtures/debian · host                                             
 Fuentes: —                                                                                          
 ⚠ catálogo JSON (fixtures) · sin base de datos                                                      
 ╭──────────────────────────────────────────────────────╮╭──────────────────────────────────────────╮
@@ -17,7 +17,7 @@ Fuentes: —
 │                                                      ││ KEV: sin datos                           │
 ╰──────────────────────────────────────────────────────╯╰──────────────────────────────────────────╯
 ╭──────────────────────────────────────────────────────╮╭──────────────────────────────────────────╮
-│  Solución                                            ││  Contexto                                │
+│  Solución · debian/dpkg · host                       ││  Contexto                                │
 │ Actualizar apache2 a 2.4.67-1.                       ││ contexto externo no configurado          │
 │ 1. Actualiza el paquete.                             ││                                          │
 │    $ sudo apt install --only-upgrade apache2         ││                                          │

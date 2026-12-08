@@ -125,6 +125,11 @@ marcada como incompleta con un aviso; nunca se presenta como “sin hallazgos”
   **Solución** a la izquierda y **Contexto** a la derecha, sin mover el foco. Los
   comandos de Solución son de referencia: la TUI no ejecuta nada ni edita
   archivos del sistema.
+- La cabecera de triage muestra la familia/backend y el entorno de ejecución:
+  `debian/dpkg · host`, `windows/registry · host` o
+  `debian/dpkg · contenedor podman`. En modo fixtures el entorno se fuerza a
+  `host` y el detalle marca `(contenedor)` cuando el servicio vive en un
+  contenedor, con su nombre o imagen.
 - El panel **Contexto** combina hasta tres titulares de **Hacker News** (puntos,
   comentarios y fecha) y hasta tres referencias de **NVD** (origen y etiquetas)
   del CVE seleccionado. Se carga en segundo plano, ignora respuestas de una
@@ -136,6 +141,13 @@ marcada como incompleta con un aviso; nunca se presenta como “sin hallazgos”
   (`pacman -Syu`, actualización completa) y Windows/MSRC (KB o build y Windows
   Update), CVEs sin versión publicada (aviso del proveedor y mitigación) y los
   hallazgos de Telnet, SSH sin uso y servicios en todas las interfaces.
+- Los planes dependen del entorno: en Windows la exposición usa PowerShell
+  (`Get-NetTCPConnection`, `New-NetFirewallRule`, `Disable-LocalUser`); para un
+  servicio contenedor la CVE propone actualizar o reconstruir la imagen y
+  recrear el contenedor, y la exposición ajusta la publicación de puertos. Si
+  skad corre dentro de un contenedor, evita `ufw`, `systemd` y reinicios del
+  host, y remite a la imagen o al despliegue. El título de Solución declara el
+  contexto aplicado (`debian/dpkg · host`).
 - Con el foco en el detalle, `tab` + `j`/`k`, `pgup`/`pgdown`, `home` o `end`
   desplazan su contenido cuando no cabe completo. El footer muestra
   `j/k desplazar` cuando el foco está en el detalle.
@@ -167,6 +179,8 @@ marcada como incompleta con un aviso; nunca se presenta como “sin hallazgos”
 - `nuevo` alerta; `en_revision` solo aparece en el resumen; `mitigado` y
   `riesgo_aceptado` silencian.
 - La nota y el estado se guardan en el SQLite local y se muestran en el detalle.
+- La pantalla de hallazgos priorizados indica el entorno de ejecución (`host` o
+  `contenedor <runtime>`) junto a la familia/backend de paquetes.
 
 ## Fuentes de datos y cachés
 

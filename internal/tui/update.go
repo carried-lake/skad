@@ -66,6 +66,7 @@ func (m Model) withInventory(bundle *inventory.Bundle) Model {
 	m.distro = bundle.Inventory.Distro
 	m.packageBackend = bundle.Inventory.PackageBackend
 	m.packageSource = bundle.Inventory.PackageSource
+	m.runtime = m.resolveRuntime()
 	m.candidates = append([]priority.Candidate{}, bundle.Candidates...)
 	m.diff = bundle.Diff
 	m.level = m.level.Normalize()

@@ -138,6 +138,16 @@ contenido aparece incluso sin red. Si el detalle no cabe completo, pasa el foco
 con `tab` y usa `j`/`k` o `pgup`/`pgdown` para desplazarlo; el footer cambia a
 `j/k desplazar` cuando el detalle tiene el foco.
 
+La cabecera de la vista de hallazgos muestra el entorno junto a la
+familia/backend (`fixtures/debian · host`, `debian/dpkg · contenedor podman`) y
+el detalle marca `(contenedor)` con el nombre o la imagen del servicio. La guía
+de Solución se adapta al entorno: en Windows la exposición usa PowerShell
+(`Get-NetTCPConnection`, `New-NetFirewallRule`), una CVE de contenedor propone
+actualizar o reconstruir la imagen y recrear el contenedor, y la exposición de
+un contenedor ajusta la publicación de puertos. Si skad corre dentro de un
+contenedor no propone `ufw` ni `systemd`: remite a la imagen o al despliegue.
+Los comandos siguen siendo de referencia y no se ejecutan automáticamente.
+
 **Aprendido:** `skad demo` es la forma corta de abrir la TUI con fixtures
 (equivale a `skad tui --fixtures`); ya no hace falta preparar stubs ni
 variables de entorno. La demo lee `demo/`, así que ejecútala desde la raíz del

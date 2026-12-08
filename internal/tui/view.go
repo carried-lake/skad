@@ -16,6 +16,7 @@ import (
 	"github.com/fabian/skad/internal/inventory"
 	"github.com/fabian/skad/internal/priority"
 	"github.com/fabian/skad/internal/remediation"
+	"github.com/fabian/skad/internal/runtimeenv"
 	"github.com/fabian/skad/internal/store"
 	"github.com/fabian/skad/internal/triage"
 )
@@ -99,18 +100,30 @@ func (m Model) renderHeader() string {
 	)
 }
 
-// packageLabel resume la familia y el backend usados.
+// resolveRuntime detecta el entorno y lo fuerza a host en modo fixtures.
+func (m Model) resolveRuntime() runtimeenv.Environment {
+	if m.opts.RuntimeEnv != nil {
+		return *m.opts.RuntimeEnv
+	}
+	env := runtimeenv.Detect(runtimeenv.OS())
+	if m.opts.Inventory.Fixtures || m.packageSource == discovery.SourceFixtures {
+		return runtimeenv.ForceHost(env)
+	}
+	return env
+}
+
+// packageLabel resume la familia, el backend y el entorno usados.
 func (m Model) packageLabel() string {
 	if m.distro == "" {
 		return ""
 	}
+	base := m.distro
 	if m.packageSource == discovery.SourceFixtures {
-		return "fixtures/" + m.distro
+		base = "fixtures/" + m.distro
+	} else if m.packageBackend != "" {
+		base = m.distro + "/" + m.packageBackend
 	}
-	if m.packageBackend != "" {
-		return m.distro + "/" + m.packageBackend
-	}
-	return m.distro
+	return base + " · " + m.runtime.Label()
 }
 
 func (m Model) renderBanner() string {
@@ -217,9 +230,22 @@ func (m Model) bottomPanelWidths() (int, int) {
 func (m Model) renderSolutionPanel(width, height int) string {
 	contentW := max(width-4, 1)
 	contentH := max(height-2, 1)
-	lines := []string{m.panelTitle(" Solución ", false, contentW)}
+	lines := []string{m.panelTitle(m.solutionTitle(), false, contentW)}
 	lines = append(lines, m.solutionLines(contentW)...)
 	return m.panel(width, height, false).Render(strings.Join(fill(lines, contentH, contentW), "\n"))
+}
+
+// solutionTitle incorpora la línea de contexto del plan al título.
+func (m Model) solutionTitle() string {
+	candidate, ok := m.selectedCandidate()
+	if !ok {
+		return " Solución "
+	}
+	plan, hasPlan := remediation.For(candidate, m.remediationEnv(), m.remediationTarget(candidate))
+	if !hasPlan || plan.Context == "" {
+		return " Solución "
+	}
+	return " Solución · " + plan.Context + " "
 }
 
 func (m Model) renderContextPanel(width, height int) string {
@@ -407,7 +433,7 @@ func (m Model) priorityDetailLines(contentW int) []string {
 	if candidate.Kind != priority.KindCVE {
 		lines = append(lines, m.field("Tipo", findingKindLabel(candidate.Kind), contentW))
 	}
-	lines = append(lines, m.field("Servicio", serviceLabel(candidate), contentW))
+	lines = append(lines, m.field("Servicio", m.serviceLabel(candidate), contentW))
 	if candidate.Kind != priority.KindCVE {
 		lines = append(lines, m.field("Evidencia", orDash(candidate.Evidence), contentW))
 		lines = append(lines, m.field("Fuente", orDash(candidate.Source), contentW))
@@ -448,18 +474,32 @@ func (m Model) solutionLines(width int) []string {
 	if !ok {
 		return []string{styleMuted.Render("ningún hallazgo seleccionado")}
 	}
-	plan, hasPlan := remediation.For(candidate, remediation.Env{
-		Family:  m.distro,
-		Backend: m.packageBackend,
-	})
+	plan, hasPlan := remediation.For(candidate, m.remediationEnv(), m.remediationTarget(candidate))
 	if !hasPlan {
 		return []string{styleMuted.Render("sin recomendación disponible")}
 	}
-	lines := wrapText(plan.Summary, width)
+	lines := make([]string, 0, 3)
+	lines = append(lines, wrapText(plan.Summary, width)...)
 	for i, step := range plan.Steps {
 		lines = append(lines, stepLines(i+1, step, width)...)
 	}
 	return lines
+}
+
+// remediationEnv traduce el entorno detectado al vocabulario del planificador.
+func (m Model) remediationEnv() remediation.Env {
+	runtime := ""
+	if m.runtime.Kind == runtimeenv.KindContainer {
+		runtime = m.runtime.Runtime
+		if runtime == "" {
+			runtime = runtimeenv.RuntimeContainer
+		}
+	}
+	return remediation.Env{
+		Family:  m.distro,
+		Backend: m.packageBackend,
+		Runtime: runtime,
+	}
 }
 
 // stepLines numera un paso y envuelve el comando con sangría de continuación.
@@ -487,14 +527,29 @@ func stepLines(index int, step remediation.Step, width int) []string {
 	return lines
 }
 
-func serviceLabel(candidate priority.Candidate) string {
-	if candidate.Kind == priority.KindCVE {
-		if candidate.Port != "" {
-			return candidate.Service + " · " + candidate.Port
-		}
-		return orDash(candidate.Service)
+func (m Model) serviceLabel(candidate priority.Candidate) string {
+	label := strings.TrimSpace(candidate.Service)
+	if candidate.Kind == priority.KindCVE && candidate.Port != "" && label != "" {
+		label += " · " + candidate.Port
 	}
-	return orDash(candidate.Service)
+	if label == "" {
+		return "—"
+	}
+	target := m.remediationTarget(candidate)
+	if !target.Container {
+		return label
+	}
+	parts := make([]string, 0, 2)
+	if target.Name != "" {
+		parts = append(parts, target.Name)
+	}
+	if target.Image != "" && target.Image != target.Name {
+		parts = append(parts, target.Image)
+	}
+	if len(parts) == 0 {
+		return label + " (contenedor)"
+	}
+	return label + " (contenedor) · " + strings.Join(parts, " · ")
 }
 
 func actionLabel(action priority.Action) string {

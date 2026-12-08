@@ -11,6 +11,7 @@ import (
 	"github.com/fabian/skad/internal/discovery"
 	"github.com/fabian/skad/internal/exposure"
 	"github.com/fabian/skad/internal/inventory"
+	"github.com/fabian/skad/internal/runtimeenv"
 	"github.com/fabian/skad/internal/store"
 )
 
@@ -20,8 +21,8 @@ func TestPackageLabelWindows(t *testing.T) {
 	model.packageBackend = "registry"
 	model.packageSource = discovery.SourceGOOS
 
-	if got := model.packageLabel(); got != "windows/registry" {
-		t.Fatalf("etiqueta = %q, quiero windows/registry", got)
+	if got := model.packageLabel(); got != "windows/registry · host" {
+		t.Fatalf("etiqueta = %q, quiero windows/registry · host", got)
 	}
 }
 
@@ -30,13 +31,14 @@ func TestPackageLabelFixturesWindows(t *testing.T) {
 	model.distro = discovery.FamilyWindows
 	model.packageSource = discovery.SourceFixtures
 
-	if got := model.packageLabel(); got != "fixtures/windows" {
-		t.Fatalf("etiqueta = %q, quiero fixtures/windows", got)
+	if got := model.packageLabel(); got != "fixtures/windows · host" {
+		t.Fatalf("etiqueta = %q, quiero fixtures/windows · host", got)
 	}
 }
 
 func windowsServiceModel(service discovery.Service) Model {
-	model := NewModel(context.Background(), Options{Hostname: "win-lab"})
+	host := runtimeenv.Environment{Kind: runtimeenv.KindHost}
+	model := NewModel(context.Background(), Options{Hostname: "win-lab", RuntimeEnv: &host})
 	inv := &discovery.Inventory{
 		Snapshot:       "2026-12-06",
 		Distro:         discovery.FamilyWindows,
