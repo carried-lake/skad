@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/fabian/api-noticias-y-cves/internal/discovery"
+	"github.com/fabian/skad/internal/discovery"
 )
 
 func TestOutputIncluyeDistroYBackend(t *testing.T) {

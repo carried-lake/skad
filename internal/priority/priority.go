@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/fabian/api-noticias-y-cves/internal/catalog"
+	"github.com/fabian/skad/internal/catalog"
 )
 
 // KindCVE identifica un hallazgo de catálogo; el resto son hallazgos de

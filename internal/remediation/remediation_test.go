@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fabian/api-noticias-y-cves/internal/priority"
+	"github.com/fabian/skad/internal/priority"
 )
 
 func TestForSinTipoDevuelveFalso(t *testing.T) {

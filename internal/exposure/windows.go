@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/discovery"
+	"github.com/fabian/skad/internal/discovery"
 )
 
 const windowsAccessSource = "security-log-4624"

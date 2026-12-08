@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/fabian/api-noticias-y-cves/internal/catalog"
-	"github.com/fabian/api-noticias-y-cves/internal/inventory"
+	"github.com/fabian/skad/internal/catalog"
+	"github.com/fabian/skad/internal/inventory"
 )
 
 type fakeRunner struct {

@@ -3,11 +3,11 @@ package watch
 import (
 	"testing"
 
-	"github.com/fabian/api-noticias-y-cves/internal/history"
-	"github.com/fabian/api-noticias-y-cves/internal/inventory"
-	"github.com/fabian/api-noticias-y-cves/internal/priority"
-	"github.com/fabian/api-noticias-y-cves/internal/store"
-	"github.com/fabian/api-noticias-y-cves/internal/triage"
+	"github.com/fabian/skad/internal/history"
+	"github.com/fabian/skad/internal/inventory"
+	"github.com/fabian/skad/internal/priority"
+	"github.com/fabian/skad/internal/store"
+	"github.com/fabian/skad/internal/triage"
 )
 
 func testBundle() *inventory.Bundle {

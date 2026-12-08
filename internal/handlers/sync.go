@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/hackernews"
-	"github.com/fabian/api-noticias-y-cves/internal/models"
+	"github.com/fabian/skad/internal/hackernews"
+	"github.com/fabian/skad/internal/models"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/sync/errgroup"
 )

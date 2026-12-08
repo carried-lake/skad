@@ -5,10 +5,10 @@ package watch
 import (
 	"sort"
 
-	"github.com/fabian/api-noticias-y-cves/internal/inventory"
-	"github.com/fabian/api-noticias-y-cves/internal/priority"
-	"github.com/fabian/api-noticias-y-cves/internal/store"
-	"github.com/fabian/api-noticias-y-cves/internal/triage"
+	"github.com/fabian/skad/internal/inventory"
+	"github.com/fabian/skad/internal/priority"
+	"github.com/fabian/skad/internal/store"
+	"github.com/fabian/skad/internal/triage"
 )
 
 // Alert es un hallazgo que merece un aviso inmediato.

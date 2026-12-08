@@ -1,4 +1,4 @@
-# TODO: api-noticias-y-cves
+# TODO: skad
 
 Actualizado: 2026-12-07
 Leyenda: `[ ]` pendiente, `[x]` hecho, `[~]` en curso.

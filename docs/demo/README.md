@@ -1,6 +1,6 @@
 # Demo: inventario local y CVEs en la TUI
 
-Spike de demo sobre `api-noticias-y-cves`. Descubre los servicios systemd y los
+Spike de demo sobre `skad`. Descubre los servicios systemd y los
 contenedores de la máquina, busca su versión y cruza el resultado contra CVEs.
 También revisa tres brechas de configuración sin CVE (Telnet, SSH sin uso y
 servicios en todas las interfaces) y las muestra como hallazgos de exposición.
@@ -41,7 +41,7 @@ reciben `--fixtures`. Sin `--fixtures` ejecutan detección nativa: OSV para el
 host Debian/Ubuntu, el tracker de Arch para Arch y `podman exec` para los
 contenedores soportados.
 La base Postgres queda para `cmd/server`. Cada corrida guarda el escaneo en
-SQLite (`~/.local/share/api-noticias-y-cves/scans.db`, o `$XDG_DATA_HOME/...`):
+SQLite (`~/.local/share/skad/scans.db`, o `$XDG_DATA_HOME/...`):
 no hace falta Postgres y el binario usa un driver sin CGO.
 
 ## Distribuciones soportadas

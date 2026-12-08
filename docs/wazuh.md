@@ -129,7 +129,7 @@ skad watch --once --fixtures --webhook http://127.0.0.1:9000/hook \
   --log /tmp/watch.log
 
 # La outbox muestra qué se entregó y qué quedó pendiente
-sqlite3 ~/.local/share/api-noticias-y-cves/scans.db \
+sqlite3 ~/.local/share/skad/scans.db \
   'select clave, canal, entregado_en, intentos from alert_outbox'
 ```
 

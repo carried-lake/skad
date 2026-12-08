@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/watch"
+	"github.com/fabian/skad/internal/watch"
 )
 
 func TestWatchFlagsPisanEntorno(t *testing.T) {

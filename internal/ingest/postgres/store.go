@@ -8,9 +8,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/fabian/api-noticias-y-cves/internal/ingest"
-	"github.com/fabian/api-noticias-y-cves/internal/watchlist"
-	watchlistpostgres "github.com/fabian/api-noticias-y-cves/internal/watchlist/postgres"
+	"github.com/fabian/skad/internal/ingest"
+	"github.com/fabian/skad/internal/watchlist"
+	watchlistpostgres "github.com/fabian/skad/internal/watchlist/postgres"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )

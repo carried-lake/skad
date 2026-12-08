@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/nvd"
+	"github.com/fabian/skad/internal/nvd"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )

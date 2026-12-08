@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/fabian/api-noticias-y-cves/internal/watchlist"
+	"github.com/fabian/skad/internal/watchlist"
 )
 
 // CPE es el equivalente NVD curado de un producto del mapping.

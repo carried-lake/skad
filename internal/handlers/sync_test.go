@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/hackernews"
+	"github.com/fabian/skad/internal/hackernews"
 )
 
 type fakeSource struct {

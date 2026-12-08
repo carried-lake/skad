@@ -13,11 +13,11 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/discovery"
-	"github.com/fabian/api-noticias-y-cves/internal/exposure"
-	"github.com/fabian/api-noticias-y-cves/internal/history"
-	"github.com/fabian/api-noticias-y-cves/internal/inventory"
-	"github.com/fabian/api-noticias-y-cves/internal/priority"
+	"github.com/fabian/skad/internal/discovery"
+	"github.com/fabian/skad/internal/exposure"
+	"github.com/fabian/skad/internal/history"
+	"github.com/fabian/skad/internal/inventory"
+	"github.com/fabian/skad/internal/priority"
 )
 
 // demoFlags comparte los flags de inventario y TUI.

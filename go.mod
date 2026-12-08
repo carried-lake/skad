@@ -1,4 +1,4 @@
-module github.com/fabian/api-noticias-y-cves
+module github.com/fabian/skad
 
 go 1.26.0
 

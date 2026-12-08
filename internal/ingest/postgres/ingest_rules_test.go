@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fabian/api-noticias-y-cves/internal/ingest"
+	"github.com/fabian/skad/internal/ingest"
 )
 
 func TestIngestScanRechazaViejo(t *testing.T) {

@@ -1,4 +1,4 @@
-# api-noticias-y-cves
+# skad
 
 API HTTP en Go que agrega dos fuentes y las sirve como JSON paginado:
 
@@ -54,8 +54,8 @@ export PATH="$HOME/.local/bin:$PATH"
 skad --version
 ```
 
-`skad` guarda su historial en `$XDG_DATA_HOME/api-noticias-y-cves/scans.db` o,
-sin esa variable, en `~/.local/share/api-noticias-y-cves/scans.db`.
+`skad` guarda su historial en `$XDG_DATA_HOME/skad/scans.db` o,
+sin esa variable, en `~/.local/share/skad/scans.db`.
 `skad-server` sigue exigiendo `DATABASE_URL` con Postgres.
 
 La demo (`--demo` y `--fixtures`) sigue leyendo `demo/`: ejecutala desde el
@@ -865,6 +865,12 @@ RFC 5424 sobre `udp://` o `tcp://`, aplicación `scanner`, msgid `CVE_ACTUAR` o
 [`docs/wazuh.md`](docs/wazuh.md) y el ejemplo de servicio en
 [`deploy/systemd/skad-watch.service`](deploy/systemd/skad-watch.service).
 
+Si ya tenías instalada la unidad con el nombre anterior, mové sus datos antes de
+reinstalarla: `sudo mv /var/lib/api-noticias-y-cves /var/lib/skad` y
+`sudo mv /etc/api-noticias-y-cves /etc/skad`. El historial del usuario está en
+`~/.local/share/api-noticias-y-cves/scans.db` o `~/.local/share/skad/scans.db`;
+mientras no exista la ruta nueva, `skad` sigue leyendo la vieja.
+
 ### Triage
 
 `skad triage` lista y cambia el estado de un hallazgo. Los estados son `nuevo`,
@@ -1035,7 +1041,7 @@ afectan/revisadas de la fuente y el detalle conserva la versión que corrige y l
 severidad. El snapshot de la cabecera es la fecha de la fuente usada.
 
 Cada corrida de `inventory` o de la TUI guarda el escaneo en SQLite
-(`~/.local/share/api-noticias-y-cves/scans.db`, o `$XDG_DATA_HOME/...` si está
+(`~/.local/share/skad/scans.db`, o `$XDG_DATA_HOME/...` si está
 definido). El flag `--db` cambia el archivo. El binario usa un driver SQLite sin
 CGO y no necesita Postgres; si el historial no se puede escribir, la demo sigue
 funcionando y muestra un aviso.

@@ -3,8 +3,8 @@
 package remediation
 
 import (
-	"github.com/fabian/api-noticias-y-cves/internal/exposure"
-	"github.com/fabian/api-noticias-y-cves/internal/priority"
+	"github.com/fabian/skad/internal/exposure"
+	"github.com/fabian/skad/internal/priority"
 )
 
 // Env es la familia y el backend de paquetes del host. Vacío significa que no

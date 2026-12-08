@@ -11,12 +11,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/config"
-	"github.com/fabian/api-noticias-y-cves/internal/exposure"
-	"github.com/fabian/api-noticias-y-cves/internal/inventory"
-	"github.com/fabian/api-noticias-y-cves/internal/log"
-	"github.com/fabian/api-noticias-y-cves/internal/store"
-	"github.com/fabian/api-noticias-y-cves/internal/tui"
+	"github.com/fabian/skad/internal/config"
+	"github.com/fabian/skad/internal/exposure"
+	"github.com/fabian/skad/internal/inventory"
+	"github.com/fabian/skad/internal/log"
+	"github.com/fabian/skad/internal/store"
+	"github.com/fabian/skad/internal/tui"
 )
 
 func runTUI(args []string) int {

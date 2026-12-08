@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/history"
-	"github.com/fabian/api-noticias-y-cves/internal/store"
+	"github.com/fabian/skad/internal/history"
+	"github.com/fabian/skad/internal/store"
 )
 
 func finding(key, severity, priority string, exploited bool) store.Finding {

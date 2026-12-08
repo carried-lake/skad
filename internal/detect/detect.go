@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/catalog"
+	"github.com/fabian/skad/internal/catalog"
 )
 
 // Tipos de reporte y nombres de las fuentes nativas.

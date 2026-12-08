@@ -5,7 +5,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/fabian/api-noticias-y-cves/internal/priority"
+	"github.com/fabian/skad/internal/priority"
 )
 
 // resolveMinSeverity resuelve el nivel con prioridad del flag sobre la variable

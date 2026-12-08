@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/alert"
-	"github.com/fabian/api-noticias-y-cves/internal/inventory"
-	"github.com/fabian/api-noticias-y-cves/internal/priority"
-	"github.com/fabian/api-noticias-y-cves/internal/store"
+	"github.com/fabian/skad/internal/alert"
+	"github.com/fabian/skad/internal/inventory"
+	"github.com/fabian/skad/internal/priority"
+	"github.com/fabian/skad/internal/store"
 )
 
 // ErrSinEscaneo indica que el ciclo no puede avisar porque el escaneo no se

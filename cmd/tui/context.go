@@ -1,10 +1,10 @@
 package main
 
 import (
-	"github.com/fabian/api-noticias-y-cves/internal/cvecontext"
-	"github.com/fabian/api-noticias-y-cves/internal/hackernews"
-	"github.com/fabian/api-noticias-y-cves/internal/nvd"
-	"github.com/fabian/api-noticias-y-cves/internal/store"
+	"github.com/fabian/skad/internal/cvecontext"
+	"github.com/fabian/skad/internal/hackernews"
+	"github.com/fabian/skad/internal/nvd"
+	"github.com/fabian/skad/internal/store"
 )
 
 // newContextLoader inyecta la caché local y las claves de las fuentes.

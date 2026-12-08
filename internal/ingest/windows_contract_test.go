@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/discovery"
-	"github.com/fabian/api-noticias-y-cves/internal/exposure"
-	"github.com/fabian/api-noticias-y-cves/internal/inventory"
+	"github.com/fabian/skad/internal/discovery"
+	"github.com/fabian/skad/internal/exposure"
+	"github.com/fabian/skad/internal/inventory"
 )
 
 func TestContratoInventoryWindows(t *testing.T) {

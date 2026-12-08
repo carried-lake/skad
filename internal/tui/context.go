@@ -7,7 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/fabian/api-noticias-y-cves/internal/cvecontext"
+	"github.com/fabian/skad/internal/cvecontext"
 )
 
 // ContextLoader carga el contexto externo de un CVE. Se inyecta por Options

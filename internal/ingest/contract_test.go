@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fabian/api-noticias-y-cves/internal/inventory"
+	"github.com/fabian/skad/internal/inventory"
 )
 
 func TestContratoInventoryJSON(t *testing.T) {

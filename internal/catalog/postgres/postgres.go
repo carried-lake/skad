@@ -9,7 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/fabian/api-noticias-y-cves/internal/catalog"
+	"github.com/fabian/skad/internal/catalog"
 )
 
 var _ catalog.Store = (*Store)(nil)
