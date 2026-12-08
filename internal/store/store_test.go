@@ -61,6 +61,13 @@ func TestDefaultPathUsaHistorialViejoSiExiste(t *testing.T) {
 func TestDefaultPathPrefiereHistorialNuevo(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", dir)
+	legacyDir := filepath.Join(dir, "api-noticias-y-cves")
+	if err := os.MkdirAll(legacyDir, 0o755); err != nil {
+		t.Fatalf("mkdir legacy: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(legacyDir, "scans.db"), []byte("viejo"), 0o644); err != nil {
+		t.Fatalf("crear historial viejo: %v", err)
+	}
 	nuevoDir := filepath.Join(dir, "skad")
 	if err := os.MkdirAll(nuevoDir, 0o755); err != nil {
 		t.Fatalf("mkdir nuevo: %v", err)
