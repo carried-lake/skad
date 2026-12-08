@@ -173,9 +173,10 @@ F3 está cerrado; quedan la verificación manual de T11 y el endurecimiento T13.
 - **Origen:** revisión del rename a `skad` (2026-12-07).
 - **Problema:** el fallback solo consulta la ruta vieja si la nueva no existe; un
   archivo nuevo vacío (primera corrida abortada, `touch`, backup) oculta para
-  siempre una base vieja poblada, sin aviso. Además, un error de `os.Stat`
-  distinto de `IsNotExist` saltea el fallback y el candidato viejo se acepta
-  aunque no sea un archivo regular.
+  siempre una base vieja poblada, sin aviso: el triage vuelve a `nuevo` (riesgos
+  aceptados se re-alertan) y el diff pierde su baseline. Además, un error de
+  `os.Stat` distinto de `IsNotExist` saltea el fallback y el candidato viejo se
+  acepta aunque no sea un archivo regular.
 - **Alcance propuesto:** detectar base nueva vacía junto a una vieja poblada y
   avisar o adoptar; exigir `Mode().IsRegular()` para el candidato viejo; cubrir
   los branches de error con tests.

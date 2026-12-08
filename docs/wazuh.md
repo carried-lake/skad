@@ -123,13 +123,13 @@ en este repo.
 ## Verificación
 
 ```bash
-# Un ciclo con fixtures y un receptor local
+# Un ciclo con fixtures y un receptor local, sin tocar tu historial real
 python3 -m http.server 9000 --bind 127.0.0.1 &
 skad watch --once --fixtures --webhook http://127.0.0.1:9000/hook \
-  --log /tmp/watch.log
+  --db /tmp/skad-watch-verif.db --log /tmp/watch.log
 
 # La outbox muestra qué se entregó y qué quedó pendiente
-sqlite3 ~/.local/share/skad/scans.db \
+sqlite3 /tmp/skad-watch-verif.db \
   'select clave, canal, entregado_en, intentos from alert_outbox'
 ```
 
