@@ -27,7 +27,9 @@ export SKAD_PRACTICA=/tmp/opencode/skad-practica.db
 ```
 
 Sin `--db`, el historial vive en
-`~/.local/share/skad/scans.db` (o `$XDG_DATA_HOME/...`). Las
+`~/.local/share/skad/scans.db` (o `$XDG_DATA_HOME/...`). En una instalación
+migrada, mientras no exista la ruta nueva se usa
+`~/.local/share/api-noticias-y-cves/scans.db`. Las
 prácticas con fixtures usan `$SKAD_PRACTICA` y las lecturas de tu host usan
 `$SKAD_HOST`, para que los diffs de uno y otro no se mezclen.
 
@@ -486,7 +488,8 @@ rm -f /tmp/opencode/skad-host.db /tmp/opencode/skad-practica.db \
 ```
 
 Si en algún momento corriste comandos sin `--db`, el historial real quedó en
-`~/.local/share/skad/scans.db` (o `$XDG_DATA_HOME/...`).
+`~/.local/share/skad/scans.db` (o `$XDG_DATA_HOME/...`); en una instalación
+migrada puede seguir en `~/.local/share/api-noticias-y-cves/scans.db`.
 Bórralo solo si quieres perder también el diff y el triage de tu máquina.
 
 ## Problemas comunes

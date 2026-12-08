@@ -865,11 +865,24 @@ RFC 5424 sobre `udp://` o `tcp://`, aplicación `scanner`, msgid `CVE_ACTUAR` o
 [`docs/wazuh.md`](docs/wazuh.md) y el ejemplo de servicio en
 [`deploy/systemd/skad-watch.service`](deploy/systemd/skad-watch.service).
 
-Si ya tenías instalada la unidad con el nombre anterior, mové sus datos antes de
-reinstalarla: `sudo mv /var/lib/api-noticias-y-cves /var/lib/skad` y
-`sudo mv /etc/api-noticias-y-cves /etc/skad`. El historial del usuario está en
+Si ya tenías instalada la unidad con el nombre anterior, pará el servicio y mové
+sus datos antes de reinstalarlo:
+
+```bash
+sudo systemctl stop skad-watch
+sudo mv /var/lib/api-noticias-y-cves /var/lib/skad
+sudo mkdir -p /etc/skad
+sudo cp -a /etc/api-noticias-y-cves/. /etc/skad/
+```
+
+Si `/var/lib/skad` ya existe, mové el contenido con
+`sudo cp -a /var/lib/api-noticias-y-cves/. /var/lib/skad/` en vez de `mv`, para
+no anidar el directorio. El historial del usuario está en
 `~/.local/share/api-noticias-y-cves/scans.db` o `~/.local/share/skad/scans.db`;
-mientras no exista la ruta nueva, `skad` sigue leyendo la vieja.
+mientras no exista la ruta nueva, `skad` sigue usando la vieja (lectura y
+escritura). Los comandos de diagnóstico de más abajo muestran la ruta nueva: en
+una instalación migrada la base activa sigue siendo la vieja hasta que movés el
+archivo.
 
 ### Triage
 

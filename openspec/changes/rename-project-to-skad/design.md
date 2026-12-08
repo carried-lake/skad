@@ -51,12 +51,13 @@ docs ni la unidad systemd por accidente.
 `defaultPath` pasa a devolver `.../skad/scans.db`. `DefaultPath` conserva
 compatibilidad: si el archivo nuevo no existe y el viejo
 (`.../api-noticias-y-cves/scans.db`) sí, devuelve el viejo. Así el primer
-arranque tras el rename no crea una base vacía y el usuario puede mover el
-archivo cuando quiera.
+arranque tras el rename no crea una base vacía. El fallback se mantiene hasta
+que el archivo nuevo exista; el usuario puede mover el archivo para fijar la
+ruta nueva.
 
 Alternativa descartada: migrar/copiar automáticamente al arrancar. Es un efecto
-secundario silencioso sobre datos del usuario; el fallback es de solo lectura y
-predecible.
+secundario silencioso sobre datos del usuario; el fallback es predecible y
+conserva una sola base, que se abre en lectura/escritura.
 
 `defaultPath` se mantiene pura y testeable por SO; el `os.Stat` vive en
 `DefaultPath`.

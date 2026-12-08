@@ -41,7 +41,8 @@ reciben `--fixtures`. Sin `--fixtures` ejecutan detección nativa: OSV para el
 host Debian/Ubuntu, el tracker de Arch para Arch y `podman exec` para los
 contenedores soportados.
 La base Postgres queda para `cmd/server`. Cada corrida guarda el escaneo en
-SQLite (`~/.local/share/skad/scans.db`, o `$XDG_DATA_HOME/...`):
+SQLite (`~/.local/share/skad/scans.db`, o `$XDG_DATA_HOME/...`; en una
+instalación migrada puede seguir en `~/.local/share/api-noticias-y-cves/scans.db`):
 no hace falta Postgres y el binario usa un driver sin CGO.
 
 ## Distribuciones soportadas

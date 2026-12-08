@@ -17,8 +17,8 @@ ve el usuario.
   `github.com/fabian/skad` en `go.mod` y en todos los imports de `cmd/` e
   `internal/`.
 - Mover el historial local por defecto de `.../api-noticias-y-cves/scans.db` a
-  `.../skad/scans.db`, con fallback de solo lectura a la ruta vieja cuando el
-  archivo nuevo todavía no existe (no se pierde historial).
+  `.../skad/scans.db`, con fallback a la ruta vieja (lectura/escritura) cuando
+  el archivo nuevo todavía no existe (no se pierde historial).
 - Actualizar el `User-Agent` de Hacker News, las rutas de
   `deploy/systemd/skad-watch.service`, `.engram/config.json` y el nombre del
   directorio local del repo.
