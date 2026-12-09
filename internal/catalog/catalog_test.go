@@ -125,3 +125,21 @@ func TestYearOf(t *testing.T) {
 		}
 	}
 }
+
+func TestJSONProductsDelSnapshot(t *testing.T) {
+	store := loadFixture(t)
+
+	products, err := store.Products(context.Background())
+	if err != nil {
+		t.Fatalf("Products: %v", err)
+	}
+	want := []string{"apache2", "samba"}
+	if len(products) != len(want) {
+		t.Fatalf("products = %#v, quiero %#v", products, want)
+	}
+	for i := range want {
+		if products[i] != want[i] {
+			t.Fatalf("products = %#v, quiero %#v", products, want)
+		}
+	}
+}

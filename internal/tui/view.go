@@ -18,6 +18,7 @@ import (
 	"github.com/fabian/api-noticias-y-cves/internal/remediation"
 	"github.com/fabian/api-noticias-y-cves/internal/store"
 	"github.com/fabian/api-noticias-y-cves/internal/triage"
+	"github.com/fabian/api-noticias-y-cves/internal/watchlist"
 )
 
 // View declara la pantalla completa. Bubble Tea aplica el perfil de color y el
@@ -32,6 +33,12 @@ func (m Model) View() tea.View {
 func (m Model) render() string {
 	if m.help {
 		return m.renderHelp()
+	}
+	if m.surveyResult.open {
+		return m.renderSurveyResult()
+	}
+	if m.survey.open {
+		return m.renderSurvey()
 	}
 	if m.popup != nil {
 		return m.renderPopup(*m.popup)
@@ -48,12 +55,35 @@ func (m Model) render() string {
 	footer := m.renderFooter()
 	body := m.renderBody()
 
-	parts := []string{header}
+	parts := []string{header, m.renderTabBar()}
 	if banner != "" {
 		parts = append(parts, banner)
 	}
 	parts = append(parts, body, footer)
 	return lipgloss.JoinVertical(lipgloss.Left, parts...)
+}
+
+// renderTabBar muestra las cinco pestañas y marca la activa con corchetes.
+func (m Model) renderTabBar() string {
+	tabs := []struct {
+		view  viewMode
+		label string
+	}{
+		{viewPriority, "1 Prioridad"},
+		{viewInventory, "2 Inventario"},
+		{viewChanges, "3 Cambios"},
+		{viewTechnologies, "4 Tecnologías"},
+		{viewAgents, "5 Agente (en trabajo)"},
+	}
+	parts := make([]string, 0, len(tabs))
+	for _, tab := range tabs {
+		if m.view == tab.view {
+			parts = append(parts, styleActiveTab.Render("["+tab.label+"]"))
+			continue
+		}
+		parts = append(parts, styleMuted.Render(tab.label))
+	}
+	return truncate(strings.Join(parts, "  "), m.width)
 }
 
 func (m Model) renderHeader() string {
@@ -143,6 +173,12 @@ func (m Model) renderBody() string {
 	}
 	if m.view == viewChanges {
 		return m.renderChangesBody()
+	}
+	if m.view == viewTechnologies {
+		return m.renderTechnologiesBody()
+	}
+	if m.view == viewAgents {
+		return m.renderAgentBody()
 	}
 
 	bodyH := m.bodyHeight()
@@ -414,7 +450,6 @@ func (m Model) priorityDetailLines(contentW int) []string {
 	} else {
 		lines = append(lines, m.field("Estado", "afecta", contentW))
 		lines = append(lines, m.field("Versión corregida", orDash(candidate.FixedVersion), contentW))
-		lines = append(lines, "")
 		lines = append(lines, styleTitle.Render("Fuentes"))
 		if len(candidate.SeverityBySource) > 0 {
 			names := make([]string, 0, len(candidate.SeverityBySource))
@@ -583,6 +618,172 @@ func (m Model) changeSection(title string, changes []history.Change) []string {
 		lines = append(lines, truncate(line, max(m.width-6, 1)))
 	}
 	return append(lines, "")
+}
+
+func (m Model) renderTechnologiesBody() string {
+	bodyH := m.bodyHeight()
+	leftW := clamp(int(float64(m.width)*0.46), 34, 54)
+	if m.width-leftW < 24 {
+		leftW = max(m.width-24, 20)
+	}
+	rightW := max(m.width-leftW, 20)
+	return lipgloss.JoinHorizontal(lipgloss.Top,
+		m.renderTechnologiesList(leftW, bodyH),
+		m.renderTechnologiesDetail(rightW, bodyH))
+}
+
+func (m Model) renderTechnologiesList(width, height int) string {
+	active := m.focus == focusServices
+	contentW := max(width-4, 1)
+	contentH := max(height-2, 1)
+
+	title := fmt.Sprintf(" TECNOLOGÍAS (%d) ", len(m.watchlistItems))
+	lines := []string{m.panelTitle(title, active, contentW)}
+	if len(m.watchlistItems) == 0 {
+		lines = append(lines,
+			styleMuted.Render(truncate("Sin tecnologías seguidas.", contentW)),
+			styleMuted.Render(truncate("Pulsa e para añadir una.", contentW)))
+		return m.panel(width, height, active).Render(strings.Join(fill(lines, contentH, contentW), "\n"))
+	}
+
+	rows := contentH - len(lines)
+	start := clamp(m.watchlistOffset, 0, max(len(m.watchlistItems)-1, 0))
+	if rows > 0 {
+		if m.watchlistCursor < start {
+			start = m.watchlistCursor
+		}
+		if m.watchlistCursor >= start+rows {
+			start = m.watchlistCursor - rows + 1
+		}
+	}
+	if rows > 0 {
+		for i := start; i < len(m.watchlistItems) && i < start+rows; i++ {
+			lines = append(lines, m.renderWatchlistRow(m.watchlistItems[i], i == m.watchlistCursor, contentW))
+		}
+	}
+	return m.panel(width, height, active).Render(strings.Join(fill(lines, contentH, contentW), "\n"))
+}
+
+func (m Model) renderWatchlistRow(item watchlist.LocalItem, selected bool, width int) string {
+	prefix := "  "
+	if selected && m.focus == focusServices {
+		prefix = "▸ "
+	}
+	count := "fuera de catálogo"
+	if m.watchlistKnown(item) {
+		count = fmt.Sprintf("%d CVEs", len(m.watchlistCVEsFor(item)))
+	}
+	aliases := ""
+	if len(item.Aliases) > 0 {
+		aliases = " · " + strings.Join(item.Aliases, ", ")
+	}
+	line := fmt.Sprintf("%s%s%s  %s", prefix, item.Label, aliases, count)
+	line = truncate(line, width)
+	if selected && m.focus == focusServices {
+		return styleSelected.Width(width).MaxWidth(width).Render(line)
+	}
+	return line
+}
+
+func (m Model) renderTechnologiesDetail(width, height int) string {
+	active := m.focus == focusDetail
+	contentW := max(width-4, 1)
+	contentH := max(height-2, 1)
+
+	title := " CVEs "
+	if item, ok := m.selectedWatchlistItem(); ok {
+		title = " " + item.Label + " "
+	}
+	lines := []string{m.panelTitle(title, active, contentW)}
+	if m.watchlistErr != nil {
+		lines = append(lines, truncate(styleDanger.Render("⚠ "+m.watchlistErr.Error()), contentW))
+	}
+
+	item, ok := m.selectedWatchlistItem()
+	if !ok {
+		lines = append(lines, styleMuted.Render("ninguna tecnología seleccionada"))
+		return m.panel(width, height, active).Render(strings.Join(fill(lines, contentH, contentW), "\n"))
+	}
+	if !m.watchlistKnown(item) {
+		lines = append(lines, styleMuted.Render(truncate(
+			fmt.Sprintf("Producto fuera de catálogo: el catálogo no conoce %q.", item.Label), contentW)))
+		return m.panel(width, height, active).Render(strings.Join(fill(lines, contentH, contentW), "\n"))
+	}
+
+	matches := m.watchlistCVEsFor(item)
+	if len(matches) == 0 {
+		snapshot := orDash(m.snapshot)
+		lines = append(lines, styleMuted.Render(truncate(
+			fmt.Sprintf("0 CVEs en el catálogo (snapshot %s).", snapshot), contentW)))
+		return m.panel(width, height, active).Render(strings.Join(fill(lines, contentH, contentW), "\n"))
+	}
+
+	visible := clamp(contentH/2, 3, 8)
+	start := clamp(m.watchlistCVEOffset, 0, max(len(matches)-1, 0))
+	if m.watchlistCVECursor < start {
+		start = m.watchlistCVECursor
+	}
+	if m.watchlistCVECursor >= start+visible {
+		start = m.watchlistCVECursor - visible + 1
+	}
+	for i := start; i < len(matches) && i < start+visible; i++ {
+		lines = append(lines, m.renderWatchlistCVERow(matches[i], i == m.watchlistCVECursor, contentW))
+	}
+	if cve, ok := m.selectedWatchlistCVE(); ok {
+		lines = append(lines, "")
+		lines = append(lines, m.watchlistDetailLines(cve, contentW)...)
+	}
+	return m.panel(width, height, active).Render(strings.Join(fill(lines, contentH, contentW), "\n"))
+}
+
+func (m Model) renderWatchlistCVERow(match watchlistCVEMatch, selected bool, width int) string {
+	severity := severityLabel(match.cve.Severity)
+	labels := strings.Join(match.labels, ", ")
+	line := fmt.Sprintf("%s %s %s", padRight(severity, 7), padRight(truncate(match.cve.CVEID, 15), 15), labels)
+	line = truncate(line, width)
+	if selected {
+		return styleSelected.Width(width).MaxWidth(width).Render(line)
+	}
+	return line
+}
+
+func (m Model) watchlistDetailLines(cve catalog.CVE, width int) []string {
+	severity := severityLabel(cve.Severity)
+	badge := severityStyle(severity).Render(severity)
+	if severity == "S/D" {
+		badge = styleMuted.Render("sin dato")
+	}
+	labels := ""
+	for _, match := range m.watchlistCVEs {
+		if match.cve.CVEID == cve.CVEID {
+			labels = strings.Join(match.labels, ", ")
+			break
+		}
+	}
+	lines := []string{
+		styleTitle.Render(cve.CVEID) + styleMuted.Render("  ·  ") + badge,
+		m.field("Etiquetas", orDash(labels), width),
+		m.field("Snapshot", orDash(m.snapshot), width),
+		m.field("Versión corregida", orDash(cve.FixedVersion), width),
+		m.field("Estado", statusLabel(cve.Status), width),
+		"",
+		styleTitle.Render("Resumen"),
+	}
+	return append(lines, wrapText(cve.Summary, width)...)
+}
+
+func (m Model) renderAgentBody() string {
+	contentW := max(m.width-4, 1)
+	contentH := max(m.bodyHeight()-2, 1)
+	lines := []string{
+		m.panelTitle(" AGENTE ", false, contentW),
+		"",
+		styleWarning.Render("en trabajo"),
+		"",
+		styleMuted.Render("La funcionalidad del agente aún no está disponible."),
+		styleMuted.Render("No hay acciones ni datos simulados en esta pestaña."),
+	}
+	return m.panel(m.width, m.bodyHeight(), false).Render(strings.Join(fill(lines, contentH, contentW), "\n"))
 }
 
 func (m Model) renderServices(width, height int) string {
@@ -911,14 +1112,23 @@ func (m Model) footerLines() []string {
 		{"j/k", moveLabel},
 		{"tab", "panel"},
 		{"enter", "CVE"},
-		{"/", "filtrar"},
-		{"a", "todas"},
-		{"s", "severidad"},
-		{"v", "vista"},
-		{"n", "novedades"},
-		{"r", "recargar"},
-		{"?", "ayuda"},
-		{"q", "salir"},
+	}
+	if m.view == viewPriority || m.view == viewInventory || m.view == viewTechnologies {
+		pairs = append(pairs, [2]string{"pgup/pgdn", "página"})
+	}
+	pairs = append(pairs,
+		[2]string{"/", "filtrar"},
+		[2]string{"a", "todas"},
+		[2]string{"s", "severidad"},
+		[2]string{"v", "vista"},
+		[2]string{"n", "novedades"},
+		[2]string{"1-5", "pestañas"},
+		[2]string{"r", "recargar"},
+		[2]string{"?", "ayuda"},
+		[2]string{"q", "salir"},
+	)
+	if m.view == viewTechnologies {
+		pairs = append(pairs, [2]string{"e", "encuesta"})
 	}
 
 	items := make([]string, 0, len(pairs))
@@ -1088,13 +1298,17 @@ func (m Model) renderHelp() string {
 
 	rows := [][2]string{
 		{"j / k, ↑ / ↓", "mover en el panel activo; el detalle se desplaza"},
+		{"pgup / pgdown", "avanzar por páginas en la lista o el detalle"},
 		{"tab", "cambiar entre lista y detalle"},
 		{"enter", "abrir el popup de la CVE seleccionada"},
-		{"esc", "cerrar popup, volver al panel o limpiar filtro"},
+		{"esc", "cerrar popup, volver al panel, limpiar filtro u omitir la encuesta"},
 		{"/", "filtrar por nombre o producto (vista inventario)"},
 		{"a", "alternar relevantes / todas (vista inventario)"},
 		{"s", "rotar severidad mínima (critica → alta → media → baja → todas)"},
 		{"v", "alternar hallazgos priorizados e inventario por servicio"},
+		{"1-5", "cambiar de pestaña (Prioridad, Inventario, Cambios, Tecnologías, Agente)"},
+		{"e", "abrir la encuesta de inicio (pestaña Tecnologías)"},
+		{"alt+e / g", "enviar los cambios del borrador de la encuesta"},
 		{"n", "ver novedades del último diff"},
 		{"r", "volver a descubrir y recargar el catálogo"},
 		{"?", "mostrar u ocultar esta ayuda"},

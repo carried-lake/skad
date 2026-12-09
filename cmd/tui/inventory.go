@@ -89,6 +89,12 @@ func runInventory(args []string) int {
 	}
 	defer local.Close()
 
+	metadata, err := newMetadataChain(local, *flags.Fixtures)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+
 	bundle, err := inventory.Load(ctx, inventory.Options{
 		MappingPath:     *flags.MappingPath,
 		MappingExplicit: flagWasSet(fs, "mapping"),
@@ -99,6 +105,7 @@ func runInventory(args []string) int {
 		Saver:           local,
 		CacheStore:      local,
 		Enricher:        newEnricher(local, *flags.Fixtures),
+		Metadata:        metadata,
 		News:            newNews(local, *flags.Fixtures),
 		Exposure:        &exposure.Options{},
 		MinSeverity:     level,

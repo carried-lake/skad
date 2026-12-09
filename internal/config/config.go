@@ -4,12 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata"
 
+	"github.com/fabian/api-noticias-y-cves/internal/cvesources"
 	"github.com/joho/godotenv"
 )
 
@@ -32,6 +34,11 @@ type Config struct {
 	ShutdownTimeout   string
 	LogLevel          string
 	LogDir            string
+	CIRCLBaseURL      string
+	EUVDBaseURL       string
+	CVESourceTimeout  time.Duration
+	CVESourceCacheTTL time.Duration
+	CVESourceOrder    []string
 }
 
 // Load carga la configuración, exige DATABASE_URL y valida los valores que
@@ -89,6 +96,15 @@ func LoadOptional() (*Config, error) {
 		errs = append(errs, err)
 	}
 
+	sourceTimeout, err := getEnvDuration("CVE_SOURCE_TIMEOUT", 20*time.Second)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	sourceTTL, err := getEnvDuration("CVE_SOURCE_CACHE_TTL", cvesources.DefaultTTL)
+	if err != nil {
+		errs = append(errs, err)
+	}
+
 	cfg := &Config{
 		DatabaseURL:       getEnv("DATABASE_URL", ""),
 		ServerPort:        getEnv("SERVER_PORT", "8080"),
@@ -108,6 +124,11 @@ func LoadOptional() (*Config, error) {
 		ShutdownTimeout:   getEnv("SHUTDOWN_TIMEOUT", "10s"),
 		LogLevel:          getEnv("LOG_LEVEL", "info"),
 		LogDir:            getEnv("LOG_DIR", "logs"),
+		CIRCLBaseURL:      getEnv("CIRCL_BASE_URL", cvesources.DefaultCIRCLURL),
+		EUVDBaseURL:       getEnv("EUVD_BASE_URL", cvesources.DefaultEUVDURL),
+		CVESourceTimeout:  sourceTimeout,
+		CVESourceCacheTTL: sourceTTL,
+		CVESourceOrder:    parseSourceOrder(getEnv("CVE_SOURCE_ORDER", "")),
 	}
 
 	if err := errors.Join(errs...); err != nil {
@@ -140,6 +161,29 @@ func (c *Config) validate() error {
 	if c.CVESyncDays <= 0 {
 		errs = append(errs, fmt.Errorf("config: CVE_SYNC_DAYS debe ser mayor que 0, recibido %d", c.CVESyncDays))
 	}
+
+	for _, item := range []struct {
+		clave string
+		valor string
+	}{
+		{"CIRCL_BASE_URL", c.CIRCLBaseURL},
+		{"EUVD_BASE_URL", c.EUVDBaseURL},
+	} {
+		parsed, err := url.Parse(strings.TrimSpace(item.valor))
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			errs = append(errs, fmt.Errorf(
+				"config: %s debe ser una URL absoluta http o https, recibido %q", item.clave, item.valor))
+		}
+	}
+	if c.CVESourceTimeout <= 0 || c.CVESourceTimeout > 120*time.Second {
+		errs = append(errs, fmt.Errorf(
+			"config: CVE_SOURCE_TIMEOUT debe estar entre 1s y 120s, recibido %s", c.CVESourceTimeout))
+	}
+	if c.CVESourceCacheTTL <= 0 {
+		errs = append(errs, fmt.Errorf(
+			"config: CVE_SOURCE_CACHE_TTL debe ser positivo, recibido %s", c.CVESourceCacheTTL))
+	}
+	errs = append(errs, validarOrdenFuentes(c.CVESourceOrder)...)
 
 	if c.PanelEnabled && strings.TrimSpace(c.APIKey) == "" {
 		errs = append(errs, errors.New(
@@ -199,6 +243,62 @@ func getEnv(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+// parseSourceOrder separa CVE_SOURCE_ORDER; vacío usa el orden por defecto.
+func parseSourceOrder(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return append([]string{}, cvesources.DefaultOrder...)
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if value := strings.ToLower(strings.TrimSpace(part)); value != "" {
+			out = append(out, value)
+		}
+	}
+	return out
+}
+
+// validarOrdenFuentes rechaza fuentes desconocidas y duplicados.
+func validarOrdenFuentes(order []string) []error {
+	if len(order) == 0 {
+		return []error{errors.New("config: CVE_SOURCE_ORDER no puede quedar vacío")}
+	}
+	known := map[string]bool{
+		cvesources.SourceCIRCL: true,
+		cvesources.SourceNVD:   true,
+		cvesources.SourceEUVD:  true,
+	}
+	var errs []error
+	seen := make(map[string]bool, len(order))
+	for _, name := range order {
+		if !known[name] {
+			errs = append(errs, fmt.Errorf(
+				"config: CVE_SOURCE_ORDER contiene una fuente desconocida (%q); usa circl, nvd o euvd", name))
+			continue
+		}
+		if seen[name] {
+			errs = append(errs, fmt.Errorf(
+				"config: CVE_SOURCE_ORDER repite la fuente %q", name))
+			continue
+		}
+		seen[name] = true
+	}
+	return errs
+}
+
+func getEnvDuration(key string, fallback time.Duration) (time.Duration, error) {
+	value, ok := os.LookupEnv(key)
+	if !ok || strings.TrimSpace(value) == "" {
+		return fallback, nil
+	}
+	parsed, err := time.ParseDuration(strings.TrimSpace(value))
+	if err != nil {
+		return fallback, fmt.Errorf("config: %s debe ser una duración como 20s o 24h, recibido %q", key, value)
+	}
+	return parsed, nil
 }
 
 func getEnvInt(key string, fallback int) (int, error) {

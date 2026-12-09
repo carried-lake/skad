@@ -16,6 +16,7 @@ import (
 	_ "time/tzdata"
 
 	"github.com/fabian/api-noticias-y-cves/internal/config"
+	"github.com/fabian/api-noticias-y-cves/internal/cvesources"
 	"github.com/fabian/api-noticias-y-cves/internal/hackernews"
 	"github.com/fabian/api-noticias-y-cves/internal/handlers"
 	ingestpostgres "github.com/fabian/api-noticias-y-cves/internal/ingest/postgres"
@@ -105,6 +106,7 @@ func runServer() int {
 	cveSyncHandler := &handlers.CVESyncHandler{
 		Pool:   pool,
 		Client: nvd.NewClient(cfg.NVDAPIKey),
+		Chain:  newCVESources(cfg),
 		Days:   cfg.CVESyncDays,
 	}
 	scanStore := ingestpostgres.New(pool)
@@ -273,6 +275,24 @@ func parseDrainTimeout(raw string) (time.Duration, error) {
 	return d, nil
 }
 
+// newCVESources arma la cadena de fuentes con la configuración validada. Un
+// error de construcción deja la cadena en nil: el sync sigue con NVD directo.
+func newCVESources(cfg *config.Config) *cvesources.Chain {
+	chain, err := cvesources.Build(cvesources.Config{
+		CIRCLBaseURL: cfg.CIRCLBaseURL,
+		EUVDBaseURL:  cfg.EUVDBaseURL,
+		Timeout:      cfg.CVESourceTimeout,
+		TTL:          cfg.CVESourceCacheTTL,
+		Order:        cfg.CVESourceOrder,
+		NVDAPIKey:    cfg.NVDAPIKey,
+	})
+	if err != nil {
+		slog.Error("No se pudo construir la cadena de fuentes de CVE", "error", err)
+		return nil
+	}
+	return chain
+}
+
 // runBackfill enriquece CVEs guardadas antes de que existiera vendor/product.
 // Es un comando manual: no se ejecuta al arrancar ni compite con el scheduler.
 func runBackfill(args []string) int {
@@ -310,6 +330,7 @@ func runBackfill(args []string) int {
 	handler := &handlers.CVESyncHandler{
 		Pool:   pool,
 		Client: nvd.NewClient(cfg.NVDAPIKey),
+		Chain:  newCVESources(cfg),
 		Days:   cfg.CVESyncDays,
 	}
 	enriquecidas, err := handler.Backfill(ctx, *limit)

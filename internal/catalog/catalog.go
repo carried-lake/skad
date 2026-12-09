@@ -40,6 +40,9 @@ type CVE struct {
 	EPSS             *float64          `json:"epss,omitempty"`
 	EPSSPercentile   *float64          `json:"epss_percentile,omitempty"`
 	Alerts           []Alert           `json:"alerts,omitempty"`
+	CVSSScore        *float64          `json:"cvss_score,omitempty"`
+	CVSSVector       string            `json:"cvss_vector,omitempty"`
+	CPE              []string          `json:"cpe,omitempty"`
 }
 
 // Product resume el catálogo de un producto.
@@ -70,6 +73,11 @@ type Store interface {
 	Snapshot() string
 	ByProducts(ctx context.Context, products []string) ([]CVE, error)
 	Counts(ctx context.Context) (map[string]Count, error)
+}
+
+// ProductLister expone los productos conocidos del snapshot; es opcional.
+type ProductLister interface {
+	Products(ctx context.Context) ([]string, error)
 }
 
 // JSONStore lee demo/catalog.json.
@@ -166,6 +174,27 @@ func (s *JSONStore) Counts(ctx context.Context) (map[string]Count, error) {
 		counts[cve.Product] = count
 	}
 	return counts, nil
+}
+
+// Products devuelve los nombres del snapshot, sin vacíos ni duplicados.
+func (s *JSONStore) Products(ctx context.Context) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if !s.loaded {
+		return nil, ErrNotLoaded
+	}
+
+	seen := make(map[string]bool, len(s.data.Products))
+	names := make([]string, 0, len(s.data.Products))
+	for _, product := range s.data.Products {
+		if product.Name == "" || seen[product.Name] {
+			continue
+		}
+		seen[product.Name] = true
+		names = append(names, product.Name)
+	}
+	return names, nil
 }
 
 var cveYear = regexp.MustCompile(`^CVE-([0-9]{4})-`)

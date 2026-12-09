@@ -85,7 +85,7 @@ func main() {
 func usage() {
 	fmt.Fprint(os.Stderr, `uso: skad [tui|demo|inventory|triage|watch] [flags]
 
-  tui        interfaz de terminal (por defecto; --fixtures, --no-color, --distro, --host, --min-severity)
+  tui        interfaz de terminal (por defecto; --fixtures, --no-color, --no-survey, --distro, --host, --min-severity)
   demo       TUI con el host y el catálogo de fixtures (agrega --fixtures)
   inventory  inventario local de servicios y CVEs (--json, --fixtures, --distro, --host, --min-severity)
   triage     lista o cambia el estado de un hallazgo (--set, --state, --note, --json)
@@ -94,5 +94,6 @@ func usage() {
 
 Alias: --run, --demo, --inventory, --watch, --triage, --version, -h/--help.
 --distro acepta auto, debian, arch o windows (--distro=windows --fixtures corre la demo Windows).
+Encuesta: alt+e/g envía los cambios · esc/q omite.
 `)
 }

@@ -1,0 +1,32 @@
+{
+  "CVE-2026-94057": {
+    "cve_id": "CVE-2026-94057",
+    "description": "Vulnerabilidad de demostración en Exim.",
+    "severity": "CRITICAL",
+    "cvss_score": 9.8,
+    "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+    "provenance": {
+      "description": "circl",
+      "severity": "circl",
+      "cvss": "circl"
+    },
+    "products": [
+      {"vendor": "exim", "product": "exim"}
+    ]
+  },
+  "CVE-2026-93546": {
+    "cve_id": "CVE-2026-93546",
+    "description": "Vulnerabilidad de demostración en Apache HTTP Server.",
+    "severity": "HIGH",
+    "cvss_score": 7.5,
+    "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+    "provenance": {
+      "description": "circl",
+      "severity": "circl",
+      "cvss": "circl"
+    },
+    "products": [
+      {"vendor": "apache", "product": "http_server"}
+    ]
+  }
+}

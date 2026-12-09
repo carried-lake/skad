@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fabian/api-noticias-y-cves/internal/cvesources"
 	"github.com/fabian/api-noticias-y-cves/internal/nvd"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -37,12 +38,82 @@ type cveRateLimiter interface {
 	Delay() time.Duration
 }
 
+// SyncResponse es la respuesta observable del sync de CVEs.
+type SyncResponse struct {
+	Sincronizados int            `json:"sincronizados"`
+	Fuentes       map[string]int `json:"fuentes,omitempty"`
+	Degradado     bool           `json:"degradado"`
+	Avisos        []string       `json:"avisos,omitempty"`
+}
+
 type CVESyncHandler struct {
 	Pool   cveSyncDB
 	Client cveSource
-	Days   int
+	// Chain resuelve metadatos por la cadena de fuentes; nil usa solo NVD.
+	Chain *cvesources.Chain
+	Days  int
 
-	mu sync.Mutex
+	mu       sync.Mutex
+	reportMu sync.Mutex
+	report   SyncResponse
+}
+
+// Report devuelve una copia del último reporte de fuentes.
+func (h *CVESyncHandler) Report() SyncResponse {
+	h.reportMu.Lock()
+	defer h.reportMu.Unlock()
+	out := h.report
+	if out.Fuentes != nil {
+		out.Fuentes = copyCounts(out.Fuentes)
+	}
+	out.Avisos = append([]string{}, out.Avisos...)
+	return out
+}
+
+func (h *CVESyncHandler) resetReport() {
+	h.reportMu.Lock()
+	defer h.reportMu.Unlock()
+	h.report = SyncResponse{Fuentes: make(map[string]int)}
+}
+
+func (h *CVESyncHandler) addSource(name string, count int) {
+	if name == "" || count == 0 {
+		return
+	}
+	h.reportMu.Lock()
+	defer h.reportMu.Unlock()
+	if h.report.Fuentes == nil {
+		h.report.Fuentes = make(map[string]int)
+	}
+	h.report.Fuentes[name] += count
+}
+
+func (h *CVESyncHandler) markDegraded(warning string) {
+	h.reportMu.Lock()
+	defer h.reportMu.Unlock()
+	h.report.Degradado = true
+	for _, current := range h.report.Avisos {
+		if current == warning {
+			return
+		}
+	}
+	if warning != "" {
+		h.report.Avisos = append(h.report.Avisos, warning)
+	}
+}
+
+func (h *CVESyncHandler) setSynced(count int) {
+	h.reportMu.Lock()
+	defer h.reportMu.Unlock()
+	h.report.Sincronizados = count
+}
+
+func copyCounts(source map[string]int) map[string]int {
+	out := make(map[string]int, len(source))
+	for name, count := range source {
+		out[name] = count
+	}
+	return out
 }
 
 func (h *CVESyncHandler) Sync(w http.ResponseWriter, r *http.Request) {
@@ -51,7 +122,7 @@ func (h *CVESyncHandler) Sync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sincronizados, err := h.Run(r.Context())
+	_, err := h.Run(r.Context())
 	if errors.Is(err, ErrSyncEnCurso) {
 		http.Error(w, "Ya hay una sincronización de CVEs en curso", http.StatusConflict)
 		return
@@ -62,8 +133,12 @@ func (h *CVESyncHandler) Sync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	writeSyncResponse(w, h.Report())
+}
+
+func writeSyncResponse(w http.ResponseWriter, report SyncResponse) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]int{"sincronizados": sincronizados})
+	json.NewEncoder(w).Encode(report)
 }
 
 func (h *CVESyncHandler) Run(ctx context.Context) (int, error) {
@@ -77,7 +152,9 @@ func (h *CVESyncHandler) Run(ctx context.Context) (int, error) {
 	}
 
 	runID := h.iniciarSyncRun(ctx)
+	h.resetReport()
 	sincronizados, err := h.ejecutarSync(ctx)
+	h.setSynced(sincronizados)
 	h.finalizarSyncRun(ctx, runID, sincronizados, err)
 	return sincronizados, err
 }
@@ -91,10 +168,82 @@ func (h *CVESyncHandler) ejecutarSync(ctx context.Context) (int, error) {
 
 	cves, err := h.Client.GetRecent(ctx, since, 0)
 	if err != nil {
-		return 0, err
+		if h.Chain == nil {
+			return 0, err
+		}
+		return h.syncFallback(ctx, since, err)
 	}
+	h.addSource(cvesources.SourceNVD, len(cves))
 
 	return h.persist(ctx, cves)
+}
+
+// syncFallback usa el listado de CIRCL cuando NVD no responde y resuelve cada
+// CVE por la cadena.
+func (h *CVESyncHandler) syncFallback(ctx context.Context, since time.Time, nvdErr error) (int, error) {
+	ids, source, err := h.Chain.List(ctx, since)
+	if err != nil {
+		return 0, errors.Join(nvdErr, fmt.Errorf("respaldo de listado: %w", err))
+	}
+	h.markDegraded("NVD no disponible: " + nvdErr.Error())
+
+	records, statuses, warnings := h.Chain.ResolveMany(ctx, ids, 4)
+	for _, status := range statuses {
+		if status.Status == cvesources.StatusUnavailable {
+			h.markDegraded("fuente " + status.Name + " no disponible")
+		}
+	}
+	for _, warning := range warnings {
+		h.markDegraded(warning)
+	}
+
+	cves := make([]nvd.CVE, 0, len(records))
+	counts := make(map[string]int)
+	for _, record := range records {
+		cves = append(cves, cveFromRecord(record))
+		origin := record.Provenance["description"]
+		if origin == "" {
+			origin = source
+		}
+		counts[origin]++
+	}
+	for name, count := range counts {
+		h.addSource(name, count)
+	}
+	return h.persist(ctx, cves)
+}
+
+// cveFromRecord adapta un registro de la cadena al modelo de persistencia.
+func cveFromRecord(record cvesources.Record) nvd.CVE {
+	source := record.Provenance["description"]
+	if source == "" {
+		source = record.Provenance["severity"]
+	}
+	if source == "" {
+		source = cvesources.SourceCIRCL
+	}
+	products := make([]nvd.Product, 0, len(record.Products))
+	vendor, product := "", ""
+	for _, item := range record.Products {
+		products = append(products, nvd.Product{Vendor: item.Vendor, Product: item.Product, CPE: item.CPE})
+		if vendor == "" {
+			vendor, product = item.Vendor, item.Product
+		}
+	}
+	return nvd.CVE{
+		ID:           record.CVEID,
+		Description:  record.Description,
+		Severity:     record.Severity,
+		Vendor:       vendor,
+		Product:      product,
+		Products:     products,
+		CVSSScore:    record.CVSSScore,
+		CVSSVector:   record.CVSSVector,
+		Published:    record.Published,
+		LastModified: record.Updated,
+		Source:       source,
+		Provenance:   record.Provenance,
+	}
 }
 
 // iniciarSyncRun deja una fila en sync_runs. Si la escritura falla, el sync
@@ -176,10 +325,19 @@ func (h *CVESyncHandler) persistBatch(ctx context.Context, cves []nvd.CVE) (int,
 		if actualizado.IsZero() {
 			actualizado = time.Now().UTC()
 		}
+		source := strings.ToLower(strings.TrimSpace(cve.Source))
+		if source == "" {
+			source = cvesources.SourceNVD
+		}
+		provenance := cve.Provenance
+		if len(provenance) == 0 {
+			provenance = provenanceFromCVE(cve, source)
+		}
+		provenanceJSON := encodeProvenance(provenance)
 
 		batch.Queue(
-			`INSERT INTO cves (cve_id, descripcion, severidad, producto, vendor, product, cvss_score, cvss_vector, fecha_publicacion, updated_at)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			`INSERT INTO cves (cve_id, descripcion, severidad, producto, vendor, product, cvss_score, cvss_vector, fecha_publicacion, updated_at, source, source_updated_at, provenance)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 			 ON CONFLICT (cve_id) DO UPDATE SET
 			     descripcion = EXCLUDED.descripcion,
 			     severidad = EXCLUDED.severidad,
@@ -189,16 +347,32 @@ func (h *CVESyncHandler) persistBatch(ctx context.Context, cves []nvd.CVE) (int,
 			     cvss_score = EXCLUDED.cvss_score,
 			     cvss_vector = EXCLUDED.cvss_vector,
 			     fecha_publicacion = EXCLUDED.fecha_publicacion,
-			     updated_at = EXCLUDED.updated_at`,
+			     updated_at = EXCLUDED.updated_at,
+			     source = EXCLUDED.source,
+			     source_updated_at = EXCLUDED.source_updated_at,
+			     provenance = EXCLUDED.provenance`,
 			id, cve.Description, normalizarSeveridad(cve.Severity), cve.Product,
 			normalizarProducto(cve.Vendor), normalizarProducto(cve.Product),
-			cve.CVSSScore, cve.CVSSVector, cve.Published, actualizado)
+			cve.CVSSScore, cve.CVSSVector, cve.Published, actualizado,
+			source, actualizado, provenanceJSON)
 		opCVEIDs = append(opCVEIDs, id)
 
-		// Se reemplazan todos los productos del CVE: NVD es la fuente
-		// autoritativa y un re-sync no debe acumular filas viejas.
-		batch.Queue(`DELETE FROM cve_products WHERE cve_id = $1`, id)
+		batch.Queue(
+			`INSERT INTO cve_source_attempts (cve_id, source, fetched_at, status, fields)
+			 VALUES ($1, $2, $3, $4, $5)
+			 ON CONFLICT (cve_id, source) DO UPDATE SET
+			     fetched_at = EXCLUDED.fetched_at,
+			     status = EXCLUDED.status,
+			     fields = EXCLUDED.fields`,
+			id, source, actualizado, cvesources.StatusOK, provenanceJSON)
 		opCVEIDs = append(opCVEIDs, id)
+
+		// Los productos solo se reemplazan cuando la fuente los aporta. Una
+		// resolución de respaldo sin CPE conserva los productos de NVD.
+		if len(cve.Products) > 0 || source == cvesources.SourceNVD {
+			batch.Queue(`DELETE FROM cve_products WHERE cve_id = $1`, id)
+			opCVEIDs = append(opCVEIDs, id)
+		}
 
 		for _, product := range cve.Products {
 			vendor := normalizarProducto(product.Vendor)
@@ -309,8 +483,19 @@ func (h *CVESyncHandler) Backfill(ctx context.Context, limit int) (int, error) {
 		}
 
 		cve, err := h.Client.GetByID(ctx, id)
+		if err != nil || cve == nil {
+			if h.Chain != nil {
+				record, chainErr := h.Chain.Resolve(ctx, id)
+				if chainErr == nil {
+					resuelta := cveFromRecord(record)
+					cve, err = &resuelta, nil
+				} else if err == nil {
+					err = chainErr
+				}
+			}
+		}
 		if err != nil {
-			slog.Error("backfill cve: consultar NVD", "cve_id", id, "error", err)
+			slog.Error("backfill cve: consultar fuentes", "cve_id", id, "error", err)
 			errs = append(errs, fmt.Errorf("%s: %w", id, err))
 			continue
 		}
@@ -338,6 +523,25 @@ func (h *CVESyncHandler) Backfill(ctx context.Context, limit int) (int, error) {
 
 // normalizarProducto unifica mayúsculas y espacios para que el matching y el
 // backfill comparen la misma representación.
+func encodeProvenance(provenance map[string]string) []byte {
+	raw, err := json.Marshal(provenance)
+	if err != nil {
+		return []byte("{}")
+	}
+	return raw
+}
+
+func provenanceFromCVE(cve nvd.CVE, source string) map[string]string {
+	out := map[string]string{"description": source, "severity": source}
+	if cve.CVSSScore != nil {
+		out["cvss"] = source
+	}
+	if len(cve.Products) > 0 {
+		out["products"] = source
+	}
+	return out
+}
+
 func normalizarProducto(s string) string {
 	return strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(s))), " ")
 }

@@ -3,6 +3,7 @@ package handlers
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"regexp"
@@ -10,9 +11,22 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fabian/api-noticias-y-cves/internal/cvesources"
 	"github.com/fabian/api-noticias-y-cves/internal/nvd"
 	"github.com/pashagolub/pgxmock/v4"
 )
+
+// prov arma la procedencia JSON de una CVE de NVD con los campos indicados.
+func prov(fields ...string) []byte { return provFrom("nvd", fields...) }
+
+func provFrom(source string, fields ...string) []byte {
+	out := make(map[string]string, len(fields))
+	for _, field := range fields {
+		out[field] = source
+	}
+	raw, _ := json.Marshal(out)
+	return raw
+}
 
 func TestPersistCVEConfirmaLote(t *testing.T) {
 	mock, err := pgxmock.NewPool()
@@ -42,7 +56,10 @@ func TestPersistCVEConfirmaLote(t *testing.T) {
 	mock.ExpectBegin()
 	batch := mock.ExpectBatch()
 	batch.ExpectExec(regexp.QuoteMeta("INSERT INTO cves")).
-		WithArgs("cve-2024-1", "uno", "HIGH", "http_server", "apache", "http_server", &score, "CVSS:3.1/x", publicado, actualizado).
+		WithArgs("cve-2024-1", "uno", "HIGH", "http_server", "apache", "http_server", &score, "CVSS:3.1/x", publicado, actualizado, "nvd", actualizado, prov("description", "cvss", "products", "severity")).
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
+	batch.ExpectExec(regexp.QuoteMeta("INSERT INTO cve_source_attempts")).
+		WithArgs("cve-2024-1", "nvd", actualizado, cvesources.StatusOK, prov("description", "cvss", "products", "severity")).
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	batch.ExpectExec(regexp.QuoteMeta("DELETE FROM cve_products")).
 		WithArgs("cve-2024-1").
@@ -51,7 +68,10 @@ func TestPersistCVEConfirmaLote(t *testing.T) {
 		WithArgs("cve-2024-1", "apache", "http_server", "cpe:2.3:a:apache:http_server:1").
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	batch.ExpectExec(regexp.QuoteMeta("INSERT INTO cves")).
-		WithArgs("cve-2024-2", "dos", "LOW", "php", "", "php", (*float64)(nil), "", publicado, actualizado).
+		WithArgs("cve-2024-2", "dos", "LOW", "php", "", "php", (*float64)(nil), "", publicado, actualizado, "nvd", actualizado, prov("description", "products", "severity")).
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
+	batch.ExpectExec(regexp.QuoteMeta("INSERT INTO cve_source_attempts")).
+		WithArgs("cve-2024-2", "nvd", actualizado, cvesources.StatusOK, prov("description", "products", "severity")).
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	batch.ExpectExec(regexp.QuoteMeta("DELETE FROM cve_products")).
 		WithArgs("cve-2024-2").
@@ -94,7 +114,10 @@ func TestPersistCVEReemplazaProductos(t *testing.T) {
 	mock.ExpectBegin()
 	batch := mock.ExpectBatch()
 	batch.ExpectExec(regexp.QuoteMeta("INSERT INTO cves")).
-		WithArgs("cve-2024-3", "tres", "MEDIUM", "http_server", "apache", "http_server", (*float64)(nil), "", publicado, publicado).
+		WithArgs("cve-2024-3", "tres", "MEDIUM", "http_server", "apache", "http_server", (*float64)(nil), "", publicado, publicado, "nvd", publicado, prov("description", "products", "severity")).
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
+	batch.ExpectExec(regexp.QuoteMeta("INSERT INTO cve_source_attempts")).
+		WithArgs("cve-2024-3", "nvd", publicado, cvesources.StatusOK, prov("description", "products", "severity")).
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	batch.ExpectExec(regexp.QuoteMeta("DELETE FROM cve_products")).
 		WithArgs("cve-2024-3").
@@ -136,7 +159,10 @@ func TestPersistCVESinProductosConservaCVE(t *testing.T) {
 	mock.ExpectBegin()
 	batch := mock.ExpectBatch()
 	batch.ExpectExec(regexp.QuoteMeta("INSERT INTO cves")).
-		WithArgs("cve-2024-4", "sin productos", "LOW", "viejo", "", "viejo", (*float64)(nil), "", publicado, publicado).
+		WithArgs("cve-2024-4", "sin productos", "LOW", "viejo", "", "viejo", (*float64)(nil), "", publicado, publicado, "nvd", publicado, prov("description", "severity")).
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
+	batch.ExpectExec(regexp.QuoteMeta("INSERT INTO cve_source_attempts")).
+		WithArgs("cve-2024-4", "nvd", publicado, cvesources.StatusOK, prov("description", "severity")).
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	batch.ExpectExec(regexp.QuoteMeta("DELETE FROM cve_products")).
 		WithArgs("cve-2024-4").
@@ -187,7 +213,10 @@ func TestPersistCVERevierteLoteYRegistraError(t *testing.T) {
 	mock.ExpectBegin()
 	batch := mock.ExpectBatch()
 	batch.ExpectExec(regexp.QuoteMeta("INSERT INTO cves")).
-		WithArgs("cve-2024-1", "uno", "HIGH", "p", "", "p", (*float64)(nil), "", publicado, publicado).
+		WithArgs("cve-2024-1", "uno", "HIGH", "p", "", "p", (*float64)(nil), "", publicado, publicado, "nvd", publicado, prov("description", "products", "severity")).
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
+	batch.ExpectExec(regexp.QuoteMeta("INSERT INTO cve_source_attempts")).
+		WithArgs("cve-2024-1", "nvd", publicado, cvesources.StatusOK, prov("description", "products", "severity")).
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	batch.ExpectExec(regexp.QuoteMeta("DELETE FROM cve_products")).
 		WithArgs("cve-2024-1").
@@ -196,7 +225,10 @@ func TestPersistCVERevierteLoteYRegistraError(t *testing.T) {
 		WithArgs("cve-2024-1", "v", "p", "cpe:2.3:a:v:p:1").
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	batch.ExpectExec(regexp.QuoteMeta("INSERT INTO cves")).
-		WithArgs("cve-2024-2", "dos", "LOW", "q", "", "q", (*float64)(nil), "", publicado, publicado).
+		WithArgs("cve-2024-2", "dos", "LOW", "q", "", "q", (*float64)(nil), "", publicado, publicado, "nvd", publicado, prov("description", "products", "severity")).
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
+	batch.ExpectExec(regexp.QuoteMeta("INSERT INTO cve_source_attempts")).
+		WithArgs("cve-2024-2", "nvd", publicado, cvesources.StatusOK, prov("description", "products", "severity")).
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	batch.ExpectExec(regexp.QuoteMeta("DELETE FROM cve_products")).
 		WithArgs("cve-2024-2").
@@ -303,7 +335,10 @@ func TestBackfillEnriqueceYContinuaConErrores(t *testing.T) {
 	mock.ExpectBegin()
 	batch := mock.ExpectBatch()
 	batch.ExpectExec(regexp.QuoteMeta("INSERT INTO cves")).
-		WithArgs("cve-2020-1", "vieja", "HIGH", "http_server", "apache", "http_server", (*float64)(nil), "", publicado, actualizado).
+		WithArgs("cve-2020-1", "vieja", "HIGH", "http_server", "apache", "http_server", (*float64)(nil), "", publicado, actualizado, "nvd", actualizado, prov("description", "products", "severity")).
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
+	batch.ExpectExec(regexp.QuoteMeta("INSERT INTO cve_source_attempts")).
+		WithArgs("cve-2020-1", "nvd", actualizado, cvesources.StatusOK, prov("description", "products", "severity")).
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	batch.ExpectExec(regexp.QuoteMeta("DELETE FROM cve_products")).
 		WithArgs("cve-2020-1").

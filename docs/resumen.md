@@ -95,8 +95,14 @@ obligatorios.
 - **Caché**: OSV y el tracker de Arch viven en `source_cache` (SQLite) con
   refresco diario. Sin red se usa el caché y se muestra su fecha; sin caché los
   conteos quedan en `—`, nunca en `0`.
+- **Metadatos**: severidad, CVSS y CPE se completan con la cadena
+  `cve-sources` (CIRCL → NVD con key → EUVD). La procedencia queda por campo y
+  las fuentes caídas se declaran en `sources`; el resultado se cachea por CVE en
+  `cve_source_cache` (24 h) y nunca se presenta caché vencida como fresca.
 - **Sin Trivy**: no hay binario externo, checksum ni base de Trivy. `--fixtures`
   sigue usando `demo/catalog.json`; `--catalog` permite un catálogo explícito.
+  Con `--fixtures` los metadatos salen de `demo/circl-fixtures.json` y
+  `demo/euvd-fixtures.json`, sin red.
 
 ### Exposición sin CVE
 
@@ -173,6 +179,8 @@ marcada como incompleta con un aviso; nunca se presenta como “sin hallazgos”
 | --- | --- | --- |
 | Hacker News | Noticias `top`, `new`, `best` y búsqueda por CVE | `source_cache`, 24 h para el contexto por CVE |
 | NVD | CVEs, CPE, CVSS, backfill y referencias de contexto | Postgres; `source_cache`, 24 h para el contexto por CVE |
+| CIRCL | Metadatos de CVE (descripción, CVSS, productos) y listado de respaldo | `cve_source_cache`, 24 h |
+| EUVD (ENISA) | Respaldo de metadatos cuando CIRCL/NVD fallan | `cve_source_cache`, 24 h |
 | OSV.dev | Detección en Debian/Ubuntu | `source_cache`, 24 h |
 | Arch Security Tracker | Detección en Arch | `source_cache`, 24 h |
 | MSRC | Detección en Windows | `source_cache`, 24 h |

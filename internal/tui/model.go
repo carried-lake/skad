@@ -16,6 +16,7 @@ import (
 	"github.com/fabian/api-noticias-y-cves/internal/inventory"
 	"github.com/fabian/api-noticias-y-cves/internal/priority"
 	"github.com/fabian/api-noticias-y-cves/internal/store"
+	"github.com/fabian/api-noticias-y-cves/internal/watchlist"
 )
 
 type focus int
@@ -32,6 +33,8 @@ const (
 	viewPriority viewMode = iota
 	viewInventory
 	viewChanges
+	viewTechnologies
+	viewAgents
 )
 
 // Options configura el arranque de la TUI. Todo el I/O vive en commands.go;
@@ -45,6 +48,10 @@ type Options struct {
 	Triage        map[string]store.TriageEntry
 	// Context carga HN y NVD por CVE; nil deja el panel sin configuración.
 	Context ContextLoader
+	// Watchlist persiste los ítems locales; nil deja la encuesta sin escritura.
+	Watchlist WatchlistStore
+	// NoSurvey omite la encuesta de inicio (arranques automatizados).
+	NoSurvey bool
 }
 
 type resources struct {
@@ -99,6 +106,20 @@ type Model struct {
 	packageBackend string
 	packageSource  string
 
+	catalogProducts []string
+
+	watchlistItems     []watchlist.LocalItem
+	watchlistCVEs      []watchlistCVEMatch
+	watchlistErr       error
+	watchlistSeq       int
+	watchlistCursor    int
+	watchlistOffset    int
+	watchlistCVECursor int
+	watchlistCVEOffset int
+
+	survey       surveyState
+	surveyResult surveyResultState
+
 	popup       *catalog.CVE
 	popupScroll int
 	help        bool
@@ -133,9 +154,13 @@ func NewModel(ctx context.Context, opts Options) Model {
 	}
 }
 
-// Init lanza el descubrimiento y la carga del catálogo.
+// Init lanza el descubrimiento, la carga del catálogo y la watchlist local.
 func (m Model) Init() tea.Cmd {
-	return discoverCmd(m.ctx, m.opts.Inventory)
+	watchCmd := watchlistAllCmd(m.ctx, m.opts.Watchlist)
+	if watchCmd == nil {
+		return discoverCmd(m.ctx, m.opts.Inventory)
+	}
+	return tea.Batch(discoverCmd(m.ctx, m.opts.Inventory), watchCmd)
 }
 
 // Close libera los recursos de la carga. Es idempotente.

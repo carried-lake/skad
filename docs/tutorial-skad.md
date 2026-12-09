@@ -508,4 +508,5 @@ Bórralo solo si quieres perder también el diff y el triage de tu máquina.
 
 - [`docs/demo/GUION.md`](demo/GUION.md): la demo de 90 segundos.
 - [`docs/wazuh.md`](wazuh.md): qué recibe el SIEM y con qué esquema.
-- [`README.md`](../README.md#lanzador-skad): referencia de flags y límites.
+- [`README.md`](../README.md): referencia de flags y límites.
+- [`docs/escaner.md`](escaner.md) y [`docs/desarrollo.md`](desarrollo.md): detección, fuentes de metadatos y demo local.

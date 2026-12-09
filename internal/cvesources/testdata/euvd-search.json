@@ -1,0 +1,26 @@
+{
+  "items": [
+    {
+      "id": "EUVD-2026-144999",
+      "description": "Otra vulnerabilidad que menciona CVE-2026-135760 solo en el texto.",
+      "datePublished": "Dec 3, 2026, 9:00:00 AM",
+      "dateUpdated": "Dec 4, 2026, 9:00:00 AM",
+      "baseScore": 5.3,
+      "baseScoreVersion": "4.0",
+      "baseScoreVector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:L/SC:N/SI:N/SA:N",
+      "aliases": "GHSA-aaaa-bbbb-cccc\n"
+    },
+    {
+      "id": "EUVD-2026-144864",
+      "description": "External control of a file path in Revenera FlexNet Publisher lmadmin versions 11.19.10 and prior.",
+      "datePublished": "Dec 4, 2026, 10:05:34 PM",
+      "dateUpdated": "Dec 7, 2026, 4:07:11 PM",
+      "baseScore": 8.6,
+      "baseScoreVersion": "4.0",
+      "baseScoreVector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:H/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+      "aliases": "GHSA-jgwp-9v94-4596\nCVE-2026-135760\n",
+      "references": "https://community.revenera.com/s/article/FlexNet-Publisher-lmadmin-Security-Vulnerabilities"
+    }
+  ],
+  "total": 2
+}
