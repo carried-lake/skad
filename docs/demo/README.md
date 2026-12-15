@@ -141,6 +141,27 @@ go run ./cmd/tui inventory --fixtures --json --min-severity=media \
   | jq '{priority: .priority.min_severity, hidden: .hidden}'
 ```
 
+## Tecnologías y encuesta de inicio
+
+La TUI tiene cinco pestañas: Prioridad, Inventario, Cambios, Tecnologías y
+Agente. Las teclas `1`–`5` cambian de pestaña; `v` y `n` siguen funcionando como
+alias. Agente aparece con la marca `en trabajo` y solo muestra un placeholder.
+
+Tecnologías (`4`) usa la watchlist local de SQLite: cruza etiquetas y aliases
+con los productos del catálogo, muestra las CVEs que las afectan y distingue
+`producto fuera de catálogo` (ausente del snapshot) de `0 CVEs`. `enter` abre el popup
+de la CVE y `e` reabre la encuesta.
+
+La encuesta aparece en cada arranque y muestra las tecnologías detectadas y los
+ítems ya seguidos. Permite añadir una etiqueta con aliases y borrar una seguida
+en un borrador. `alt+e` o `g` envían el borrador a SQLite; `esc` o `q` omiten y
+descartan el borrador. Después se muestra "Datos enviados" o "Encuesta omitida"
+según el caso. `--no-survey` la omite en arranques automatizados:
+
+```bash
+go run ./cmd/tui --fixtures --no-survey
+```
+
 ## Alertas del CSIRT
 
 `internal/news` consulta la API v1 del CSIRT Nacional
@@ -199,6 +220,7 @@ diff con `n`, incluidos los campos que cambiaron.
 | `--fixtures` | Usa el host Debian de `demo/host-fixtures.json` y el catálogo JSON; no toca el host real. |
 | `--distro` | Familia de paquetes: `auto` (default), `debian` o `arch`; `DISTRO` hace lo mismo y el flag gana. |
 | `--no-color` | Fuerza el perfil ASCII: elimina color, conserva texto y negritas. |
+| `--no-survey` | Omite la encuesta de inicio; la watchlist sigue disponible en la pestaña Tecnologías. |
 | `--mapping` | Ruta alternativa para `demo/mapping.json`. |
 | `--catalog` | Ruta alternativa para `demo/catalog.json`. |
 | `--db` | Archivo SQLite del historial; vacío usa el directorio de datos del usuario. |
@@ -212,7 +234,8 @@ diff con `n`, incluidos los campos que cambiaron.
 | Tecla | Acción |
 | --- | --- |
 | `j` / `k`, `↑` / `↓` | Mover en el panel activo. |
-| `pgup` / `pgdown`, `home` / `end` | Desplazar la lista priorizada. |
+| `pgup` / `pgdown` | Avanzar por páginas en la lista o el detalle. |
+| `home` / `end` | Ir al inicio o al final de la lista priorizada. |
 | `tab` | Cambiar entre lista y detalle. |
 | `enter` | Abrir el popup de la CVE seleccionada. |
 | `esc` | Cerrar popup, volver al panel o limpiar el filtro. |
@@ -221,9 +244,16 @@ diff con `n`, incluidos los campos que cambiaron.
 | `s` | Rotar severidad mínima (CRÍTICA → ALTA → MEDIA → BAJA → TODAS). |
 | `v` | Alternar hallazgos priorizados e inventario por servicio. |
 | `n` | Ver las novedades del último diff. |
+| `1`–`5` | Cambiar de pestaña: Prioridad, Inventario, Cambios, Tecnologías y Agente. |
+| `e` | Reabrir la encuesta de inicio desde Tecnologías. |
 | `r` | Volver a descubrir y recargar el catálogo. |
 | `?` | Mostrar u ocultar la ayuda. |
 | `q` | Salir. |
+
+En la encuesta de inicio, `alt+e` o `g` envían el borrador. `esc` o `q` omiten y
+descartan el borrador. Dentro de los campos Etiqueta o Aliases, `g` y `q` se
+escriben como texto. Al terminar se muestra la pantalla "Datos enviados" o
+"Encuesta omitida".
 
 En el popup, `j`/`k` y `pgup`/`pgdown` desplazan la descripción completa. El
 footer reparte las teclas en varias líneas cuando la terminal es angosta, en vez

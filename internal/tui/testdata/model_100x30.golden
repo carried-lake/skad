@@ -2,6 +2,7 @@ INVENTARIO LOCAL  ·  demo-host
 2 actuar · 1 revisar · severidad ≥ ALTA                                                             
 snapshot 2026-12-03 (fixtures) · fixtures/debian · host                                             
 Fuentes: —                                                                                          
+[1 Prioridad]  2 Inventario  3 Cambios  4 Tecnologías  5 Agente (en trabajo)                        
 ⚠ catálogo JSON (fixtures) · sin base de datos                                                      
 ╭──────────────────────────────────────────────────────╮╭──────────────────────────────────────────╮
 │  HALLAZGOS · ≥ ALTA                                  ││  CVE-2026-0002                           │
@@ -11,8 +12,7 @@ Fuentes: —
 │                                                      ││ Servicio: apache2 · 443/todas            │
 │ REVISAR DESPUÉS (1)                                  ││ Estado: afecta                           │
 │   MEDIA   apache2   443/todas CVE-2025-0001  KEV     ││ Versión corregida: 2.4.67-1              │
-│ 1 media · 1 baja ocultas (s para cambiar)            ││                                          │
-│                                                      ││ Fuentes                                  │
+│ 1 media · 1 baja ocultas (s para cambiar)            ││ Fuentes                                  │
 │                                                      ││ Catálogo (apache2): ALTA                 │
 │                                                      ││ KEV: sin datos                           │
 ╰──────────────────────────────────────────────────────╯╰──────────────────────────────────────────╯
@@ -26,5 +26,5 @@ Fuentes: —
 │ 3. Reinicia el servicio afectado y vuelve a escanear ││                                          │
 │    con r.                                            ││                                          │
 ╰──────────────────────────────────────────────────────╯╰──────────────────────────────────────────╯
-[j/k] mover  [tab] panel  [enter] CVE  [/] filtrar  [a] todas  [s] severidad  [v] vista             
-[n] novedades  [r] recargar  [?] ayuda  [q] salir                                                   
+[j/k] mover  [tab] panel  [enter] CVE  [pgup/pgdn] página  [/] filtrar  [a] todas  [s] severidad    
+[v] vista  [n] novedades  [1-5] pestañas  [r] recargar  [?] ayuda  [q] salir                        

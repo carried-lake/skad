@@ -30,8 +30,46 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.res.bundle = msg.bundle
 		m = m.withInventory(msg.bundle)
+		m = m.maybeOpenSurvey()
 		m, contextCmd := m.requestContext()
-		return m, tea.Batch(m.catalogCommand(), contextCmd)
+		m, watchCmd := m.requestWatchlist()
+		return m, tea.Batch(m.catalogCommand(), contextCmd, watchCmd)
+
+	case watchlistMsg:
+		if msg.seq != m.watchlistSeq {
+			return m, nil
+		}
+		if msg.err != nil {
+			return m.setWatchlistError(msg.err), nil
+		}
+		m.watchlistErr = nil
+		m.watchlistCVEs = matchWatchlist(m.watchlistItems, msg.cves)
+		m = m.clampWatchlist()
+		return m, nil
+
+	case watchlistListMsg:
+		if msg.err != nil {
+			return m.setWatchlistError(msg.err), nil
+		}
+		m.watchlistItems = msg.items
+		m.watchlistErr = nil
+		if m.survey.open {
+			m = m.rebaseSurveyItems()
+			m.survey.err = nil
+		}
+		m = m.clampWatchlist()
+		return m.requestWatchlist()
+
+	case surveyResultMsg:
+		if msg.err != nil {
+			m.survey.err = msg.err
+			return m, nil
+		}
+		m.watchlistItems = msg.items
+		m.watchlistErr = nil
+		m = m.finishSurvey(true, msg.added, msg.deleted)
+		m = m.clampWatchlist()
+		return m.requestWatchlist()
 
 	case contextMsg:
 		return m.handleContextMsg(msg)
@@ -45,6 +83,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case errMsg:
 		m.loading = false
 		m.err = msg.err
+		m = m.maybeOpenSurvey()
 		return m, nil
 
 	case tea.KeyPressMsg:
@@ -67,6 +106,7 @@ func (m Model) withInventory(bundle *inventory.Bundle) Model {
 	m.packageBackend = bundle.Inventory.PackageBackend
 	m.packageSource = bundle.Inventory.PackageSource
 	m.runtime = m.resolveRuntime()
+	m.catalogProducts = append([]string{}, bundle.CatalogProducts...)
 	m.candidates = append([]priority.Candidate{}, bundle.Candidates...)
 	m.diff = bundle.Diff
 	m.level = m.level.Normalize()
@@ -106,6 +146,14 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	}
 
+	if m.surveyResult.open {
+		return m.handleSurveyResultKey(msg)
+	}
+
+	if m.survey.open {
+		return m.handleSurveyKey(msg)
+	}
+
 	if m.help {
 		switch key {
 		case "esc", "?", "q":
@@ -139,6 +187,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.handleFilterKey(msg)
 	}
 
+	if next, handled := m.switchTab(key); handled {
+		return next, nil
+	}
+
 	if m.view == viewChanges {
 		switch key {
 		case "esc", "n":
@@ -156,6 +208,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.help = true
 	case "n":
 		m.view = viewChanges
+	case "e":
+		if m.view == viewTechnologies {
+			m = m.openSurvey()
+		}
 	case "v":
 		if m.view == viewInventory {
 			m.view = viewPriority
@@ -197,12 +253,18 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "tab":
 		if m.focus == focusServices {
 			m.focus = focusDetail
-			m = m.clampCVEs()
 		} else {
 			m.focus = focusServices
 		}
+		if m.view == viewTechnologies {
+			m = m.clampWatchlist()
+		} else {
+			m = m.clampCVEs()
+		}
 	case "up", "k":
-		if m.view == viewPriority {
+		if m.view == viewTechnologies {
+			m = m.moveTechnologies(-1)
+		} else if m.view == viewPriority {
 			if m.focus == focusDetail {
 				m = m.scrollDetail(-1)
 			} else {
@@ -212,7 +274,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m = m.move(-1)
 		}
 	case "down", "j":
-		if m.view == viewPriority {
+		if m.view == viewTechnologies {
+			m = m.moveTechnologies(1)
+		} else if m.view == viewPriority {
 			if m.focus == focusDetail {
 				m = m.scrollDetail(1)
 			} else {
@@ -222,20 +286,28 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m = m.move(1)
 		}
 	case "pgup":
-		if m.view == viewPriority {
+		if m.view == viewTechnologies {
+			m = m.moveTechnologies(-5)
+		} else if m.view == viewPriority {
 			if m.focus == focusDetail {
 				m = m.scrollDetail(-m.detailPage())
 			} else {
 				return m.movePriorityWithContext(-m.priorityPanelRows())
 			}
+		} else if m.view == viewInventory {
+			m = m.move(-5)
 		}
 	case "pgdown":
-		if m.view == viewPriority {
+		if m.view == viewTechnologies {
+			m = m.moveTechnologies(5)
+		} else if m.view == viewPriority {
 			if m.focus == focusDetail {
 				m = m.scrollDetail(m.detailPage())
 			} else {
 				return m.movePriorityWithContext(m.priorityPanelRows())
 			}
+		} else if m.view == viewInventory {
+			m = m.move(5)
 		}
 	case "home":
 		if m.view == viewPriority {
@@ -254,7 +326,13 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case "enter":
-		if m.view == viewPriority {
+		if m.view == viewTechnologies {
+			if cve, ok := m.selectedWatchlistCVE(); ok {
+				cve := cve
+				m.popup = &cve
+				m.popupScroll = 0
+			}
+		} else if m.view == viewPriority {
 			m = m.openPriorityPopup()
 		} else if cve, ok := m.selectedCVE(); ok {
 			cve := cve
@@ -262,6 +340,18 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.popupScroll = 0
 		}
 	case "esc":
+		if m.view == viewAgents {
+			m.view = viewPriority
+			return m, nil
+		}
+		if m.view == viewTechnologies {
+			if m.focus == focusDetail {
+				m.focus = focusServices
+			} else {
+				m.view = viewPriority
+			}
+			return m, nil
+		}
 		if m.focus == focusDetail {
 			m.focus = focusServices
 		} else if m.view == viewInventory && m.filter != "" {
@@ -341,6 +431,53 @@ func trimLastRune(value string) string {
 		return value
 	}
 	return string(runes[:len(runes)-1])
+}
+
+// switchTab aplica las teclas numéricas de pestaña.
+func (m Model) switchTab(key string) (Model, bool) {
+	switch key {
+	case "1":
+		m.view = viewPriority
+		m.focus = focusServices
+		return m.clamp(), true
+	case "2":
+		m.view = viewInventory
+		m.focus = focusServices
+		return m.clamp(), true
+	case "3":
+		m.view = viewChanges
+		return m, true
+	case "4":
+		m.view = viewTechnologies
+		m.focus = focusServices
+		return m.clampWatchlist(), true
+	case "5":
+		m.view = viewAgents
+		return m, true
+	}
+	return m, false
+}
+
+func (m Model) moveTechnologies(delta int) Model {
+	if m.focus == focusDetail {
+		item, ok := m.selectedWatchlistItem()
+		if !ok {
+			return m
+		}
+		cves := m.watchlistCVEsFor(item)
+		if len(cves) == 0 {
+			return m
+		}
+		m.watchlistCVECursor = clamp(m.watchlistCVECursor+delta, 0, len(cves)-1)
+		return m
+	}
+	if len(m.watchlistItems) == 0 {
+		return m
+	}
+	m.watchlistCursor = clamp(m.watchlistCursor+delta, 0, len(m.watchlistItems)-1)
+	m.watchlistCVECursor = 0
+	m.watchlistCVEOffset = 0
+	return m.clampWatchlist()
 }
 
 func (m Model) move(delta int) Model {
@@ -447,9 +584,9 @@ func (m Model) bodyHeight() int {
 
 func (m Model) headerHeight() int {
 	if m.showPing() {
-		return pingHeight
+		return pingHeight + 1
 	}
-	return 4
+	return 5
 }
 
 func (m Model) bannerHeight() int {

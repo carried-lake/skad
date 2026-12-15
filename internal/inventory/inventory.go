@@ -114,6 +114,9 @@ type Bundle struct {
 	Diff      *history.Diff
 	Warnings  []string
 
+	// CatalogProducts son los productos del snapshot, para distinguir "sin datos".
+	CatalogProducts []string
+
 	// ScanID y Saved describen el escaneo recién persistido.
 	ScanID int64
 	Saved  bool
@@ -398,7 +401,7 @@ func (b *Bundle) loadWindowsDetection(ctx context.Context, opts Options, data di
 		b.degradeMSRC(err)
 		return
 	}
-	b.use(detection, counts, SourceMSRC)
+	b.use(ctx, detection, counts, SourceMSRC)
 	b.Sources = append(b.Sources, store.Source{Name: SourceMSRC, UpdatedAt: dataset.FetchedAt})
 }
 
@@ -534,7 +537,7 @@ func (b *Bundle) loadNative(ctx context.Context, opts Options, mapping *discover
 	if err != nil {
 		return err
 	}
-	b.use(detectStore, counts, nativeSource(result.Sources))
+	b.use(ctx, detectStore, counts, nativeSource(result.Sources))
 
 	for _, source := range result.Sources {
 		b.Sources = append(b.Sources, store.Source{Name: source.Name, UpdatedAt: source.UpdatedAt})
@@ -879,11 +882,11 @@ func (b *Bundle) loadCatalog(ctx context.Context, opts Options, source string) e
 		return nil
 	}
 
-	b.use(store, counts, source)
+	b.use(ctx, store, counts, source)
 	return nil
 }
 
-func (b *Bundle) use(store catalog.Store, counts map[string]catalog.Count, source string) {
+func (b *Bundle) use(ctx context.Context, store catalog.Store, counts map[string]catalog.Count, source string) {
 	converted := make(map[string]discovery.Count, len(counts))
 	for product, count := range counts {
 		converted[product] = discovery.Count{
@@ -897,6 +900,21 @@ func (b *Bundle) use(store catalog.Store, counts map[string]catalog.Count, sourc
 	b.Catalog = store
 	b.Snapshot = b.Inventory.Snapshot
 	b.Source = source
+	b.CatalogProducts = listCatalogProducts(ctx, store, &b.Warnings)
+}
+
+// listCatalogProducts usa el interface opcional y degrada su error a warning.
+func listCatalogProducts(ctx context.Context, store catalog.Store, warnings *[]string) []string {
+	lister, ok := store.(catalog.ProductLister)
+	if !ok {
+		return nil
+	}
+	products, err := lister.Products(ctx)
+	if err != nil {
+		*warnings = append(*warnings, "no se pudo listar el catálogo: "+err.Error())
+		return nil
+	}
+	return append([]string{}, products...)
 }
 
 // enrich aplica KEV y EPSS al catálogo; un fallo se degrada a warning.

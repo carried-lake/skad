@@ -799,3 +799,32 @@ ExecStart={ path=/usr/sbin/apache2 ; argv[]=/usr/sbin/apache2 -k start ; }
 		t.Fatalf("falta el CVE afectado en el historial: %+v", saver.scans[0].Findings)
 	}
 }
+
+func TestCatalogProductsDelSnapshot(t *testing.T) {
+	runner := &fakeRunner{outputs: map[string][]byte{
+		"systemctl list-units": []byte(`[{"unit":"apache2.service","description":"Apache"}]`),
+		"systemctl show": []byte(`Id=apache2.service
+ExecStart={ path=/usr/sbin/apache2 ; argv[]=/usr/sbin/apache2 -k start ; }
+
+`),
+		"dpkg-query -W": []byte("apache2\tapache2\t2.4.66-1\n"),
+		"dpkg-query -S": []byte("apache2: /usr/sbin/apache2\n"),
+		"ss -ltnH":      []byte("LISTEN 0 511 0.0.0.0:80 0.0.0.0:*\n"),
+		"podman ps":     []byte(`[]`),
+	}}
+
+	bundle, err := Load(context.Background(), Options{
+		MappingPath: writeFile(t, "mapping.json", testMapping),
+		CatalogPath: writeFile(t, "catalog.json", testCatalog),
+		Fixtures:    true,
+		Runner:      runner,
+	})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	defer bundle.Close()
+
+	if len(bundle.CatalogProducts) != 1 || bundle.CatalogProducts[0] != "apache2" {
+		t.Fatalf("CatalogProducts = %#v, quiero [apache2]", bundle.CatalogProducts)
+	}
+}

@@ -84,12 +84,12 @@ func TestPingSoloConEspacio(t *testing.T) {
 	model := priorityTestModel()
 
 	model.width, model.height = 100, 30
-	if model.showPing() || model.headerHeight() != 4 {
+	if model.showPing() || model.headerHeight() != 5 {
 		t.Fatalf("100x30 no debería mostrar a Ping")
 	}
 
 	model.width, model.height = pingMinWidth, pingMinHeight
-	if !model.showPing() || model.headerHeight() != pingHeight {
+	if !model.showPing() || model.headerHeight() != pingHeight+1 {
 		t.Fatalf("%dx%d debería mostrar a Ping", pingMinWidth, pingMinHeight)
 	}
 	view := renderASCII(model.render())

@@ -18,6 +18,7 @@ import (
 	"github.com/fabian/skad/internal/remediation"
 	"github.com/fabian/skad/internal/runtimeenv"
 	"github.com/fabian/skad/internal/store"
+	"github.com/fabian/skad/internal/watchlist"
 )
 
 type focus int
@@ -34,6 +35,8 @@ const (
 	viewPriority viewMode = iota
 	viewInventory
 	viewChanges
+	viewTechnologies
+	viewAgents
 )
 
 // Options configura el arranque de la TUI. Todo el I/O vive en commands.go;
@@ -49,6 +52,10 @@ type Options struct {
 	Context ContextLoader
 	// RuntimeEnv fija el entorno de ejecución; nil lo detecta (fixtures fuerza host).
 	RuntimeEnv *runtimeenv.Environment
+	// Watchlist persiste los ítems locales; nil deja la encuesta sin escritura.
+	Watchlist WatchlistStore
+	// NoSurvey omite la encuesta de inicio (arranques automatizados).
+	NoSurvey bool
 }
 
 type resources struct {
@@ -104,6 +111,20 @@ type Model struct {
 	packageSource  string
 	runtime        runtimeenv.Environment
 
+	catalogProducts []string
+
+	watchlistItems     []watchlist.LocalItem
+	watchlistCVEs      []watchlistCVEMatch
+	watchlistErr       error
+	watchlistSeq       int
+	watchlistCursor    int
+	watchlistOffset    int
+	watchlistCVECursor int
+	watchlistCVEOffset int
+
+	survey       surveyState
+	surveyResult surveyResultState
+
 	popup       *catalog.CVE
 	popupScroll int
 	help        bool
@@ -138,9 +159,13 @@ func NewModel(ctx context.Context, opts Options) Model {
 	}
 }
 
-// Init lanza el descubrimiento y la carga del catálogo.
+// Init lanza el descubrimiento, la carga del catálogo y la watchlist local.
 func (m Model) Init() tea.Cmd {
-	return discoverCmd(m.ctx, m.opts.Inventory)
+	watchCmd := watchlistAllCmd(m.ctx, m.opts.Watchlist)
+	if watchCmd == nil {
+		return discoverCmd(m.ctx, m.opts.Inventory)
+	}
+	return tea.Batch(discoverCmd(m.ctx, m.opts.Inventory), watchCmd)
 }
 
 // Close libera los recursos de la carga. Es idempotente.
