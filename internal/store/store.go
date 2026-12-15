@@ -41,10 +41,11 @@ type Finding struct {
 	Evidence  string `json:"evidence"`
 }
 
-// Source registra la fecha de la fuente que alimentó un escaneo.
+// Source registra la fecha y el estado de una fuente del escaneo.
 type Source struct {
 	Name      string    `json:"name"`
-	UpdatedAt time.Time `json:"updated_at"`
+	UpdatedAt time.Time `json:"updated_at,omitempty"`
+	Status    string    `json:"status,omitempty"`
 }
 
 // Scan es un escaneo completo: inventario, hallazgos y fuentes usadas.

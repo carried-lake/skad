@@ -10,7 +10,7 @@ import (
 )
 
 // openStore abre el historial local; vacío usa el archivo por defecto.
-func openStore(path string) (store.Store, error) {
+func openStore(path string) (*sqlitestore.Store, error) {
 	if path == "" {
 		defaultPath, err := store.DefaultPath()
 		if err != nil {

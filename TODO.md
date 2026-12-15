@@ -1,6 +1,6 @@
 # TODO: skad
 
-Actualizado: 2026-12-07
+Actualizado: 2026-12-09
 Leyenda: `[ ]` pendiente, `[x]` hecho, `[~]` en curso.
 
 Lista accionable: solo lo pendiente. El historial de ítems cerrados con su
@@ -184,6 +184,42 @@ F3 está cerrado; quedan la verificación manual de T11 y el endurecimiento T13.
   el aviso o la adopción; `go test ./internal/store -count=1`.
 - **Flujo:** planificar con `/opsx-propose` (change `harden-defaultpath-fallback`)
   antes de implementar.
+
+## Combinación práctica para skad
+
+Conjunto de fuentes para cubrir casi todo sin depender de una sola:
+
+| Fuente | Rol | Estado |
+| --- | --- | --- |
+| `cvelistV5` clonado local | Registro base completo y offline | Pendiente (change aparte; el decodificador CVE 5.x ya existe) |
+| CIRCL | API rápida sin límites duros, primera consulta | Implementado |
+| KEV + EPSS | Panel de priorización y marcas de explotación | Ya existía; se conserva con su fuente y fecha |
+| NVD con key | Enriquecer CPE y CVSS | Implementado |
+| EUVD | Respaldo si CVE.org o NVD fallan | Implementado |
+
+Decisiones:
+
+- La cadena se ordena con `CVE_SOURCE_ORDER` (`circl,nvd,euvd` por defecto) y
+  registra la fuente de cada campo (`provenance`).
+- Sin `NVD_API_KEY` no se consulta NVD: se omite con aviso y se sigue con CIRCL
+  o EUVD.
+- Nada se presenta como fresco si viene de caché vencida; TUI y servidor
+  declaran las fuentes degradadas.
+- La TUI resuelve hasta 200 CVEs por corrida, priorizando severidad.
+
+### [ ] cvelistV5 como registro base local
+
+- **Alcance:** clonar/actualizar el repositorio CVE List v5, indexarlo en
+  SQLite (`cve_source_cache` o tabla propia) y usarlo como primera fuente de
+  disco cuando exista; CIRCL queda para novedades y NVD solo para CPE/CVSS.
+- **Prerrequisito:** `add-cve-source-fallback-chain` mergeado (decodificador
+  CVE 5.x, cadena y procedencia).
+- **Aceptación:** con el clon presente, `inventory --json` resuelve
+  descripción y severidad sin red; sin el clon, la cadena actual sigue
+  funcionando igual.
+
+El resto de la combinación está implementado en
+[`openspec/changes/add-cve-source-fallback-chain/`](openspec/changes/add-cve-source-fallback-chain/).
 
 ## Notas de planificación
 

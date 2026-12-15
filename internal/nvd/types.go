@@ -32,6 +32,10 @@ type CVE struct {
 	CVSSVector   string
 	Published    time.Time
 	LastModified time.Time
+	// Source y Provenance los completa la cadena de fuentes; NVD directo los
+	// deja vacíos y el sync los normaliza a "nvd".
+	Source     string
+	Provenance map[string]string
 }
 
 type vulnerability struct {

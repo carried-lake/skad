@@ -1,0 +1,14 @@
+{
+  "CVE-2026-79768": {
+    "cve_id": "CVE-2026-79768",
+    "description": "Vulnerabilidad de demostración aportada por EUVD.",
+    "severity": "MEDIUM",
+    "cvss_score": 5.3,
+    "cvss_vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:L/SC:N/SI:N/SA:N",
+    "provenance": {
+      "description": "euvd",
+      "severity": "euvd",
+      "cvss": "euvd"
+    }
+  }
+}

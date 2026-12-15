@@ -40,6 +40,9 @@ type CVE struct {
 	EPSS             *float64          `json:"epss,omitempty"`
 	EPSSPercentile   *float64          `json:"epss_percentile,omitempty"`
 	Alerts           []Alert           `json:"alerts,omitempty"`
+	CVSSScore        *float64          `json:"cvss_score,omitempty"`
+	CVSSVector       string            `json:"cvss_vector,omitempty"`
+	CPE              []string          `json:"cpe,omitempty"`
 }
 
 // Product resume el catálogo de un producto.

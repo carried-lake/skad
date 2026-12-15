@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/fabian/skad/internal/catalog"
+	"github.com/fabian/skad/internal/cvesources"
 	"github.com/fabian/skad/internal/detect"
 	"github.com/fabian/skad/internal/discovery"
 	"github.com/fabian/skad/internal/enrich"
@@ -73,6 +74,9 @@ type Options struct {
 	Saver Saver
 	// Enricher agrega KEV y EPSS; nil desactiva el enriquecimiento.
 	Enricher *enrich.Enricher
+	// Metadata resuelve severidad, CVSS y CPE por la cadena de fuentes; nil
+	// desactiva la resolución y deja solo la fuente de detección.
+	Metadata *cvesources.Chain
 	// News marca las CVEs alertadas por el CSIRT; nil desactiva la fuente.
 	News *news.Loader
 	// Exposure revisa Telnet, SSH sin uso y servicios expuestos; nil lo desactiva.
@@ -139,6 +143,7 @@ type Output struct {
 	Changes         *history.Diff      `json:"changes,omitempty"`
 	Priority        priority.Report    `json:"priority"`
 	Hidden          priority.Hidden    `json:"hidden"`
+	Warnings        []string           `json:"warnings,omitempty"`
 }
 
 // Output arma la vista JSON sin mutar el inventario.
@@ -163,7 +168,8 @@ func (b *Bundle) Output() Output {
 	return Output{Inventory: b.Inventory, Findings: findings,
 		Sources: append([]store.Source{}, b.Sources...), Changes: b.Diff,
 		Priority: report, Hidden: report.Hidden,
-		ContractVersion: b.ContractVersion, Host: b.Host, ScannedAt: b.ScannedAt}
+		ContractVersion: b.ContractVersion, Host: b.Host, ScannedAt: b.ScannedAt,
+		Warnings: append([]string{}, b.Warnings...)}
 }
 
 // Close se mantiene para la TUI; el catálogo JSON no retiene recursos.
@@ -251,6 +257,7 @@ func Load(ctx context.Context, opts Options) (*Bundle, error) {
 
 	bundle.enrich(ctx, opts.Enricher)
 	bundle.loadNews(ctx, opts.News)
+	bundle.resolveMetadata(ctx, opts.Metadata, opts.Fixtures)
 	bundle.reviewExposure(ctx, fixtureExposure(opts, selection.Family), runner)
 	bundle.buildPriority(ctx, opts)
 
@@ -806,6 +813,49 @@ func (b *Bundle) reviewExposure(ctx context.Context, opts *exposure.Options, run
 	findings, warnings := exposure.Review(ctx, b.Inventory, settings)
 	b.Findings = findings
 	b.Warnings = append(b.Warnings, warnings...)
+}
+
+// resolveMetadata completa severidad, CVSS y CPE desde la cadena de fuentes.
+func (b *Bundle) resolveMetadata(ctx context.Context, chain *cvesources.Chain, fixtures bool) {
+	if chain == nil || b.Catalog == nil {
+		return
+	}
+	products := catalogProductKeys(b.Inventory)
+	if len(products) == 0 {
+		return
+	}
+	cves, err := b.Catalog.ByProducts(ctx, products)
+	if err != nil {
+		b.Warnings = append(b.Warnings, "no se pudo leer el catálogo para metadatos: "+err.Error())
+		return
+	}
+
+	ids, total := detect.SelectMetadataIDs(cves, detect.DefaultMetadataLimit)
+	if len(ids) == 0 {
+		return
+	}
+	if total > len(ids) && !fixtures {
+		b.Warnings = append(b.Warnings, detect.MetadataLimitWarning(len(ids), total))
+	}
+
+	records, statuses, warnings := chain.ResolveMany(ctx, ids, 4)
+	if applier, ok := b.Catalog.(interface {
+		ApplyMetadata(map[string]cvesources.Record)
+	}); ok {
+		applier.ApplyMetadata(records)
+	}
+	for _, status := range statuses {
+		b.Sources = append(b.Sources, store.Source{
+			Name:      status.Name,
+			UpdatedAt: status.FetchedAt,
+			Status:    status.Status,
+		})
+	}
+	for _, warning := range warnings {
+		if !containsString(b.Warnings, warning) {
+			b.Warnings = append(b.Warnings, warning)
+		}
+	}
 }
 
 func (b *Bundle) loadCatalog(ctx context.Context, opts Options, source string) error {
