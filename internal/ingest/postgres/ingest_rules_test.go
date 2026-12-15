@@ -33,7 +33,7 @@ func TestIngestScanRechazaViejo(t *testing.T) {
 	}
 	var label string
 	if err := pool.QueryRow(ctx, `
-		SELECT label FROM watchlist_items WHERE host = 'it-viejo'`).Scan(&label); err != nil {
+		SELECT label FROM watchlist_items WHERE host = 'it-viejo' AND deleted_at IS NULL`).Scan(&label); err != nil {
 		t.Fatalf("leer item: %v", err)
 	}
 	if label != "it-viejo/nginx" {

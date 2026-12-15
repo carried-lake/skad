@@ -29,6 +29,14 @@ En desarrollo usá `./scripts/run watch ...` con los mismos flags.
   sobre un estado que no quedó persistido.
 - Al recibir SIGTERM/SIGINT deja de programar, espera el ciclo en curso hasta
   `WATCH_SHUTDOWN_TIMEOUT` y sale limpio.
+- Si `SKAD_SERVER_URL` está configurada, cada ciclo guardado envía el escaneo a
+  `POST /api/scans` después de encolar y entregar la outbox local. El push es
+  best-effort: usa timeout de 10 s, un fallo queda como warning en el log
+  (`PushErr`) y no cambia el resultado del ciclo ni la outbox; el siguiente
+  ciclo reintenta con un escaneo nuevo. Con URL configurada el host explícito
+  (`--host` o `SKAD_HOST`) es obligatorio y se usa también en el inventario y
+  en los eventos del ciclo. Sin URL no se hace push y el host cae al hostname
+  como antes.
 
 ## Contrato del evento
 

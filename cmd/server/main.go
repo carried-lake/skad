@@ -37,6 +37,8 @@ func main() {
 		os.Exit(runServer())
 	case "backfill-cves":
 		os.Exit(runBackfill(args))
+	case "agent-token":
+		os.Exit(runAgentToken(args))
 	case "help":
 		usage()
 	default:
@@ -47,10 +49,11 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprint(os.Stderr, `uso: server [run|backfill-cves] [flags]
+	fmt.Fprint(os.Stderr, `uso: server [run|backfill-cves|agent-token] [flags]
 
   run            API HTTP y sincronizadores (por defecto)
   backfill-cves  enriquece CVEs viejas con vendor/product/CVSS (--limit)
+  agent-token    emite o revoca tokens de agente (issue --host | revoke --id)
 `)
 }
 
@@ -144,7 +147,7 @@ func runServer() int {
 		cveSyncHandler.Sync(w, r)
 	}))
 
-	registrarScans(mux, cfg.APIKey, scansHandler.Ingest)
+	registrarScans(mux, cfg.APIKey, scanStore, scansHandler.Ingest)
 
 	mux.Handle("/health", &handlers.HealthHandler{Pool: pool})
 
@@ -229,9 +232,10 @@ func runServer() int {
 	return codigo
 }
 
-// registrarScans monta la ingesta de escaneos con el auth Bearer de la API.
-func registrarScans(mux *http.ServeMux, apiKey string, handler http.HandlerFunc) {
-	mux.HandleFunc("POST /api/scans", handlers.RequireAuth(apiKey, handler))
+// registrarScans monta la ingesta con API_KEY admin o tokens de agente.
+func registrarScans(mux *http.ServeMux, apiKey string, tokens handlers.ScanTokenLookup,
+	handler http.HandlerFunc) {
+	mux.HandleFunc("POST /api/scans", handlers.RequireScanAuth(apiKey, tokens, handler))
 }
 
 // registrarPanel monta las rutas del panel solo cuando está activo. Apagado,
@@ -246,6 +250,7 @@ func registrarPanel(mux *http.ServeMux, enabled bool, panel *handlers.PanelHandl
 	mux.HandleFunc("POST /login", auth.Login)
 	mux.HandleFunc("POST /logout", auth.Protect(auth.Logout))
 	mux.HandleFunc("GET /{$}", auth.Protect(panel.Home))
+	mux.HandleFunc("GET /watchlist", auth.Protect(panel.RedirigirWatchlist))
 	mux.HandleFunc("POST /watchlist", auth.Protect(panel.CrearWatchlist))
 	mux.HandleFunc("GET /watchlist/{id}/delete", auth.Protect(panel.ConfirmarBaja))
 	mux.HandleFunc("POST /watchlist/{id}/delete", auth.Protect(panel.BorrarWatchlist))

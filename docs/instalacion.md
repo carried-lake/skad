@@ -72,6 +72,62 @@ $env:PATH = "$env:LOCALAPPDATA\skad;$env:PATH"
 skad.exe --version
 ```
 
+## Operación como servicio
+
+### Linux (systemd)
+
+La unidad de ejemplo del agente está en
+[`deploy/systemd/skad-watch.service`](../deploy/systemd/skad-watch.service).
+Guardá las variables en `/etc/skad/watch.env` con dueño del usuario del
+servicio y permisos `0600` porque contiene el token del agente:
+
+```ini
+# /etc/skad/watch.env (chown scanner:scanner, chmod 600)
+WATCH_WEBHOOK_URL=http://127.0.0.1:9000/hook
+SKAD_SERVER_URL=http://127.0.0.1:8080
+SKAD_API_KEY=skad_agent_...
+SKAD_HOST=ci-web-01
+```
+
+```bash
+sudo install -d -o root -g scanner -m 0750 /etc/skad
+sudo install -o scanner -g scanner -m 600 /dev/null /etc/skad/watch.env
+# completar /etc/skad/watch.env
+sudo cp deploy/systemd/skad-watch.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now skad-watch
+journalctl -u skad-watch -f
+```
+
+Para el servidor usá una unidad equivalente con
+`ExecStart=/usr/local/bin/skad-server run`, `EnvironmentFile=/etc/skad/server.env`
+(modo `0600`) y el `DATABASE_URL`/`API_KEY` administrativo; el agente no usa
+`API_KEY` sino su token de `agent-token issue`. El archivo de entorno de cada
+servicio debe quedar fuera del repositorio y solo legible por su usuario.
+
+### Windows
+
+En Windows (soporte experimental) podés registrar el agente como Windows
+Service con NSSM o `sc.exe` apuntando a un proceso que invoque
+`skad.exe watch --once`/`skad.exe watch` y cargue las variables
+`SKAD_SERVER_URL`, `SKAD_API_KEY`, `SKAD_HOST` y `WATCH_WEBHOOK_URL` desde el
+entorno del servicio (por ejemplo un archivo `.env` con ACL restringida al
+usuario del servicio). El servidor se registra igual con `skad-server.exe run`.
+Ejemplo orientativo con NSSM:
+
+```powershell
+nssm install skad-agent "C:\Program Files\skad\skad.exe" "watch --once"
+nssm set skad-agent AppEnvironmentExtra "SKAD_SERVER_URL=http://servidor:8080" "SKAD_HOST=win-lab"
+# definir SKAD_API_KEY en las variables del servicio o en un .env restringido
+nssm start skad-agent
+```
+
+La instalación nativa como Windows Service sin wrapper (`skad service
+install` con `kardianos/service`) queda como opción futura fuera de este
+change; no se agrega esa dependencia. Hasta entonces usá NSSM o el Programador
+de tareas con la misma configuración y ACL restringida para el archivo de
+variables.
+
 ## Desde el código (desarrollo)
 
 ```bash

@@ -82,6 +82,12 @@ func runTUI(args []string) int {
 	}
 	defer local.Close()
 
+	agentID, err := local.AgentID(ctx)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+
 	states, err := local.TriageAll(ctx)
 	if err != nil {
 		slog.Warn("No se pudo leer el triage", "error", err)
@@ -102,6 +108,7 @@ func runTUI(args []string) int {
 			Exposure:        &exposure.Options{},
 			MinSeverity:     level,
 			Host:            host,
+			AgentID:         agentID,
 			ScannedAt:       time.Now().UTC(),
 		},
 		Hostname:    host,

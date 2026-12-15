@@ -38,13 +38,18 @@ func validAPIKey(apiKey string, r *http.Request) bool {
 	if apiKey == "" {
 		return false
 	}
+	token, ok := bearerToken(r)
+	if !ok {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(token), []byte(apiKey)) == 1
+}
 
+func bearerToken(r *http.Request) (string, bool) {
 	const prefix = "Bearer "
 	auth := r.Header.Get("Authorization")
 	if len(auth) < len(prefix) || !strings.EqualFold(auth[:len(prefix)], prefix) {
-		return false
+		return "", false
 	}
-
-	token := auth[len(prefix):]
-	return subtle.ConstantTimeCompare([]byte(token), []byte(apiKey)) == 1
+	return auth[len(prefix):], true
 }

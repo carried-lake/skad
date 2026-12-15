@@ -49,6 +49,7 @@ SELECT i.id::text, i.label, COALESCE(i.vendor, ''), COALESCE(i.product, ''),
                 FILTER (WHERE a.alias IS NOT NULL), '{}')
 FROM watchlist_items i
 LEFT JOIN watchlist_aliases a ON a.watchlist_item_id = i.id
+WHERE i.deleted_at IS NULL
 GROUP BY i.id
 ORDER BY i.label`
 
@@ -76,7 +77,7 @@ WITH coincidencias AS (
            END AS alias
     FROM cves c
     JOIN cve_products cp ON cp.cve_id = c.cve_id
-    JOIN watchlist_items w ON (
+    JOIN watchlist_items w ON w.deleted_at IS NULL AND (
         (w.match_mode = 'exact' AND cp.vendor = w.vendor
             AND cp.product = w.product)
         OR (w.match_mode = 'vendor' AND cp.vendor = w.vendor)
@@ -156,7 +157,7 @@ func (s *Store) etiquetaEnUso(ctx context.Context, aliases []string) (string, er
 	var label string
 	err := s.db.QueryRow(ctx, `
 		SELECT label FROM watchlist_items
-		WHERE label = ANY($1::text[])
+		WHERE deleted_at IS NULL AND label = ANY($1::text[])
 		ORDER BY label LIMIT 1`, aliases).Scan(&label)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
@@ -259,7 +260,7 @@ func (s *Store) ContarMatchesEtiqueta(ctx context.Context, id string) (int, erro
 		SELECT count(DISTINCT c.id)
 		FROM cves c
 		JOIN cve_products cp ON cp.cve_id = c.cve_id
-		JOIN watchlist_items w ON w.id::text = $1 AND (
+		JOIN watchlist_items w ON w.id::text = $1 AND w.deleted_at IS NULL AND (
 			(w.match_mode = 'exact' AND cp.vendor = w.vendor
 			    AND cp.product = w.product)
 			OR (w.match_mode = 'vendor' AND cp.vendor = w.vendor)
@@ -310,7 +311,8 @@ func (s *Store) UltimaSync(ctx context.Context) (*watchlist.SyncRun, error) {
 
 func (s *Store) Delete(ctx context.Context, id string) error {
 	tag, err := s.db.Exec(ctx,
-		`DELETE FROM watchlist_items WHERE id = $1::uuid`, id)
+		`UPDATE watchlist_items SET deleted_at = now()
+		 WHERE id = $1::uuid AND deleted_at IS NULL`, id)
 	if err != nil {
 		return fmt.Errorf("watchlist: borrar ítem: %w", err)
 	}

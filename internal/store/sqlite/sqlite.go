@@ -111,7 +111,7 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("sqlite: abrir %s: %w", path, err)
 	}
 
-	for _, statement := range []string{schemaScans, schemaFindings, schemaSources, schemaCache, schemaIndex, schemaTriage, schemaOutbox, schemaOutboxIndex, schemaWatchlist, schemaCVECache} {
+	for _, statement := range []string{schemaScans, schemaFindings, schemaSources, schemaCache, schemaIndex, schemaTriage, schemaOutbox, schemaOutboxIndex, schemaWatchlist, schemaCVECache, schemaAgentIdentity} {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("sqlite: aplicar esquema en %s: %w", path, err)

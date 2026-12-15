@@ -18,6 +18,7 @@ import (
 	"github.com/fabian/skad/internal/history"
 	"github.com/fabian/skad/internal/inventory"
 	"github.com/fabian/skad/internal/priority"
+	"github.com/fabian/skad/internal/scanpush"
 )
 
 // demoFlags comparte los flags de inventario y TUI.
@@ -54,9 +55,15 @@ func flagWasSet(fs *flag.FlagSet, name string) bool {
 }
 
 func runInventory(args []string) int {
+	return inventoryCommand(args, os.Stdout, os.Stderr, os.Getenv, os.Hostname)
+}
+
+func inventoryCommand(args []string, stdout, stderr io.Writer,
+	getenv func(string) string, hostname func() (string, error)) int {
 	fs := flag.NewFlagSet("inventory", flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
+	fs.SetOutput(stderr)
 	jsonOut := fs.Bool("json", false, "emitir el inventario como JSON")
+	push := fs.Bool("push", false, "enviar el escaneo al servidor central")
 	flags := demoOptions(fs)
 
 	if err := fs.Parse(args); err != nil {
@@ -65,17 +72,37 @@ func runInventory(args []string) int {
 
 	level, err := resolveMinSeverity(*flags.MinSeverity)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
+		fmt.Fprintln(stderr, "error:", err)
 		return 2
 	}
-	distro, err := resolveDistro(*flags.Distro, os.Getenv)
+	distro, err := resolveDistro(*flags.Distro, getenv)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
+		fmt.Fprintln(stderr, "error:", err)
 		return 2
 	}
-	host, err := resolveScanHost(*flags.Host, os.Hostname)
+
+	var pushCfg scanpush.Config
+	if *push {
+		effectiveGetenv := func(key string) string {
+			if key == "SKAD_HOST" && strings.TrimSpace(*flags.Host) != "" {
+				return *flags.Host
+			}
+			return getenv(key)
+		}
+		pushCfg, err = scanpush.ConfigFromEnv(effectiveGetenv)
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 2
+		}
+		if !pushCfg.Enabled {
+			fmt.Fprintln(stderr,
+				"error: scanpush: --push requiere SKAD_SERVER_URL")
+			return 2
+		}
+	}
+	host, err := resolveInventoryHost(*flags.Host, *push, getenv, hostname)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
+		fmt.Fprintln(stderr, "error:", err)
 		return 2
 	}
 
@@ -84,14 +111,20 @@ func runInventory(args []string) int {
 
 	local, err := openStore(*flags.DBPath)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
+		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
 	defer local.Close()
 
+	agentID, err := local.AgentID(ctx)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+
 	metadata, err := newMetadataChain(local, *flags.Fixtures)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
+		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
 
@@ -110,30 +143,59 @@ func runInventory(args []string) int {
 		Exposure:        &exposure.Options{},
 		MinSeverity:     level,
 		Host:            host,
+		AgentID:         agentID,
 		ScannedAt:       time.Now().UTC(),
 	})
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
+		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
 	defer bundle.Close()
 
 	for _, warning := range bundle.Warnings {
-		fmt.Fprintln(os.Stderr, "aviso:", warning)
+		fmt.Fprintln(stderr, "aviso:", warning)
 	}
 
+	output := bundle.Output()
 	if *jsonOut {
-		encoder := json.NewEncoder(os.Stdout)
+		encoder := json.NewEncoder(stdout)
 		encoder.SetIndent("", "  ")
-		if err := encoder.Encode(bundle.Output()); err != nil {
-			fmt.Fprintln(os.Stderr, "error:", err)
+		if err := encoder.Encode(output); err != nil {
+			fmt.Fprintln(stderr, "error:", err)
 			return 1
 		}
-		return 0
+	} else {
+		printInventory(stdout, bundle)
 	}
 
-	printInventory(os.Stdout, bundle)
+	if *push {
+		client := scanpush.NewClient(pushCfg)
+		result, err := client.Push(ctx, scanpush.BuildPayload(output))
+		if err != nil {
+			fmt.Fprintln(stderr, "error push:", err)
+			return 1
+		}
+		fmt.Fprintf(stderr,
+			"push ok: host=%s servicios=%d reemplazadas=%d\n",
+			result.Host, result.Services, result.Replaced)
+	}
 	return 0
+}
+
+func resolveInventoryHost(flagHost string, push bool,
+	getenv func(string) string, hostname func() (string, error)) (string, error) {
+	flagHost = strings.TrimSpace(flagHost)
+	if flagHost != "" {
+		return resolveScanHost(flagHost, hostname)
+	}
+	if !push {
+		return resolveScanHost("", hostname)
+	}
+	envHost := strings.TrimSpace(getenv("SKAD_HOST"))
+	if envHost == "" {
+		return "", fmt.Errorf("host: falta host explícito: usá --host o definí SKAD_HOST")
+	}
+	return resolveScanHost(envHost, hostname)
 }
 
 func printInventory(w io.Writer, bundle *inventory.Bundle) {
@@ -187,7 +249,7 @@ func printInventory(w io.Writer, bundle *inventory.Bundle) {
 		}
 	}
 
-	printPriority(os.Stdout, bundle.Priority)
+	printPriority(w, bundle.Priority)
 	printChanges(w, bundle.Diff)
 }
 

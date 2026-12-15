@@ -114,7 +114,7 @@ func TestOutputWindows(t *testing.T) {
 		t.Fatalf("unmarshal: %v", err)
 	}
 	want := map[string]string{
-		"contract_version": `1`,
+		"contract_version": `2`,
 		"distro":           `"windows"`,
 		"package_backend":  `"registry"`,
 		"package_source":   `"fixtures"`,

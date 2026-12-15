@@ -7,7 +7,7 @@ entorno del proceso. Las variables de entorno tienen prioridad sobre `.env`.
 
 | Variable | Default | Descripción |
 | --- | --- | --- |
-| `DATABASE_URL` | — | **Obligatoria** para `run` y `backfill-cves`. Cadena de conexión de Postgres/Supabase. `tui` e `inventory` no la usan. |
+| `DATABASE_URL` | — | **Obligatoria** para `run`, `backfill-cves` y `agent-token`. Cadena de conexión de Postgres/Supabase. `tui` e `inventory` no la usan. |
 | `SERVER_PORT` | `8080` | Puerto HTTP. |
 | `SERVER_BIND` | vacío (todas las interfaces) | Interfaz de escucha. `.env.example` usa `127.0.0.1`; vacío escucha en todas. |
 | `API_KEY` | vacío | Token Bearer para `POST` y credencial del panel. Si está vacío, los `POST` responden `503`; con `PANEL_ENABLED=true` el arranque falla. |
@@ -38,6 +38,9 @@ entorno del proceso. Las variables de entorno tienen prioridad sobre `.env`.
 | `WATCH_WEBHOOK_URL` | vacío | URL `http(s)` del webhook de Wazuh. `--webhook` gana. |
 | `WATCH_WEBHOOK_TOKEN` | vacío | Token Bearer opcional del webhook. Se envía en `Authorization` y no se loguea. |
 | `WATCH_SYSLOG_ADDR` | vacío | Syslog del SIEM: `udp://host:puerto` o `tcp://host:puerto`. `--syslog` gana. |
+| `SKAD_SERVER_URL` | vacío | URL absoluta `http`/`https` del servidor central. Vacía desactiva el push; en `inventory --push` es obligatoria. |
+| `SKAD_API_KEY` | vacío | Token Bearer del agente (el devuelto por `skad-server agent-token issue`). Obligatorio si `SKAD_SERVER_URL` está definida; nunca se imprime en errores ni logs. |
+| `SKAD_HOST` | vacío | Host explícito del agente y del push. `--host` gana sobre esta variable; con URL configurada no se cae al hostname del sistema. |
 
 ## Validación al arranque
 
@@ -50,6 +53,12 @@ de los schedulers y la configuración de la cadena de fuentes
 nombra la variable; no se reemplaza en silencio por el default. Los comandos de
 demo usan `config.LoadOptional`, que no exige `DATABASE_URL` pero también
 rechaza valores con formato inválido.
+
+El cliente de push valida `SKAD_SERVER_URL` (URL absoluta `http`/`https` con
+host), `SKAD_API_KEY` (no vacía si hay URL) y `SKAD_HOST` (host explícito en
+`inventory --push` y en `watch` con URL configurada). `--host` gana sobre
+`SKAD_HOST`; un error nunca imprime el token. `SKAD_SERVER_URL` vacía deja el
+push deshabilitado (salvo `--push` explícito, que la exige).
 
 `PANEL_ENABLED=true` exige `API_KEY` no vacía: el panel siempre pide login. El
 bind no está limitado a loopback, pero si el panel va a escuchar fuera de la
@@ -77,7 +86,7 @@ done
 
 Notas:
 
-- Las migraciones son aditivas; para cambios nuevos agregá `000008_...` en vez
+- Las migraciones son aditivas; para cambios nuevos agregá `000009_...` en vez
   de editar una ya aplicada.
 - `000004_cursor_indexes` recrea los índices de cursor para que coincidan con
   `ORDER BY fecha_publicacion DESC NULLS LAST, id DESC`.
@@ -89,6 +98,18 @@ Notas:
 - `000007_cve_sources` agrega `cves.source`, `cves.source_updated_at`,
   `cves.provenance` y la tabla `cve_source_attempts` (procedencia de la cadena
   CIRCL/NVD/EUVD).
+- `000008_agent_push` agrega `scans.agent_id`, la tabla `agent_tokens` y
+  `watchlist_items.deleted_at` con unicidad parcial de etiquetas activas.
+  `scans.agent_id` queda nulo solo en escaneos históricos.
+
+## Contrato de inventario v2
+
+El JSON de `inventory --json` y el payload de `POST /api/scans` usan
+`contract_version=2` e incluyen `agent_id` (UUID v4 persistido en SQLite local)
+además de `host`, `scanned_at`, `services` y `sources`. El servidor rechaza con
+`400` cualquier payload `contract_version=1` o de otra versión: servidor y
+agentes deben actualizarse juntos. Cada base local distinta genera su propio
+`agent_id`; no clones el archivo SQLite entre máquinas.
 - Contra Supabase, si el pooler rechaza DDL, usá la conexión directa para las
   migraciones y el pooler session (puerto 5432) para la API.
 

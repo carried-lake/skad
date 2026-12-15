@@ -59,7 +59,7 @@ obligatorios.
 ### Ingestión de escaneos
 
 - `POST /api/scans` recibe el JSON versionado de `inventory --json`
-  (`contract_version=1`), valida host y fecha, y reemplaza en una transacción
+  (`contract_version=2`), valida host, `agent_id` y fecha, y reemplaza en una transacción
   las entradas `scan` de ese host.
 - Alimenta la watchlist `exact` por host y el bloque de frescura del panel.
 - Acepta hasta 8 MiB (el resto de los `POST`, 1 MiB).

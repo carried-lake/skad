@@ -71,7 +71,12 @@ API_KEY=cambiame-por-un-token-largo   # openssl rand -hex 32
 SERVER_BIND=127.0.0.1
 ```
 
-Los GET son públicos; los POST piden `Authorization: Bearer <API_KEY>`.
+Los GET son públicos; los POST piden `Authorization: Bearer <API_KEY>`. Los
+agentes de escaneo pueden usar un token propio emitido con
+`skad-server agent-token issue --host <host>` y enviar con
+`skad inventory --push` o `skad watch` configurando `SKAD_SERVER_URL`,
+`SKAD_API_KEY` y `SKAD_HOST`. Detalle en [docs/api.md](docs/api.md) y
+[docs/configuracion.md](docs/configuracion.md).
 
 ## Desarrollo
 

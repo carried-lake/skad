@@ -87,6 +87,8 @@ type Options struct {
 	EPSSThreshold float64
 	// Host identifica la máquina en el contrato de escaneo; vacío usa os.Hostname.
 	Host string
+	// AgentID es la identidad persistente del agente en el contrato v2.
+	AgentID string
 	// ScannedAt fija la fecha del contrato; cero usa time.Now().UTC().
 	ScannedAt time.Time
 }
@@ -128,11 +130,12 @@ type Bundle struct {
 
 	ContractVersion int
 	Host            string
+	AgentID         string
 	ScannedAt       time.Time
 }
 
 // ContractVersion es la versión del contrato de `inventory --json`.
-const ContractVersion = 1
+const ContractVersion = 2
 
 // Output es el contrato de `inventory --json`: el inventario más los
 // hallazgos de exposición y el diff con el escaneo anterior.
@@ -140,6 +143,7 @@ type Output struct {
 	*discovery.Inventory
 	ContractVersion int                `json:"contract_version"`
 	Host            string             `json:"host"`
+	AgentID         string             `json:"agent_id"`
 	ScannedAt       time.Time          `json:"scanned_at"`
 	Findings        []exposure.Finding `json:"findings"`
 	Sources         []store.Source     `json:"sources,omitempty"`
@@ -171,8 +175,9 @@ func (b *Bundle) Output() Output {
 	return Output{Inventory: b.Inventory, Findings: findings,
 		Sources: append([]store.Source{}, b.Sources...), Changes: b.Diff,
 		Priority: report, Hidden: report.Hidden,
-		ContractVersion: b.ContractVersion, Host: b.Host, ScannedAt: b.ScannedAt,
-		Warnings: append([]string{}, b.Warnings...)}
+		ContractVersion: b.ContractVersion, Host: b.Host, AgentID: b.AgentID,
+		ScannedAt: b.ScannedAt,
+		Warnings:  append([]string{}, b.Warnings...)}
 }
 
 // Close se mantiene para la TUI; el catálogo JSON no retiene recursos.
@@ -231,6 +236,7 @@ func Load(ctx context.Context, opts Options) (*Bundle, error) {
 		Warnings:        append([]string{}, inv.Warnings...),
 		ContractVersion: ContractVersion,
 		Host:            resolveHost(opts.Host),
+		AgentID:         strings.TrimSpace(opts.AgentID),
 		ScannedAt:       resolveScannedAt(opts.ScannedAt),
 	}
 

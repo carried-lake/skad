@@ -52,6 +52,12 @@ La watchlist distingue el origen de cada entrada: las creadas a mano muestran
 `POST /api/scans` muestran `scan · <host>` y no ofrecen baja desde el panel. El
 store también rechaza la baja manual de una entrada `scan`.
 
+Las bajas y los reemplazos de escaneo son lógicos: la fila queda con
+`deleted_at` para auditoría y todas las consultas del panel (listado, matches,
+detalle de CVE y conteos) ignoran filas con `deleted_at` definido. La etiqueta
+de una fila borrada puede reutilizarse en una fila activa nueva; la unicidad de
+`label` aplica solo a ítems activos (`deleted_at IS NULL`).
+
 El bloque **Escaneos** de la barra lateral muestra la frescura por host: el
 último escaneo aceptado, hace cuánto fue, cuántos servicios quedaron mapeados y
 sin mapear, y la fecha de cada fuente informada por el escáner (`osv`,
@@ -103,8 +109,11 @@ que explica cómo activarlo. Los endpoints de `/api/*` y `/health` no cambian.
 
 - **Auth en memoria.** Las sesiones viven en el proceso: reiniciar cierra
   sesiones y no hay multi-instancia ni roles.
-- **Una sola `API_KEY`.** Es el Bearer de la API y la contraseña del panel;
-  rotarla invalida ambas credenciales.
+- **Una sola `API_KEY` para administración.** Es el Bearer de la API y la
+  contraseña del panel; rotarla invalida ambas credenciales. Los agentes de
+  escaneo usan tokens propios emitidos con `skad-server agent-token issue
+  --host <host>`, limitados a `POST /api/scans` para su host y revocables con
+  `revoke --id`; esos tokens no inician sesión ni autorizan otras rutas.
 - **Paginación propia.** El cursor del panel combina ranking de severidad, fecha
   y `cve_id`; no reutiliza el keyset de la API.
 - **Sin ventana por defecto.** `desde` y `hasta` son opcionales; no hay ventana

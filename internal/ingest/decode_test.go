@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -9,8 +10,9 @@ import (
 
 func TestDecodeValido(t *testing.T) {
 	payload, err := Decode(strings.NewReader(`{
-		"contract_version": 1,
+		"contract_version": 2,
 		"host": "  CI-WEB-01 ",
+		"agent_id": " 0B0E7C2D-3D5A-4D6E-9B0F-8F5F4A1C2D3E ",
 		"scanned_at": "2026-12-06T18:00:00Z",
 		"services": [
 			{"name": "Apache2", "version": "2.4.66", "cpe": {"vendor": "Apache", "product": "HTTP_Server"}},
@@ -27,6 +29,9 @@ func TestDecodeValido(t *testing.T) {
 	}
 	if payload.Host != "ci-web-01" {
 		t.Fatalf("host = %q, quiero normalizado a minúsculas", payload.Host)
+	}
+	if payload.AgentID != "0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e" {
+		t.Fatalf("agent_id = %q, quiero normalizado a minúsculas", payload.AgentID)
 	}
 	if !payload.ScannedAt.Equal(time.Date(2026, 12, 6, 18, 0, 0, 0, time.UTC)) ||
 		payload.ScannedAt.Location() != time.UTC {
@@ -47,10 +52,49 @@ func TestDecodeValido(t *testing.T) {
 	}
 }
 
+func TestDecodeExigeAgentID(t *testing.T) {
+	cases := []string{
+		`"agent_id": "",`,
+		`"agent_id": "   ",`,
+		``,
+		`"agent_id": "con/barra",`,
+		`"agent_id": "con espacio",`,
+		`"agent_id": "` + strings.Repeat("a", 254) + `",`,
+	}
+	for _, agentID := range cases {
+		_, err := Decode(strings.NewReader(`{
+			"contract_version": 2,
+			"host": "ci-web-01",
+			` + agentID + `
+			"scanned_at": "2026-12-06T18:00:00Z",
+			"services": []
+		}`))
+		if !errors.Is(err, ErrAgenteInvalido) || !strings.Contains(err.Error(), "agent_id") {
+			t.Fatalf("agent_id %q: err = %v, quiero ErrAgenteInvalido", agentID, err)
+		}
+	}
+}
+
+func TestDecodeRechazaV1(t *testing.T) {
+	for _, version := range []int{1, 99} {
+		_, err := Decode(strings.NewReader(`{
+			"contract_version": ` + strconv.Itoa(version) + `,
+			"host": "ci-web-01",
+			"agent_id": "0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e",
+			"scanned_at": "2026-12-06T18:00:00Z",
+			"services": []
+		}`))
+		if !errors.Is(err, ErrVersionDesconocida) || !strings.Contains(err.Error(), strconv.Itoa(version)) {
+			t.Fatalf("versión %d: err = %v, quiero ErrVersionDesconocida nombrando %d", version, err, version)
+		}
+	}
+}
+
 func TestDecodeVersionDesconocida(t *testing.T) {
 	_, err := Decode(strings.NewReader(`{
 		"contract_version": 99,
 		"host": "ci-web-01",
+		"agent_id": "0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e",
 		"scanned_at": "2026-12-06T18:00:00Z",
 		"services": []
 	}`))
@@ -62,8 +106,9 @@ func TestDecodeVersionDesconocida(t *testing.T) {
 func TestDecodeHostInvalido(t *testing.T) {
 	for _, host := range []string{"", "ci/web", "ci web", strings.Repeat("a", 254)} {
 		_, err := Decode(strings.NewReader(`{
-			"contract_version": 1,
+			"contract_version": 2,
 			"host": "` + host + `",
+			"agent_id": "0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e",
 			"scanned_at": "2026-12-06T18:00:00Z",
 			"services": []
 		}`))
@@ -76,8 +121,9 @@ func TestDecodeHostInvalido(t *testing.T) {
 func TestDecodeFechaAusente(t *testing.T) {
 	for _, scanned := range []string{`"scanned_at": "",`, `"scanned_at": "ayer",`, ``} {
 		_, err := Decode(strings.NewReader(`{
-			"contract_version": 1,
+			"contract_version": 2,
 			"host": "ci-web-01",
+			"agent_id": "0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e",
 			` + scanned + `
 			"services": []
 		}`))
@@ -97,8 +143,9 @@ func TestDecodeServicioInvalido(t *testing.T) {
 	}
 	for _, servicio := range cases {
 		_, err := Decode(strings.NewReader(`{
-			"contract_version": 1,
+			"contract_version": 2,
 			"host": "ci-web-01",
+			"agent_id": "0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e",
 			"scanned_at": "2026-12-06T18:00:00Z",
 			"services": [` + servicio + `]
 		}`))

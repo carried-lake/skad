@@ -239,6 +239,7 @@ func TestPanelActivoMontaRutas(t *testing.T) {
 		{http.MethodPost, "/login", "POST /login"},
 		{http.MethodPost, "/logout", "POST /logout"},
 		{http.MethodGet, "/", "GET /{$}"},
+		{http.MethodGet, "/watchlist", "GET /watchlist"},
 		{http.MethodPost, "/watchlist", "POST /watchlist"},
 		{http.MethodGet, "/watchlist/uuid-1/delete", "GET /watchlist/{id}/delete"},
 		{http.MethodPost, "/watchlist/uuid-1/delete", "POST /watchlist/{id}/delete"},
@@ -260,7 +261,7 @@ func TestPanelRutasRequierenCredencial(t *testing.T) {
 	auth := handlers.NewPanelAuth("clave-prueba", false)
 	registrarPanel(mux, true, panel, auth)
 
-	for _, ruta := range []string{"/", "/cves/CVE-2024-1", "/watchlist/uuid-1/delete"} {
+	for _, ruta := range []string{"/", "/watchlist", "/cves/CVE-2024-1", "/watchlist/uuid-1/delete"} {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, ruta, nil))
 		if rec.Code != http.StatusSeeOther {

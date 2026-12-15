@@ -37,8 +37,19 @@
   incompleta con un aviso.
 - **Dockerfile y deploy opcionales.** El alcance actual es local. Dockerfile,
   systemd del panel, backup y métricas quedan como trabajo opcional de F4.
-- **Una sola `API_KEY`.** Es el Bearer de la API y la contraseña del panel;
-  rotarla invalida ambas credenciales.
+- **Push best-effort y tokens por CLI.** `inventory --push` y `watch` envían
+  el escaneo con `authorization: Bearer <token-agente>`; no hay cola de
+  reintentos programados ni historial completo en el servidor: el siguiente
+  ciclo de `watch` reintenta. Los tokens se emiten/revocan solo por CLI
+  (`skad-server agent-token`), no desde el panel ni por HTTP. `SKAD_SERVER_URL`
+  vacía desactiva el push automático; `SKAD_API_KEY` no debe quedar vacía si la
+  URL está definida y `SKAD_HOST`/`--host` es obligatorio en modo push.
+- **Unicidad de etiqueta solo activa.** Las bajas y reemplazos de watchlist son
+  lógicos (`deleted_at`); no hay purga automática de filas borradas y una
+  etiqueta puede reutilizarse entre filas activas.
+- **Una sola `API_KEY` administrativa.** Es el Bearer de la API y la contraseña
+  del panel; rotarla invalida ambas credenciales. Los tokens de agente solo
+  autorizan `POST /api/scans` para su host.
 - **Detalle de error del panel.** Hoy el `<details>Detalle técnico</details>` se
   muestra siempre; con bind público debería ocultarse (T13).
 - **Schedulers con primer tick diferido.** No sincronizan al arrancar; usá el

@@ -9,8 +9,31 @@ errores, que usan `text/plain` mediante `http.Error`.
 | --- | --- |
 | `GET`, `HEAD`, `OPTIONS` | Públicos, sin token. |
 | `POST` con `Authorization: Bearer <API_KEY>` correcta | Continúa. |
-| `POST` sin token o con token inválido | `401` + `WWW-Authenticate: Bearer realm="api"`. |
+| `POST /api/scans` con token de agente activo | Solo autoriza el `host` vinculado al token. |
+| `POST` sin token o con token inválido/revocado | `401` + `WWW-Authenticate: Bearer realm="api"`. |
 | `POST` con `API_KEY` vacía en el servidor | `503` (`API_KEY no configurada`). |
+
+La `API_KEY` sigue siendo la credencial administrativa y del panel. Los agentes
+usan tokens propios emitidos por CLI, guardados solo como hash SHA-256 y
+revocables por id; un token de agente no sirve para `/api/cves`, otras
+mutaciones ni para loguearse en el panel.
+
+### Tokens de agente
+
+```bash
+# Emitir (imprime id, host y token una sola vez)
+skad-server agent-token issue --host ci-web-01
+
+# Revocar por id (idempotente; conserva la fecha original)
+skad-server agent-token revoke --id <uuid>
+```
+
+Ambos subcomandos usan `DATABASE_URL` y salen con código distinto de 0 ante un
+host/id inválido o un fallo de base. En `POST /api/scans` el token va como
+`Authorization: Bearer <token-del-agente>`; si el `host` del payload no coincide
+con el host vinculado responde `403` sin escribir. Un token ausente,
+desconocido o revocado responde `401`. `API_KEY` debe estar configurada aunque
+el panel esté apagado: si está vacía, el endpoint responde `503`.
 
 ## Endpoints
 
@@ -91,14 +114,19 @@ mostrar la frescura.
 ## Ingesta de escaneos
 
 `POST /api/scans` recibe el JSON versionado de `inventory --json`
-(`contract_version=1`), valida host y fecha, y reemplaza en una transacción las
-entradas `scan` de ese host. Exige el mismo Bearer que las otras mutaciones y
-está disponible aunque `PANEL_ENABLED=false`.
+(`contract_version=2`), valida `host`, `agent_id` y fecha, y reemplaza en una
+transacción las entradas `scan` de ese host. Acepta `API_KEY` administrativa o
+un token de agente activo vinculado a ese host, y está disponible aunque
+`PANEL_ENABLED=false`.
 
 ```bash
-skad inventory --json --host=ci-web-01 > scan.json
+# Agente con su propio token (recomendado)
+SKAD_SERVER_URL=http://127.0.0.1:8080 SKAD_API_KEY=skad_agent_... \
+  skad inventory --json --push --host=ci-web-01 > scan.json
+
+# O envío manual con curl usando el token del agente
 curl -sS -X POST http://127.0.0.1:8080/api/scans \
-  -H "Authorization: Bearer $API_KEY" \
+  -H "Authorization: Bearer <token-agente>" \
   -H "Content-Type: application/json" \
   --data @scan.json
 ```
@@ -117,15 +145,23 @@ Respuesta `200`:
 }
 ```
 
-- `400`: JSON inválido, `contract_version` desconocida, `host` fuera de
-  `[A-Za-z0-9._-]`, `scanned_at` ausente o servicio sin nombre/CPE válido.
-- `401`/`503`: Bearer faltante o incorrecto, o `API_KEY` sin configurar.
-- `409`: escaneo más antiguo que el último aceptado o etiqueta en conflicto con
-  un ítem manual. No se reemplaza nada.
+- `400`: JSON inválido, `contract_version` distinta de 2, `host` o `agent_id`
+  fuera de `[A-Za-z0-9._-]`, `agent_id` vacío, `scanned_at` ausente o servicio
+  sin nombre/CPE válido.
+- `401`/`503`: Bearer faltante, desconocido o revocado, o `API_KEY` sin
+  configurar.
+- `403`: token de agente válido para otro `host` que el del payload; no
+  modifica datos.
+- `409`: escaneo más antiguo que el último aceptado, conflicto de identidad
+  (`host` con otro `agent_id` o `agent_id` usado en otro host) o etiqueta en
+  conflicto con un ítem manual activo. No se reemplaza nada.
 - `413`: cuerpo mayor a 8 MiB.
 
-Los servicios sin `cpe` no generan entradas y se informan en `unmapped`. La
-misma ingesta repetida no duplica la watchlist y deja el mismo conjunto.
+Los servicios sin `cpe` no generan entradas y se informan en `unmapped`. El
+reemplazo del host marca `deleted_at` en las entradas `scan` anteriores (no las
+borra físicamente) y luego inserta las nuevas; los ítems con `deleted_at` no
+cuentan para conflictos ni aparecen en la watchlist activa. La misma ingesta
+repetida no duplica la watchlist activa y deja el mismo conjunto.
 
 ## Paginación
 

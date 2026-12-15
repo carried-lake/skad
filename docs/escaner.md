@@ -39,6 +39,13 @@ productos ni CVEs.
 cabecera de la TUI muestra `arch/pacman`, `debian/dpkg`, `windows/registry` o
 sus variantes de fixtures.
 
+El contrato de salida es `contract_version=2` e incluye `agent_id`, un UUID v4
+persistente guardado en SQLite local (`agent_identity`) que identifica al
+agente entre corridas. Una base local distinta genera otro `agent_id`. La
+versión `contract_version=1` está rota a propósito: el servidor la rechaza con
+`400` y ambos lados se actualizan juntos. El `agent_id` y `host` forman la
+identidad del escaneo en `POST /api/scans`.
+
 Con `--fixtures` el inventario es determinista: usa el host Debian sintético de
 `demo/host-fixtures.json` (unidades, sistema, paquetes, dueños, sockets y
 contenedores) y no ejecuta comandos del host real. `skad --demo` es la única vía
@@ -220,6 +227,27 @@ como `findings` y al detalle de la TUI junto a los CVEs:
 Si no hay permisos para leer un `authorized_keys` o ninguna fuente de últimos
 accesos, la revisión queda marcada como incompleta con un aviso; nunca se
 reporta como "sin hallazgos".
+
+## Push al servidor central
+
+`skad inventory --push` guarda el escaneo local y luego lo envía a
+`POST /api/scans` con `contract_version=2`, `agent_id`, `host`, `scanned_at`,
+`services` y `sources` (omite hallazgos, prioridad, cambios y avisos). Exige
+`SKAD_SERVER_URL`, `SKAD_API_KEY` y host explícito (`--host` o `SKAD_HOST`,
+nunca cae al hostname). Devuelve código 0 solo si el servidor responde 200; con
+`--json` stdout queda solo con el JSON del inventario y los avisos/resultado
+del push van a stderr.
+
+```bash
+SKAD_SERVER_URL=http://127.0.0.1:8080 SKAD_API_KEY=skad_agent_... \
+  skad inventory --json --push --host ci-web-01 > scan.json
+```
+
+El cliente HTTP usa timeout de 10 s, sin reintentos, y reporta status y mensaje
+del servidor ante 401/403/409/413/5xx. El token del agente se emite con
+`skad-server agent-token issue --host <host>` y se guarda solo como hash en el
+servidor. El `agent_id` del JSON es el UUID v4 persistente de la base SQLite
+local; no clones esa base entre máquinas.
 
 ## Historial y diff
 

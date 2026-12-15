@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/fabian/skad/internal/inventory"
+	"github.com/fabian/skad/internal/scanpush"
 	"github.com/fabian/skad/internal/watch"
 )
 
@@ -214,4 +218,98 @@ func waitGroup(t *testing.T, wg *sync.WaitGroup) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("el loop no terminó")
 	}
+}
+
+func TestWatchPushConfig(t *testing.T) {
+	baseEnv := map[string]string{
+		"WATCH_WEBHOOK_URL": "http://127.0.0.1:9000/hook",
+		"SKAD_SERVER_URL":   "https://skad.example.test",
+		"SKAD_API_KEY":      "token-agente",
+	}
+	getenv := func(values map[string]string) func(string) string {
+		return func(key string) string { return values[key] }
+	}
+
+	t.Run("flag host gana a SKAD_HOST", func(t *testing.T) {
+		env := map[string]string{}
+		for k, v := range baseEnv {
+			env[k] = v
+		}
+		env["SKAD_HOST"] = "host-viejo"
+		var errOut bytes.Buffer
+		opts, code := parseWatchOptions([]string{"--host", "ci-web-01"},
+			getenv(env), &errOut)
+		if code != 0 {
+			t.Fatalf("código = %d, stderr = %s", code, errOut.String())
+		}
+		if opts.Host != "ci-web-01" || !opts.Push.Enabled ||
+			opts.Push.Host != "ci-web-01" ||
+			opts.Push.BaseURL != "https://skad.example.test" ||
+			opts.Push.Token != "token-agente" {
+			t.Fatalf("opciones = %+v, push = %+v", opts, opts.Push)
+		}
+	})
+
+	t.Run("URL configurada exige host explícito", func(t *testing.T) {
+		var errOut bytes.Buffer
+		_, code := parseWatchOptions(nil, getenv(baseEnv), &errOut)
+		if code != 1 {
+			t.Fatalf("código = %d, quiero 1", code)
+		}
+		if !strings.Contains(errOut.String(), "host") {
+			t.Fatalf("stderr = %q, quiero que nombre host", errOut.String())
+		}
+	})
+
+	t.Run("SKAD_HOST sirve sin flag", func(t *testing.T) {
+		env := map[string]string{}
+		for k, v := range baseEnv {
+			env[k] = v
+		}
+		env["SKAD_HOST"] = "ci-db-01"
+		var errOut bytes.Buffer
+		opts, code := parseWatchOptions(nil, getenv(env), &errOut)
+		if code != 0 {
+			t.Fatalf("código = %d, stderr = %s", code, errOut.String())
+		}
+		if opts.Host != "ci-db-01" || opts.Push.Host != "ci-db-01" {
+			t.Fatalf("host = %q, push = %+v", opts.Host, opts.Push)
+		}
+	})
+
+	t.Run("sin URL queda sin push y sin host forzado", func(t *testing.T) {
+		env := map[string]string{"WATCH_WEBHOOK_URL": "http://127.0.0.1:9000/hook"}
+		var errOut bytes.Buffer
+		opts, code := parseWatchOptions(nil, getenv(env), &errOut)
+		if code != 0 {
+			t.Fatalf("código = %d, stderr = %s", code, errOut.String())
+		}
+		if opts.Push.Enabled || opts.Host != "" {
+			t.Fatalf("opciones = %+v", opts)
+		}
+	})
+
+	t.Run("push cableado usa cliente con config validada", func(t *testing.T) {
+		var gotPath, gotAuth string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotPath = r.URL.Path
+			gotAuth = r.Header.Get("Authorization")
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(`{"host":"ci-web-01","services":0,"mapped":0,"unmapped":0,"replaced":0}`))
+		}))
+		defer server.Close()
+		cfg := scanpush.Config{
+			Enabled: true, BaseURL: server.URL, Token: "token-agente", Host: "ci-web-01",
+		}
+		bundle := &inventory.Bundle{
+			Host:    "ci-web-01",
+			AgentID: "0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e",
+		}
+		if err := newPushFunc(cfg)(context.Background(), bundle); err != nil {
+			t.Fatalf("push: %v", err)
+		}
+		if gotPath != "/api/scans" || gotAuth != "Bearer token-agente" {
+			t.Fatalf("path = %q, auth = %q", gotPath, gotAuth)
+		}
+	})
 }

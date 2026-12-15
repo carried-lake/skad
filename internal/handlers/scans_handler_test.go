@@ -27,8 +27,9 @@ func (f *fakeScanStore) IngestScan(_ context.Context, payload ingest.Payload) (i
 }
 
 const scanValido = `{
-	"contract_version": 1,
+	"contract_version": 2,
 	"host": "ci-web-01",
+	"agent_id": "0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e",
 	"scanned_at": "2026-12-06T18:00:00Z",
 	"services": [
 		{"name": "apache2", "cpe": {"vendor": "apache", "product": "http_server"}},
@@ -77,10 +78,12 @@ func TestIngestHandlerContrato(t *testing.T) {
 		quiere string
 	}{
 		{"json inválido", `{`, "contrato"},
-		{"sin host", `{"contract_version":1,"scanned_at":"2026-12-06T18:00:00Z","services":[]}`, "host"},
-		{"versión desconocida", `{"contract_version":99,"host":"ci-web-01","scanned_at":"2026-12-06T18:00:00Z","services":[]}`, "99"},
-		{"sin fecha", `{"contract_version":1,"host":"ci-web-01","services":[]}`, "scanned_at"},
-		{"servicio inválido", `{"contract_version":1,"host":"ci-web-01","scanned_at":"2026-12-06T18:00:00Z","services":[{"name":"a/b"}]}`, "servicio"},
+		{"sin host", `{"contract_version":2,"agent_id":"0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e","scanned_at":"2026-12-06T18:00:00Z","services":[]}`, "host"},
+		{"sin agent_id", `{"contract_version":2,"host":"ci-web-01","scanned_at":"2026-12-06T18:00:00Z","services":[]}`, "agent_id"},
+		{"versión desconocida", `{"contract_version":99,"host":"ci-web-01","agent_id":"0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e","scanned_at":"2026-12-06T18:00:00Z","services":[]}`, "99"},
+		{"versión 1", `{"contract_version":1,"host":"ci-web-01","agent_id":"0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e","scanned_at":"2026-12-06T18:00:00Z","services":[]}`, "1"},
+		{"sin fecha", `{"contract_version":2,"host":"ci-web-01","agent_id":"0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e","services":[]}`, "scanned_at"},
+		{"servicio inválido", `{"contract_version":2,"host":"ci-web-01","agent_id":"0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e","scanned_at":"2026-12-06T18:00:00Z","services":[{"name":"a/b"}]}`, "servicio"},
 	}
 
 	for _, caso := range casos {
@@ -105,7 +108,7 @@ func TestIngestHandlerContrato(t *testing.T) {
 
 func TestIngestHandlerCuerpoGrande(t *testing.T) {
 	store := &fakeScanStore{}
-	body := `{"contract_version":1,"host":"ci-web-01","scanned_at":"2026-12-06T18:00:00Z","padding":"` +
+	body := `{"contract_version":2,"host":"ci-web-01","agent_id":"0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e","scanned_at":"2026-12-06T18:00:00Z","padding":"` +
 		strings.Repeat("a", (8<<20)+1) + `","services":[]}`
 
 	rec := httptest.NewRecorder()
@@ -121,7 +124,7 @@ func TestIngestHandlerCuerpoGrande(t *testing.T) {
 }
 
 func TestIngestHandlerConflicto(t *testing.T) {
-	for _, err := range []error{ingest.ErrStale, ingest.ErrEtiquetaConflicto} {
+	for _, err := range []error{ingest.ErrStale, ingest.ErrEtiquetaConflicto, ingest.ErrAgenteConflicto} {
 		store := &fakeScanStore{err: err}
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodPost, "/api/scans", strings.NewReader(scanValido))
