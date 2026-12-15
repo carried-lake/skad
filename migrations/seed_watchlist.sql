@@ -6,7 +6,7 @@ INSERT INTO public.watchlist_items (label, vendor, product, match_mode) VALUES
     ('php', 'php', 'php', 'exact'),
     ('apache http server', 'apache', 'http_server', 'exact'),
     ('postgresql', 'postgresql', 'postgresql', 'exact')
-ON CONFLICT (label) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 INSERT INTO public.watchlist_aliases (watchlist_item_id, alias)
 SELECT i.id, a.alias

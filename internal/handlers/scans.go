@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 
@@ -34,6 +35,14 @@ func (h *ScansHandler) Ingest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	principal := scanPrincipalFromContext(r.Context())
+	if principal.Host != "" && payload.Host != principal.Host {
+		http.Error(w, fmt.Sprintf(
+			"token de agente del host %s no autoriza ingerir el host %s",
+			principal.Host, payload.Host), http.StatusForbidden)
+		return
+	}
+
 	resultado, err := h.Store.IngestScan(r.Context(), payload)
 	if err != nil {
 		responderErrorIngesta(w, err)
@@ -54,11 +63,13 @@ func responderErrorIngesta(w http.ResponseWriter, err error) {
 		return
 	}
 	switch {
-	case errors.Is(err, ingest.ErrStale), errors.Is(err, ingest.ErrEtiquetaConflicto):
+	case errors.Is(err, ingest.ErrStale), errors.Is(err, ingest.ErrEtiquetaConflicto),
+		errors.Is(err, ingest.ErrAgenteConflicto):
 		http.Error(w, err.Error(), http.StatusConflict)
 	case errors.Is(err, ingest.ErrContrato),
 		errors.Is(err, ingest.ErrVersionDesconocida),
 		errors.Is(err, ingest.ErrHostInvalido),
+		errors.Is(err, ingest.ErrAgenteInvalido),
 		errors.Is(err, ingest.ErrFechaAusente),
 		errors.Is(err, ingest.ErrServicioInvalido):
 		http.Error(w, err.Error(), http.StatusBadRequest)

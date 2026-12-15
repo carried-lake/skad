@@ -19,6 +19,7 @@ import (
 	"github.com/fabian/skad/internal/inventory"
 	"github.com/fabian/skad/internal/log"
 	"github.com/fabian/skad/internal/priority"
+	"github.com/fabian/skad/internal/scanpush"
 	"github.com/fabian/skad/internal/watch"
 	"github.com/joho/godotenv"
 )
@@ -36,6 +37,8 @@ type watchOptions struct {
 	CatalogExplicit bool
 	MinSeverity     priority.Level
 	LogPath         string
+	Host            string
+	Push            scanpush.Config
 }
 
 // runWatch implementa `tui watch`.
@@ -64,7 +67,16 @@ func watchCommand(args []string, out, errOut io.Writer) int {
 	}
 	defer local.Close()
 
-	host, _ := os.Hostname()
+	agentID, err := local.AgentID(context.Background())
+	if err != nil {
+		fmt.Fprintln(errOut, "error:", err)
+		return 1
+	}
+
+	host := opts.Host
+	if host == "" {
+		host, _ = os.Hostname()
+	}
 	deps := watch.Deps{
 		Load: func(ctx context.Context) (*inventory.Bundle, error) {
 			return inventory.Load(ctx, inventory.Options{
@@ -80,6 +92,8 @@ func watchCommand(args []string, out, errOut io.Writer) int {
 				News:            newNews(local, opts.Fixtures),
 				Exposure:        &exposure.Options{},
 				MinSeverity:     opts.MinSeverity,
+				Host:            host,
+				AgentID:         agentID,
 			})
 		},
 		Store:         local,
@@ -87,6 +101,9 @@ func watchCommand(args []string, out, errOut io.Writer) int {
 		Host:          host,
 		MaxDeliveries: opts.Config.MaxDeliveries,
 		SummaryHour:   opts.Config.SummaryHour,
+	}
+	if opts.Push.Enabled {
+		deps.Push = newPushFunc(opts.Push)
 	}
 
 	run := func(ctx context.Context) (watch.Result, error) {
@@ -154,6 +171,7 @@ func parseWatchOptions(args []string, getenv func(string) string, errOut io.Writ
 	catalogPath := fs.String("catalog", inventory.DefaultCatalogPath, "ruta del catálogo JSON")
 	minSeverity := fs.String("min-severity", "", "severidad mínima: critica, alta, media, baja o todas")
 	distro := fs.String("distro", "", "familia de distro: auto, debian o arch (DISTRO)")
+	host := fs.String("host", "", "host del escaneo y del push (gana a SKAD_HOST)")
 
 	if err := fs.Parse(args); err != nil {
 		return watchOptions{}, 2
@@ -184,6 +202,30 @@ func parseWatchOptions(args []string, getenv func(string) string, errOut io.Writ
 		return watchOptions{}, 1
 	}
 
+	hostFlag := strings.TrimSpace(*host)
+	effectiveGetenv := func(key string) string {
+		if key == "SKAD_HOST" && hostFlag != "" {
+			return hostFlag
+		}
+		return getenv(key)
+	}
+	pushCfg, err := scanpush.ConfigFromEnv(effectiveGetenv)
+	if err != nil {
+		fmt.Fprintln(errOut, "error:", err)
+		return watchOptions{}, 1
+	}
+	hostValue := strings.TrimSpace(pushCfg.Host)
+	if hostValue != "" {
+		validated, err := resolveScanHost(hostValue, func() (string, error) {
+			return "", fmt.Errorf("host inválido")
+		})
+		if err != nil {
+			fmt.Fprintln(errOut, "error:", err)
+			return watchOptions{}, 1
+		}
+		hostValue = validated
+	}
+
 	return watchOptions{
 		Config:          cfg,
 		Once:            *once,
@@ -196,13 +238,26 @@ func parseWatchOptions(args []string, getenv func(string) string, errOut io.Writ
 		CatalogExplicit: flagWasSet(fs, "catalog"),
 		MinSeverity:     level,
 		LogPath:         *logPath,
+		Host:            hostValue,
+		Push:            pushCfg,
 	}, 0
+}
+
+func newPushFunc(cfg scanpush.Config) func(context.Context, *inventory.Bundle) error {
+	client := scanpush.NewClient(cfg)
+	return func(ctx context.Context, bundle *inventory.Bundle) error {
+		_, err := client.Push(ctx, scanpush.BuildPayload(bundle.Output()))
+		return err
+	}
 }
 
 func logResult(result watch.Result, err error) {
 	if err != nil {
 		slog.Error("Ciclo de vigilancia falló", "error", err)
 		return
+	}
+	if result.PushErr != nil {
+		slog.Warn("Push del escaneo falló; el ciclo continúa", "error", result.PushErr)
 	}
 	slog.Info("Ciclo de vigilancia completado",
 		"scan_id", result.ScanID, "alertas", result.Alerts,

@@ -1,6 +1,6 @@
 # TODO: skad
 
-Actualizado: 2026-12-07
+Actualizado: 2026-12-15
 Leyenda: `[ ]` pendiente, `[x]` hecho, `[~]` en curso.
 
 Lista accionable: solo lo pendiente. El historial de ítems cerrados con su
@@ -112,6 +112,62 @@ de F2: `POST /api/scans`, watchlist `scan` por host, migración `000006` y
 frescura por host en el panel. Ver
 [`ROADMAP.md`](ROADMAP.md#f7--ingestión-de-escaneos-en-el-servidor).
 
+## Ingestión central de escaneos (colector)
+
+Escenario B: varias máquinas corren el agente y un `skad-server` central
+concentra inventario, watchlist y frescura. Dos changes separados (un change =
+un MR).
+
+### [ ] Push de escaneos del agente
+
+- **Alcance:** cliente HTTP chico y reutilizable en `internal/`; `inventory
+  --push` manual y `watch` automático cuando hay URL configurada. En `watch` el
+  push es best-effort (warning, timeout acotado): no aborta el ciclo ni la
+  outbox local de alertas; el servidor recupera con el siguiente escaneo.
+- **Configuración:** env propias del cliente (`SKAD_SERVER_URL`,
+  `SKAD_API_KEY` y `SKAD_HOST`), con validación de URL absoluta `http`/`https`
+  y token obligatorio si hay URL. El token no se loguea.
+- **Contrato v2:** `agent_id` persistente (UUID aleatorio generado una vez en
+  SQLite local) y `host` explícito obligatorio en modo push (`--host`/`SKAD_HOST`);
+  el payload lleva solo `contract_version`, `host`, `agent_id`, `scanned_at`,
+  `services` y `sources`. El servidor guarda `agent_id` con el escaneo y
+  responde `409` si un `host` aparece con otro `agent_id` (detecta clones y
+  renames).
+- **Tokens por agente:** hash y host vinculado en migración nueva; permite
+  revocar uno sin rotar todos. Separar la credencial del panel de la de
+  ingestión.
+- **Proceso:** documentar unidades `systemd` y Windows Service. `kardianos/service`
+  queda anotado como opción futura para un `skad service install` (instala,
+  arranca y detiene el programa como servicio en Linux/systemd, Windows Service
+  Manager y macOS/launchd); es una dependencia y funcionalidad nueva, no entra
+  en este primer change. No usar PM2.
+- **Soft-delete:** reemplazar los `DELETE` de entradas `watchlist_items`
+  (`scan`/`agent`) y, si aplica, el historial de `scans` por borrado lógico
+  (`deleted_at`); filtrar `deleted_at IS NULL` en panel y consultas, ajustar
+  índices únicos para que no choquen con filas borradas y definir retención.
+- **Aceptación:** un agente con URL empuja un `inventory --json` y el panel
+  muestra el escaneo y los conteos; con el servidor caído el ciclo de `watch`
+  termina igual y deja warning; un `host` con otro `agent_id` da `409`; los
+  tokens por agente se pueden revocar; las entradas borradas quedan con
+  `deleted_at` y fuera de las lecturas.
+
+### [ ] Sync de watchlist del agente
+
+- **Prerrequisito:** push de escaneos del agente.
+- **Alcance:** bloque `watchlist` dentro del payload del scan, atómico con el
+  escaneo y con la misma idempotencia; ítem local `{label, aliases}` mapeado a
+  modo `alias` incluyendo `label` entre los aliases.
+- **Procedencia:** origen `agent` con `host` para distinguir lo que manda un
+  agente de lo que carga el panel.
+- **Conflicto y borrado:** gana el proceso que corre en la máquina; borrado
+  lógico (`deleted_at`) solo de lo del host, nunca de lo manual ajeno.
+- **Uno por máquina:** la watchlist sincronizada se aísla por `host`; revisar
+  la unicidad global actual de `watchlist_items.label` y reemplazarla por una
+  regla por máquina (`(host, label)` o equivalente).
+- **Aceptación:** un ítem local aparece en el servidor atribuido al host; un
+  ítem local borrado queda soft-deleted; dos máquinas con etiquetas iguales no
+  se pisan; un ítem manual sin conflicto se conserva.
+
 ## F4: deploy operativo (opcional)
 
 ### [ ] Dockerfile, systemd, backup y métricas
@@ -184,6 +240,42 @@ F3 está cerrado; quedan la verificación manual de T11 y el endurecimiento T13.
   el aviso o la adopción; `go test ./internal/store -count=1`.
 - **Flujo:** planificar con `/opsx-propose` (change `harden-defaultpath-fallback`)
   antes de implementar.
+
+## Combinación práctica para skad
+
+Conjunto de fuentes para cubrir casi todo sin depender de una sola:
+
+| Fuente | Rol | Estado |
+| --- | --- | --- |
+| `cvelistV5` clonado local | Registro base completo y offline | Pendiente (change aparte; el decodificador CVE 5.x ya existe) |
+| CIRCL | API rápida sin límites duros, primera consulta | Implementado |
+| KEV + EPSS | Panel de priorización y marcas de explotación | Ya existía; se conserva con su fuente y fecha |
+| NVD con key | Enriquecer CPE y CVSS | Implementado |
+| EUVD | Respaldo si CVE.org o NVD fallan | Implementado |
+
+Decisiones:
+
+- La cadena se ordena con `CVE_SOURCE_ORDER` (`circl,nvd,euvd` por defecto) y
+  registra la fuente de cada campo (`provenance`).
+- Sin `NVD_API_KEY` no se consulta NVD: se omite con aviso y se sigue con CIRCL
+  o EUVD.
+- Nada se presenta como fresco si viene de caché vencida; TUI y servidor
+  declaran las fuentes degradadas.
+- La TUI resuelve hasta 200 CVEs por corrida, priorizando severidad.
+
+### [ ] cvelistV5 como registro base local
+
+- **Alcance:** clonar/actualizar el repositorio CVE List v5, indexarlo en
+  SQLite (`cve_source_cache` o tabla propia) y usarlo como primera fuente de
+  disco cuando exista; CIRCL queda para novedades y NVD solo para CPE/CVSS.
+- **Prerrequisito:** `add-cve-source-fallback-chain` mergeado (decodificador
+  CVE 5.x, cadena y procedencia).
+- **Aceptación:** con el clon presente, `inventory --json` resuelve
+  descripción y severidad sin red; sin el clon, la cadena actual sigue
+  funcionando igual.
+
+El resto de la combinación está implementado en
+[`openspec/changes/add-cve-source-fallback-chain/`](openspec/changes/add-cve-source-fallback-chain/).
 
 ## Notas de planificación
 

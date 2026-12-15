@@ -16,6 +16,7 @@ import (
 	_ "time/tzdata"
 
 	"github.com/fabian/skad/internal/config"
+	"github.com/fabian/skad/internal/cvesources"
 	"github.com/fabian/skad/internal/hackernews"
 	"github.com/fabian/skad/internal/handlers"
 	ingestpostgres "github.com/fabian/skad/internal/ingest/postgres"
@@ -36,6 +37,8 @@ func main() {
 		os.Exit(runServer())
 	case "backfill-cves":
 		os.Exit(runBackfill(args))
+	case "agent-token":
+		os.Exit(runAgentToken(args))
 	case "help":
 		usage()
 	default:
@@ -46,10 +49,11 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprint(os.Stderr, `uso: server [run|backfill-cves] [flags]
+	fmt.Fprint(os.Stderr, `uso: server [run|backfill-cves|agent-token] [flags]
 
   run            API HTTP y sincronizadores (por defecto)
   backfill-cves  enriquece CVEs viejas con vendor/product/CVSS (--limit)
+  agent-token    emite o revoca tokens de agente (issue --host | revoke --id)
 `)
 }
 
@@ -105,6 +109,7 @@ func runServer() int {
 	cveSyncHandler := &handlers.CVESyncHandler{
 		Pool:   pool,
 		Client: nvd.NewClient(cfg.NVDAPIKey),
+		Chain:  newCVESources(cfg),
 		Days:   cfg.CVESyncDays,
 	}
 	scanStore := ingestpostgres.New(pool)
@@ -142,7 +147,7 @@ func runServer() int {
 		cveSyncHandler.Sync(w, r)
 	}))
 
-	registrarScans(mux, cfg.APIKey, scansHandler.Ingest)
+	registrarScans(mux, cfg.APIKey, scanStore, scansHandler.Ingest)
 
 	mux.Handle("/health", &handlers.HealthHandler{Pool: pool})
 
@@ -227,9 +232,10 @@ func runServer() int {
 	return codigo
 }
 
-// registrarScans monta la ingesta de escaneos con el auth Bearer de la API.
-func registrarScans(mux *http.ServeMux, apiKey string, handler http.HandlerFunc) {
-	mux.HandleFunc("POST /api/scans", handlers.RequireAuth(apiKey, handler))
+// registrarScans monta la ingesta con API_KEY admin o tokens de agente.
+func registrarScans(mux *http.ServeMux, apiKey string, tokens handlers.ScanTokenLookup,
+	handler http.HandlerFunc) {
+	mux.HandleFunc("POST /api/scans", handlers.RequireScanAuth(apiKey, tokens, handler))
 }
 
 // registrarPanel monta las rutas del panel solo cuando está activo. Apagado,
@@ -244,6 +250,7 @@ func registrarPanel(mux *http.ServeMux, enabled bool, panel *handlers.PanelHandl
 	mux.HandleFunc("POST /login", auth.Login)
 	mux.HandleFunc("POST /logout", auth.Protect(auth.Logout))
 	mux.HandleFunc("GET /{$}", auth.Protect(panel.Home))
+	mux.HandleFunc("GET /watchlist", auth.Protect(panel.RedirigirWatchlist))
 	mux.HandleFunc("POST /watchlist", auth.Protect(panel.CrearWatchlist))
 	mux.HandleFunc("GET /watchlist/{id}/delete", auth.Protect(panel.ConfirmarBaja))
 	mux.HandleFunc("POST /watchlist/{id}/delete", auth.Protect(panel.BorrarWatchlist))
@@ -271,6 +278,24 @@ func parseDrainTimeout(raw string) (time.Duration, error) {
 		return 0, fmt.Errorf("SHUTDOWN_TIMEOUT debe ser positivo, recibido %q", raw)
 	}
 	return d, nil
+}
+
+// newCVESources arma la cadena de fuentes con la configuración validada. Un
+// error de construcción deja la cadena en nil: el sync sigue con NVD directo.
+func newCVESources(cfg *config.Config) *cvesources.Chain {
+	chain, err := cvesources.Build(cvesources.Config{
+		CIRCLBaseURL: cfg.CIRCLBaseURL,
+		EUVDBaseURL:  cfg.EUVDBaseURL,
+		Timeout:      cfg.CVESourceTimeout,
+		TTL:          cfg.CVESourceCacheTTL,
+		Order:        cfg.CVESourceOrder,
+		NVDAPIKey:    cfg.NVDAPIKey,
+	})
+	if err != nil {
+		slog.Error("No se pudo construir la cadena de fuentes de CVE", "error", err)
+		return nil
+	}
+	return chain
 }
 
 // runBackfill enriquece CVEs guardadas antes de que existiera vendor/product.
@@ -310,6 +335,7 @@ func runBackfill(args []string) int {
 	handler := &handlers.CVESyncHandler{
 		Pool:   pool,
 		Client: nvd.NewClient(cfg.NVDAPIKey),
+		Chain:  newCVESources(cfg),
 		Days:   cfg.CVESyncDays,
 	}
 	enriquecidas, err := handler.Backfill(ctx, *limit)

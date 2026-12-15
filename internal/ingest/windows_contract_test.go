@@ -14,6 +14,7 @@ import (
 
 func TestContratoInventoryWindows(t *testing.T) {
 	scanned := time.Date(2026, 12, 6, 18, 0, 0, 0, time.UTC)
+	const agentID = "7d2f4a2e-5b1c-4f4e-8a76-1c2d3e4f5a6b"
 	bundle, err := inventory.Load(context.Background(), inventory.Options{
 		MappingPath:        "../../demo/mapping.json",
 		WindowsFixturePath: "../../demo/windows-fixtures.json",
@@ -22,6 +23,7 @@ func TestContratoInventoryWindows(t *testing.T) {
 		Distro:             discovery.DistroWindows,
 		Exposure:           &exposure.Options{},
 		Host:               "win-lab",
+		AgentID:            agentID,
 		ScannedAt:          scanned,
 	})
 	if err != nil {
@@ -38,8 +40,9 @@ func TestContratoInventoryWindows(t *testing.T) {
 		t.Fatalf("Decode del Output Windows: %v", err)
 	}
 	if payload.ContractVersion != inventory.ContractVersion || payload.Host != "win-lab" ||
-		!payload.ScannedAt.Equal(scanned) {
-		t.Fatalf("contrato = %d/%q/%v", payload.ContractVersion, payload.Host, payload.ScannedAt)
+		payload.AgentID != agentID || !payload.ScannedAt.Equal(scanned) {
+		t.Fatalf("contrato = %d/%q/%q/%v", payload.ContractVersion, payload.Host,
+			payload.AgentID, payload.ScannedAt)
 	}
 
 	kinds := make(map[string]string)

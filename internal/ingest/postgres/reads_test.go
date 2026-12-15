@@ -126,7 +126,7 @@ func TestDeleteScanItemRechazado(t *testing.T) {
 
 	var id string
 	if err := pool.QueryRow(ctx, `
-		SELECT id::text FROM watchlist_items WHERE host = 'it-baja'`).Scan(&id); err != nil {
+		SELECT id::text FROM watchlist_items WHERE host = 'it-baja' AND deleted_at IS NULL`).Scan(&id); err != nil {
 		t.Fatalf("leer id: %v", err)
 	}
 	if err := store.Delete(ctx, id); !errors.Is(err, ingest.ErrScanItemReadOnly) {

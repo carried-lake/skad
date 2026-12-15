@@ -1,0 +1,154 @@
+# Desarrollo
+
+## Comandos
+
+```bash
+./scripts/run --demo         # TUI con fixtures, igual que skad --demo
+./scripts/run inventory --fixtures --json
+go run ./cmd/server          # API + schedulers
+go run ./cmd/server backfill-cves --limit 100
+```
+
+`./scripts/run` no se enlaza en el `PATH`; ejecuta desde el código con `go run`.
+
+## Tests y checks
+
+No hace falta base de datos: los handlers usan `pgxmock` y clientes falsos.
+
+```bash
+go test ./...
+go test ./... -race
+go vet ./...
+git ls-files -z '*.go' | xargs -0 gofmt -l   # no debe imprimir nada
+go build ./cmd/tui ./cmd/server
+```
+
+### Integración opcional con Postgres
+
+Los tests de integración validan el SQL real del upsert, del backfill, de la
+paginación del panel, de las migraciones (incluida `000007_cve_sources`), de la
+ingesta de escaneos y sus lecturas. Se saltan si `TEST_DATABASE_URL` no está
+definida; apuntala a una base descartable con las migraciones aplicadas:
+
+```bash
+TEST_DATABASE_URL='postgresql://postgres:postgres@127.0.0.1:5432/cvetest?sslmode=disable' \
+  go test -p 1 -tags integration ./... -v
+```
+
+Usá `-p 1`: los paquetes comparten el esquema `public` y algunos tests aíslan
+tablas completas, así que correrlos en paralelo puede pisar datos de otro
+paquete.
+
+### CI
+
+`.gitlab-ci.yml` corre en merge requests y en la rama por defecto con la imagen
+`golang:1.26`. Cachea `.go/pkg/mod` y ejecuta, en orden:
+
+```bash
+go test ./... -count=1
+go vet ./...
+git ls-files -z '*.go' | xargs -0 gofmt -l   # el job falla si imprime archivos
+go build ./cmd/tui ./cmd/server
+CGO_ENABLED=0 go build -o /tmp/tui-static ./cmd/tui
+go list -deps ./cmd/tui | grep 'jackc/pgx'   # el job falla si aparece
+```
+
+El job se llama `checks`. Un archivo sin `gofmt` hace fallar el pipeline, y
+`cmd/tui` no debe depender de `pgx`.
+
+## Logs
+
+- La API escribe JSON a **stdout** y a `LOG_DIR/app-YYYY-MM-DD.log`.
+- La TUI escribe solo a `LOG_DIR/tui.log` para no romper la interfaz.
+- `skad watch` escribe a `logs/watch.log` (o `--log`) para no mezclar los ciclos
+  con la salida estándar.
+- Cada request se registra con método, ruta, status y duración.
+
+## Estructura
+
+```
+cmd/server/                 API, schedulers, rutas y backfill-cves
+cmd/tui/                    TUI e inventario local
+internal/config/            carga y defaults de variables de entorno
+internal/handlers/          endpoints HTTP, auth, paginación, syncs
+internal/hackernews/        cliente de Hacker News con rate limit
+internal/nvd/               cliente de NVD y mapeo de CVEs
+internal/cvesources/        cadena de metadatos: CVE 5.x, CIRCL, EUVD, NVD y caché
+internal/cvecontext/        contexto externo por CVE: HN y referencias NVD con caché local
+internal/models/            modelos JSON/DB
+internal/supabase/          pool de pgx
+internal/log/               slog JSON con rotación diaria
+internal/inventory/         orquestación del inventario local (demo)
+internal/history/           diff de escaneos: nuevo, resuelto y cambiado (demo)
+internal/store/             contrato de persistencia (escaneos, cachés, triage y outbox)
+internal/store/sqlite/      implementación SQLite sin CGO del historial local
+internal/triage/            estados de triage de un hallazgo (demo)
+internal/watch/             ciclo de vigilancia: plan, resumen y outbox (demo)
+internal/alert/             contrato de evento y canales webhook/syslog (demo)
+internal/discovery/         descubrimiento de servicios y ámbito de puertos (demo)
+internal/detect/            detección nativa: OSV, tracker de Arch y caché local (demo)
+internal/enrich/            KEV y EPSS con caché local (demo)
+internal/news/              alertas del CSIRT y cruce por CVE (demo)
+internal/exposure/          Telnet, SSH sin uso y servicios expuestos (demo)
+internal/catalog/           catálogo JSON de CVEs (demo)
+internal/catalog/postgres/  backend Postgres del catálogo (servidor)
+internal/tui/               interfaz de terminal (demo)
+migrations/                 esquema sqlx (up/down)
+deploy/systemd/             unidad de ejemplo para `skad watch`
+scripts/                    run (go run en desarrollo) e install (compila e instala)
+docs/                       guías, demo, Wazuh y revisiones
+```
+
+## Demo local
+
+`skad` es el binario instalado; en desarrollo, `./scripts/run` ejecuta el mismo
+código con `go run`. Uso con el binario instalado:
+
+```bash
+skad --run                 # TUI con el backend nativo (dpkg o pacman)
+skad --demo                # TUI con el host Debian de fixtures
+skad --inventory --json    # inventario JSON
+skad --watch --once        # una corrida de vigilancia (requiere webhook/syslog)
+skad --triage --json       # estados de triage
+skad --version             # versión inyectada en el build (dev sin tag)
+```
+
+`skad --run` detecta la familia y usa el backend nativo: `dpkg` en Debian,
+`pacman` en Arch/CachyOS y derivadas. No hay fallback automático a la demo: si
+el backend falla, la TUI sigue con systemd, puertos y contenedores, muestra un
+aviso y deja las versiones vacías. `skad --demo` es la única forma de pedir el
+host sintético y solo agrega `--fixtures`.
+
+Con `--fixtures` no necesita base de datos ni red, y el resultado es idéntico
+en Arch, Debian o macOS:
+
+```bash
+skad --fixtures
+skad inventory --fixtures
+```
+
+La demo descubre servicios `systemd` y contenedores, los cruza contra
+`demo/catalog.json` y muestra cuántas CVEs revisadas los afectan. Cada servicio
+lleva `ports` (números) y `listening` (puerto, ámbito y direcciones), para
+distinguir `80 (todas)` de `631 (loopback)`. Detalle, teclas y guion en
+[demo/README.md](demo/README.md).
+
+## Pestañas, watchlist y encuesta
+
+La TUI tiene cinco pestañas: Prioridad, Inventario, Cambios, Tecnologías y
+Agente. Las teclas `1`–`5` las seleccionan; `v` y `n` siguen funcionando como
+alias de Inventario y Cambios. La pestaña Agente está marcada `en trabajo` y
+solo muestra un placeholder, sin acciones ni datos simulados.
+
+Tecnologías (`4`) lista la watchlist local guardada en SQLite, cruza cada
+etiqueta o alias con el catálogo y muestra las CVEs que la afectan. Distingue
+"producto fuera de catálogo" (ausente del snapshot) de "0 CVEs". `enter` abre el
+detalle de la CVE y `e` reabre la encuesta.
+
+Al arrancar, la TUI muestra una encuesta con las tecnologías detectadas en el
+host y la watchlist actual. Permite añadir una etiqueta con aliases y borrar un
+ítem en un borrador. `alt+e` o `g` envían el borrador a SQLite; `esc` o `q`
+omiten y descartan el borrador. Tras enviar aparece "Datos enviados" y, tras
+omitir, "Encuesta omitida" con el aviso de que se usan los datos por defecto.
+`--no-survey` omite la encuesta en arranques automatizados y deja la watchlist
+disponible en la pestaña Tecnologías. No requiere Postgres ni el panel web.

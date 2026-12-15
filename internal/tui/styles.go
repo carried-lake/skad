@@ -39,6 +39,7 @@ var (
 	styleDanger     = lipgloss.NewStyle().Foreground(colorDanger).Bold(true)
 	styleInfo       = lipgloss.NewStyle().Foreground(colorInfo)
 	styleSelected   = lipgloss.NewStyle().Background(colorSelected).Foreground(colorText)
+	styleActiveTab  = lipgloss.NewStyle().Bold(true).Foreground(colorFocus).Underline(true)
 	styleFooterKey  = lipgloss.NewStyle().Foreground(colorFocus).Bold(true)
 	styleFooterText = lipgloss.NewStyle().Foreground(colorMuted)
 )

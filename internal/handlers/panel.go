@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -139,6 +140,7 @@ type panelDetalleView struct {
 	ErrorDetail    string
 	Aviso          string
 	CSRF           string
+	NoEncontrado   bool
 	CVEID          string
 	Descripcion    string
 	SeveridadTexto string
@@ -186,12 +188,15 @@ func NewPanelHandler(store PanelStore, syncer PanelSyncer, tz *time.Location, si
 }
 
 func (h *PanelHandler) Home(w http.ResponseWriter, r *http.Request) {
+	aviso := avisoDePanel(r.URL.Query())
 	filtro, _, err := h.parseFiltros(r)
 	if err != nil {
-		h.renderHome(w, r, nil, panelForm{ReturnTo: r.URL.RequestURI()}, map[string]string{}, "", "", "", http.StatusBadRequest, err)
+		h.renderHome(w, r, nil, panelForm{ReturnTo: r.URL.RequestURI()},
+			map[string]string{}, "", "", aviso, http.StatusBadRequest, err)
 		return
 	}
-	h.renderHome(w, r, &filtro, panelForm{ReturnTo: r.URL.RequestURI()}, map[string]string{}, "", "", "", http.StatusOK, nil)
+	h.renderHome(w, r, &filtro, panelForm{ReturnTo: r.URL.RequestURI()},
+		map[string]string{}, "", "", aviso, http.StatusOK, nil)
 }
 
 func (h *PanelHandler) CSS(w http.ResponseWriter, r *http.Request) {
@@ -221,6 +226,8 @@ func (h *PanelHandler) CrearWatchlist(w http.ResponseWriter, r *http.Request) {
 		errores := map[string]string{"label": "Revisá la etiqueta y los datos del ítem"}
 		if errors.Is(err, watchlist.ErrEtiquetaDuplicada) {
 			errores["label"] = "Ya tenés una etiqueta con ese nombre"
+		} else if detalle := detalleValidacion(err); detalle != "" {
+			errores["label"] = detalle
 		}
 		h.renderHome(w, r, nil, form, errores, "No se pudo agregar la etiqueta", err.Error(), "", http.StatusUnprocessableEntity, nil)
 	default:
@@ -279,7 +286,12 @@ func (h *PanelHandler) BorrarWatchlist(w http.ResponseWriter, r *http.Request) {
 func (h *PanelHandler) Detalle(w http.ResponseWriter, r *http.Request) {
 	detalle, err := h.Store.DetalleCVE(r.Context(), r.PathValue("cve_id"))
 	if errors.Is(err, watchlist.ErrNoEncontrado) {
-		http.NotFound(w, r)
+		vista := panelDetalleView{
+			Title: "CVE no encontrado", CVEID: strings.TrimSpace(r.PathValue("cve_id")),
+			Error: "CVE no encontrado", NoEncontrado: true, CSRF: csrfDe(r),
+			VolverURL: rutaRetorno(r.URL.Query().Get("return_to")),
+		}
+		h.render(w, h.detail, "layout", vista, http.StatusNotFound)
 		return
 	}
 	if err != nil {
@@ -327,10 +339,10 @@ func (h *PanelHandler) Sync(w http.ResponseWriter, r *http.Request) {
 		h.renderHome(w, r, nil, panelForm{ReturnTo: returnTo}, map[string]string{}, "La sync no está disponible", "", "", http.StatusServiceUnavailable, nil)
 		return
 	}
-	_, err := h.Syncer.Run(r.Context())
+	resultado, err := h.Syncer.Run(r.Context())
 	switch {
 	case err == nil:
-		http.Redirect(w, r, returnTo, http.StatusSeeOther)
+		http.Redirect(w, r, urlConAvisoSync(returnTo, resultado), http.StatusSeeOther)
 	case errors.Is(err, ErrSyncEnCurso):
 		h.renderHome(w, r, nil, panelForm{ReturnTo: returnTo}, map[string]string{}, "", "", "Ya hay una sincronización de CVEs en curso", http.StatusConflict, nil)
 	default:
@@ -338,20 +350,37 @@ func (h *PanelHandler) Sync(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// RedirigirWatchlist evita un 405 si el navegador queda en GET /watchlist
+// después de un envío fallido.
+func (h *PanelHandler) RedirigirWatchlist(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
 func (h *PanelHandler) renderHome(w http.ResponseWriter, r *http.Request, filtro *watchlist.PanelFilter, form panelForm,
 	formErrors map[string]string, errorMsg, errorDetail, aviso string, status int, filtroErr error) {
-	if filtroErr != nil {
-		vista := panelHomeView{
-			Title: "Panel de CVEs", Form: form, FormErrors: formErrors,
-			ReturnTo: form.ReturnTo, Error: filtroErr.Error(), CSRF: csrfDe(r),
-		}
-		h.render(w, h.home, "layout", vista, status)
-		return
+	if strings.TrimSpace(form.ReturnTo) == "" {
+		form.ReturnTo = r.URL.RequestURI()
+	} else {
+		form.ReturnTo = rutaRetorno(form.ReturnTo)
 	}
 	if filtro == nil {
 		filtro = &watchlist.PanelFilter{}
 	}
-	vista, err := h.construirHome(r.Context(), *filtro, r.URL.RequestURI(), form, formErrors)
+	if filtroErr != nil {
+		vista, _, err := h.construirHomeBase(r.Context(), *filtro, form.ReturnTo, form, formErrors)
+		if err != nil {
+			errorMsg, errorDetail, status = "No pude leer la base de datos. Revisá que Postgres esté arriba y recargá.", err.Error(), http.StatusInternalServerError
+			vista = panelHomeView{
+				Title: "Panel de CVEs", Form: form, FormErrors: formErrors,
+				ReturnTo: form.ReturnTo,
+			}
+		}
+		vista.CSRF = csrfDe(r)
+		vista.Error, vista.ErrorDetail, vista.Aviso = filtroErr.Error(), "", aviso
+		h.render(w, h.home, "layout", vista, status)
+		return
+	}
+	vista, err := h.construirHome(r.Context(), *filtro, form.ReturnTo, form, formErrors)
 	if err != nil {
 		errorMsg, errorDetail, status = "No pude leer la base de datos. Revisá que Postgres esté arriba y recargá.", err.Error(), http.StatusInternalServerError
 		vista = panelHomeView{
@@ -364,40 +393,36 @@ func (h *PanelHandler) renderHome(w http.ResponseWriter, r *http.Request, filtro
 	h.render(w, h.home, "layout", vista, status)
 }
 
-func (h *PanelHandler) construirHome(ctx context.Context, filtro watchlist.PanelFilter, returnTo string,
-	form panelForm, formErrors map[string]string) (panelHomeView, error) {
+func (h *PanelHandler) construirHomeBase(ctx context.Context, filtro watchlist.PanelFilter, returnTo string,
+	form panelForm, formErrors map[string]string) (panelHomeView, *watchlist.SyncRun, error) {
 	filtro = watchlist.PrepararPanelFilter(filtro)
 
 	items, err := h.Store.List(ctx)
 	if err != nil {
-		return panelHomeView{}, err
-	}
-	matches, err := h.Store.MatchesPanel(ctx, filtro)
-	if err != nil {
-		return panelHomeView{}, err
+		return panelHomeView{}, nil, err
 	}
 	ocultos, err := h.Store.ContarCVEsSinProducto(ctx)
 	if err != nil {
-		return panelHomeView{}, err
+		return panelHomeView{}, nil, err
 	}
 	ultima, err := h.Store.UltimaSync(ctx)
 	if err != nil {
-		return panelHomeView{}, err
+		return panelHomeView{}, nil, err
 	}
 	escaneos, err := h.Store.UltimosEscaneos(ctx)
 	if err != nil {
-		return panelHomeView{}, err
+		return panelHomeView{}, nil, err
 	}
 	scanViews, err := h.construirEscaneos(ctx, escaneos)
 	if err != nil {
-		return panelHomeView{}, err
+		return panelHomeView{}, nil, err
 	}
 
 	watchlistView := make([]panelItemView, 0, len(items))
 	for _, item := range items {
 		total, err := h.Store.ContarMatchesEtiqueta(ctx, item.ID)
 		if err != nil {
-			return panelHomeView{}, err
+			return panelHomeView{}, nil, err
 		}
 		esScan := item.Origin == "scan"
 		origen := "manual"
@@ -415,21 +440,37 @@ func (h *PanelHandler) construirHome(ctx context.Context, filtro watchlist.Panel
 	}
 
 	vista := panelHomeView{
-		Title: "Panel de CVEs", Total: matches.Total, Criticas: matches.Criticas,
-		Altas: matches.Altas, Ocultos: ocultos,
+		Title: "Panel de CVEs", Ocultos: ocultos,
 		Filtros: panelFiltros{
 			Severidad: filtro.Severidad,
 			Desde:     h.formatoParamFecha(filtro.Desde),
 			Hasta:     h.formatoParamFecha(filtro.Hasta),
 		},
-		NextCursor: siguienteCursorPanel(matches.Items, matches.Total, filtro.Limite),
-		Watchlist:  watchlistView,
-		Scans:      scanViews,
-		Form:       form, FormErrors: formErrors, ReturnTo: returnTo,
+		Watchlist: watchlistView,
+		Scans:     scanViews,
+		Form:      form, FormErrors: formErrors, ReturnTo: returnTo,
 	}
 	if h.PanelSince != nil {
 		vista.SinceLabel = h.PanelSince.In(h.Timezone).Format("2006-01-02")
 	}
+	return vista, ultima, nil
+}
+
+func (h *PanelHandler) construirHome(ctx context.Context, filtro watchlist.PanelFilter, returnTo string,
+	form panelForm, formErrors map[string]string) (panelHomeView, error) {
+	filtro = watchlist.PrepararPanelFilter(filtro)
+	vista, ultima, err := h.construirHomeBase(ctx, filtro, returnTo, form, formErrors)
+	if err != nil {
+		return panelHomeView{}, err
+	}
+	matches, err := h.Store.MatchesPanel(ctx, filtro)
+	if err != nil {
+		return panelHomeView{}, err
+	}
+	vista.Total = matches.Total
+	vista.Criticas = matches.Criticas
+	vista.Altas = matches.Altas
+	vista.NextCursor = siguienteCursorPanel(matches.Items, matches.Total, filtro.Limite)
 
 	rows := make([]panelRow, 0, len(matches.Items))
 	for i, item := range matches.Items {
@@ -505,6 +546,10 @@ func (h *PanelHandler) parseFiltros(r *http.Request) (watchlist.PanelFilter, pan
 	if err != nil {
 		return watchlist.PanelFilter{}, vista, fmt.Errorf("hasta inválido (%q): %w", vista.Hasta, err)
 	}
+	if desde != nil && hasta != nil && desde.After(*hasta) {
+		return watchlist.PanelFilter{}, vista,
+			fmt.Errorf("rango de fechas inválido: desde no puede ser posterior a hasta")
+	}
 	cursor, err := watchlist.DecodificarCursorPanel(q.Get("cursor"))
 	if err != nil {
 		return watchlist.PanelFilter{}, vista, fmt.Errorf("cursor inválido: %w", err)
@@ -522,19 +567,21 @@ func (h *PanelHandler) parseFechaPanel(raw string, hasta bool) (*time.Time, erro
 	if raw == "" {
 		return nil, nil
 	}
-	t, err := parseFecha(raw)
-	if err != nil {
-		return nil, err
-	}
 	if len(raw) == len("2006-01-02") {
-		local := t.In(h.Timezone)
+		local, err := time.ParseInLocation("2006-01-02", raw, h.Timezone)
+		if err != nil {
+			return nil, errors.New("formato no reconocido, usa YYYY-MM-DD o RFC3339")
+		}
 		anio, mes, dia := local.Date()
 		if hasta {
 			local = time.Date(anio, mes, dia, 23, 59, 59, 999999999, h.Timezone)
-		} else {
-			local = time.Date(anio, mes, dia, 0, 0, 0, 0, h.Timezone)
 		}
-		t = local
+		utc := local.UTC()
+		return &utc, nil
+	}
+	t, err := parseFecha(raw)
+	if err != nil {
+		return nil, err
 	}
 	utc := t.UTC()
 	return &utc, nil
@@ -689,4 +736,32 @@ func rutaRetorno(raw string) string {
 		return "/"
 	}
 	return u.RequestURI()
+}
+
+func detalleValidacion(err error) string {
+	raw := strings.TrimSpace(err.Error())
+	prefijo := watchlist.ErrValidacion.Error() + ": "
+	return strings.TrimPrefix(raw, prefijo)
+}
+
+func urlConAvisoSync(returnTo string, resultado int) string {
+	u, err := url.Parse(returnTo)
+	if err != nil {
+		return fmt.Sprintf("/?aviso=sync-ok&sync=%d", resultado)
+	}
+	q := u.Query()
+	q.Set("aviso", "sync-ok")
+	q.Set("sync", strconv.Itoa(resultado))
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+func avisoDePanel(q url.Values) string {
+	if q.Get("aviso") != "sync-ok" {
+		return ""
+	}
+	if n, err := strconv.Atoi(q.Get("sync")); err == nil && n >= 0 {
+		return fmt.Sprintf("Sincronización de CVEs completada: %d CVEs", n)
+	}
+	return "Sincronización de CVEs completada"
 }

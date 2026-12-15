@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/fabian/skad/internal/catalog"
+	"github.com/fabian/skad/internal/cvesources"
 	"github.com/fabian/skad/internal/detect"
 	"github.com/fabian/skad/internal/discovery"
 	"github.com/fabian/skad/internal/enrich"
@@ -73,6 +74,9 @@ type Options struct {
 	Saver Saver
 	// Enricher agrega KEV y EPSS; nil desactiva el enriquecimiento.
 	Enricher *enrich.Enricher
+	// Metadata resuelve severidad, CVSS y CPE por la cadena de fuentes; nil
+	// desactiva la resolución y deja solo la fuente de detección.
+	Metadata *cvesources.Chain
 	// News marca las CVEs alertadas por el CSIRT; nil desactiva la fuente.
 	News *news.Loader
 	// Exposure revisa Telnet, SSH sin uso y servicios expuestos; nil lo desactiva.
@@ -83,6 +87,8 @@ type Options struct {
 	EPSSThreshold float64
 	// Host identifica la máquina en el contrato de escaneo; vacío usa os.Hostname.
 	Host string
+	// AgentID es la identidad persistente del agente en el contrato v2.
+	AgentID string
 	// ScannedAt fija la fecha del contrato; cero usa time.Now().UTC().
 	ScannedAt time.Time
 }
@@ -110,6 +116,9 @@ type Bundle struct {
 	Diff      *history.Diff
 	Warnings  []string
 
+	// CatalogProducts son los productos del snapshot, para distinguir "sin datos".
+	CatalogProducts []string
+
 	// ScanID y Saved describen el escaneo recién persistido.
 	ScanID int64
 	Saved  bool
@@ -121,11 +130,12 @@ type Bundle struct {
 
 	ContractVersion int
 	Host            string
+	AgentID         string
 	ScannedAt       time.Time
 }
 
 // ContractVersion es la versión del contrato de `inventory --json`.
-const ContractVersion = 1
+const ContractVersion = 2
 
 // Output es el contrato de `inventory --json`: el inventario más los
 // hallazgos de exposición y el diff con el escaneo anterior.
@@ -133,12 +143,14 @@ type Output struct {
 	*discovery.Inventory
 	ContractVersion int                `json:"contract_version"`
 	Host            string             `json:"host"`
+	AgentID         string             `json:"agent_id"`
 	ScannedAt       time.Time          `json:"scanned_at"`
 	Findings        []exposure.Finding `json:"findings"`
 	Sources         []store.Source     `json:"sources,omitempty"`
 	Changes         *history.Diff      `json:"changes,omitempty"`
 	Priority        priority.Report    `json:"priority"`
 	Hidden          priority.Hidden    `json:"hidden"`
+	Warnings        []string           `json:"warnings,omitempty"`
 }
 
 // Output arma la vista JSON sin mutar el inventario.
@@ -163,7 +175,9 @@ func (b *Bundle) Output() Output {
 	return Output{Inventory: b.Inventory, Findings: findings,
 		Sources: append([]store.Source{}, b.Sources...), Changes: b.Diff,
 		Priority: report, Hidden: report.Hidden,
-		ContractVersion: b.ContractVersion, Host: b.Host, ScannedAt: b.ScannedAt}
+		ContractVersion: b.ContractVersion, Host: b.Host, AgentID: b.AgentID,
+		ScannedAt: b.ScannedAt,
+		Warnings:  append([]string{}, b.Warnings...)}
 }
 
 // Close se mantiene para la TUI; el catálogo JSON no retiene recursos.
@@ -222,6 +236,7 @@ func Load(ctx context.Context, opts Options) (*Bundle, error) {
 		Warnings:        append([]string{}, inv.Warnings...),
 		ContractVersion: ContractVersion,
 		Host:            resolveHost(opts.Host),
+		AgentID:         strings.TrimSpace(opts.AgentID),
 		ScannedAt:       resolveScannedAt(opts.ScannedAt),
 	}
 
@@ -251,6 +266,7 @@ func Load(ctx context.Context, opts Options) (*Bundle, error) {
 
 	bundle.enrich(ctx, opts.Enricher)
 	bundle.loadNews(ctx, opts.News)
+	bundle.resolveMetadata(ctx, opts.Metadata, opts.Fixtures)
 	bundle.reviewExposure(ctx, fixtureExposure(opts, selection.Family), runner)
 	bundle.buildPriority(ctx, opts)
 
@@ -391,7 +407,7 @@ func (b *Bundle) loadWindowsDetection(ctx context.Context, opts Options, data di
 		b.degradeMSRC(err)
 		return
 	}
-	b.use(detection, counts, SourceMSRC)
+	b.use(ctx, detection, counts, SourceMSRC)
 	b.Sources = append(b.Sources, store.Source{Name: SourceMSRC, UpdatedAt: dataset.FetchedAt})
 }
 
@@ -527,7 +543,7 @@ func (b *Bundle) loadNative(ctx context.Context, opts Options, mapping *discover
 	if err != nil {
 		return err
 	}
-	b.use(detectStore, counts, nativeSource(result.Sources))
+	b.use(ctx, detectStore, counts, nativeSource(result.Sources))
 
 	for _, source := range result.Sources {
 		b.Sources = append(b.Sources, store.Source{Name: source.Name, UpdatedAt: source.UpdatedAt})
@@ -808,6 +824,49 @@ func (b *Bundle) reviewExposure(ctx context.Context, opts *exposure.Options, run
 	b.Warnings = append(b.Warnings, warnings...)
 }
 
+// resolveMetadata completa severidad, CVSS y CPE desde la cadena de fuentes.
+func (b *Bundle) resolveMetadata(ctx context.Context, chain *cvesources.Chain, fixtures bool) {
+	if chain == nil || b.Catalog == nil {
+		return
+	}
+	products := catalogProductKeys(b.Inventory)
+	if len(products) == 0 {
+		return
+	}
+	cves, err := b.Catalog.ByProducts(ctx, products)
+	if err != nil {
+		b.Warnings = append(b.Warnings, "no se pudo leer el catálogo para metadatos: "+err.Error())
+		return
+	}
+
+	ids, total := detect.SelectMetadataIDs(cves, detect.DefaultMetadataLimit)
+	if len(ids) == 0 {
+		return
+	}
+	if total > len(ids) && !fixtures {
+		b.Warnings = append(b.Warnings, detect.MetadataLimitWarning(len(ids), total))
+	}
+
+	records, statuses, warnings := chain.ResolveMany(ctx, ids, 4)
+	if applier, ok := b.Catalog.(interface {
+		ApplyMetadata(map[string]cvesources.Record)
+	}); ok {
+		applier.ApplyMetadata(records)
+	}
+	for _, status := range statuses {
+		b.Sources = append(b.Sources, store.Source{
+			Name:      status.Name,
+			UpdatedAt: status.FetchedAt,
+			Status:    status.Status,
+		})
+	}
+	for _, warning := range warnings {
+		if !containsString(b.Warnings, warning) {
+			b.Warnings = append(b.Warnings, warning)
+		}
+	}
+}
+
 func (b *Bundle) loadCatalog(ctx context.Context, opts Options, source string) error {
 	store := catalog.NewJSON(opts.CatalogPath)
 	if err := store.Load(ctx); err != nil {
@@ -829,11 +888,11 @@ func (b *Bundle) loadCatalog(ctx context.Context, opts Options, source string) e
 		return nil
 	}
 
-	b.use(store, counts, source)
+	b.use(ctx, store, counts, source)
 	return nil
 }
 
-func (b *Bundle) use(store catalog.Store, counts map[string]catalog.Count, source string) {
+func (b *Bundle) use(ctx context.Context, store catalog.Store, counts map[string]catalog.Count, source string) {
 	converted := make(map[string]discovery.Count, len(counts))
 	for product, count := range counts {
 		converted[product] = discovery.Count{
@@ -847,6 +906,21 @@ func (b *Bundle) use(store catalog.Store, counts map[string]catalog.Count, sourc
 	b.Catalog = store
 	b.Snapshot = b.Inventory.Snapshot
 	b.Source = source
+	b.CatalogProducts = listCatalogProducts(ctx, store, &b.Warnings)
+}
+
+// listCatalogProducts usa el interface opcional y degrada su error a warning.
+func listCatalogProducts(ctx context.Context, store catalog.Store, warnings *[]string) []string {
+	lister, ok := store.(catalog.ProductLister)
+	if !ok {
+		return nil
+	}
+	products, err := lister.Products(ctx)
+	if err != nil {
+		*warnings = append(*warnings, "no se pudo listar el catálogo: "+err.Error())
+		return nil
+	}
+	return append([]string{}, products...)
 }
 
 // enrich aplica KEV y EPSS al catálogo; un fallo se degrada a warning.

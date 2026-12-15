@@ -1,0 +1,159 @@
+# Configuración y migraciones
+
+La aplicación carga `.env` del directorio actual (con `godotenv`) y luego lee el
+entorno del proceso. Las variables de entorno tienen prioridad sobre `.env`.
+
+## Variables de entorno
+
+| Variable | Default | Descripción |
+| --- | --- | --- |
+| `DATABASE_URL` | — | **Obligatoria** para `run`, `backfill-cves` y `agent-token`. Cadena de conexión de Postgres/Supabase. `tui` e `inventory` no la usan. |
+| `SERVER_PORT` | `8080` | Puerto HTTP. |
+| `SERVER_BIND` | vacío (todas las interfaces) | Interfaz de escucha. `.env.example` usa `127.0.0.1`; vacío escucha en todas. |
+| `API_KEY` | vacío | Token Bearer para `POST` y credencial del panel. Si está vacío, los `POST` responden `503`; con `PANEL_ENABLED=true` el arranque falla. |
+| `PANEL_ENABLED` | `false` | Activa el panel local. Exige `API_KEY`; puede escuchar en cualquier bind, pero debe ir detrás de TLS si se expone. |
+| `PANEL_COOKIE_SECURE` | `false` | Marca la cookie de sesión del panel como `Secure`. Ponelo en `true` con HTTPS (directo o reverse proxy). |
+| `PANEL_SINCE` | vacío | Fecha `YYYY-MM-DD` para la fila divisoria "Nuevas desde…". Vacío desactiva la divisoria. |
+| `TZ` | `America/Santiago` | Zona horaria con la que el panel muestra y filtra fechas. Una zona IANA inválida impide arrancar. |
+| `SHUTDOWN_TIMEOUT` | `10s` | Presupuesto máximo para drenar HTTP y syncs al recibir SIGTERM/SIGINT. Un valor inválido o no positivo impide arrancar. |
+| `HN_MAX_ITEMS` | `50` | Noticias máximas por categoría en cada sync. |
+| `HN_WORKERS` | `8` | Workers concurrentes del sync de HN. |
+| `HN_RPS` | `5` | Requests por segundo contra Hacker News. |
+| `SYNC_INTERVAL` | `1h` | Intervalo del sync programado de HN. Vacío desactiva el scheduler. |
+| `NVD_API_KEY` | vacío | API key de NVD (opcional, sube el rate limit y habilita el enriquecimiento de CPE/CVSS). |
+| `CVE_SYNC_INTERVAL` | `6h` | Intervalo del sync programado de CVEs. Vacío desactiva el scheduler. |
+| `CVE_SYNC_DAYS` | `7` | Ventana de días hacia atrás que pide el sync de NVD. |
+| `CVE_SOURCE_ORDER` | `circl,nvd,euvd` | Orden de la cadena de metadatos de CVE. Fuentes válidas: `circl`, `nvd`, `euvd`; sin duplicados. |
+| `CIRCL_BASE_URL` | `https://cve.circl.lu` | Base de la API de CIRCL. Debe ser una URL absoluta `http` o `https`. |
+| `EUVD_BASE_URL` | `https://euvdservices.enisa.europa.eu` | Base de la API de ENISA EUVD. Debe ser una URL absoluta `http` o `https`. |
+| `CVE_SOURCE_TIMEOUT` | `20s` | Timeout por request de CIRCL y EUVD (entre 1s y 120s). |
+| `CVE_SOURCE_CACHE_TTL` | `24h` | Vencimiento del caché por CVE (`cve_source_cache` en SQLite). |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` o `error`. Un valor desconocido impide arrancar. |
+| `LOG_DIR` | `logs` | Carpeta de logs rotados por día. |
+| `TUI_MIN_SEVERITY` | `alta` | Nivel mínimo de la TUI (`critica`, `alta`, `media`, `baja`, `todas`). `--min-severity` gana. |
+| `WATCH_INTERVAL` | `1h` | Intervalo entre ciclos de `skad watch`. Una duración inválida o no positiva impide arrancar. |
+| `WATCH_SUMMARY_HOUR` | `8` | Hora local (0–23) del resumen diario. |
+| `WATCH_SHUTDOWN_TIMEOUT` | `10s` | Espera máxima del ciclo en curso al recibir SIGTERM/SIGINT. |
+| `WATCH_MAX_DELIVERIES` | `100` | Eventos pendientes que intenta entregar cada ciclo. |
+| `WATCH_WEBHOOK_URL` | vacío | URL `http(s)` del webhook de Wazuh. `--webhook` gana. |
+| `WATCH_WEBHOOK_TOKEN` | vacío | Token Bearer opcional del webhook. Se envía en `Authorization` y no se loguea. |
+| `WATCH_SYSLOG_ADDR` | vacío | Syslog del SIEM: `udp://host:puerto` o `tcp://host:puerto`. `--syslog` gana. |
+| `SKAD_SERVER_URL` | vacío | URL absoluta `http`/`https` del servidor central. Vacía desactiva el push; en `inventory --push` es obligatoria. |
+| `SKAD_API_KEY` | vacío | Token Bearer del agente (el devuelto por `skad-server agent-token issue`). Obligatorio si `SKAD_SERVER_URL` está definida; nunca se imprime en errores ni logs. |
+| `SKAD_HOST` | vacío | Host explícito del agente y del push. `--host` gana sobre esta variable; con URL configurada no se cae al hostname del sistema. |
+
+## Validación al arranque
+
+`config.Load` valida `DATABASE_URL`, `SERVER_PORT`, `HN_MAX_ITEMS`,
+`HN_WORKERS`, `HN_RPS`, `CVE_SYNC_DAYS`, `PANEL_SINCE`, `TZ`,
+`PANEL_COOKIE_SECURE`, `API_KEY` (cuando el panel está activo), las duraciones
+de los schedulers y la configuración de la cadena de fuentes
+(`CVE_SOURCE_ORDER`, `CIRCL_BASE_URL`, `EUVD_BASE_URL`, `CVE_SOURCE_TIMEOUT`,
+`CVE_SOURCE_CACHE_TTL`). Un valor inválido impide arrancar con un error que
+nombra la variable; no se reemplaza en silencio por el default. Los comandos de
+demo usan `config.LoadOptional`, que no exige `DATABASE_URL` pero también
+rechaza valores con formato inválido.
+
+El cliente de push valida `SKAD_SERVER_URL` (URL absoluta `http`/`https` con
+host), `SKAD_API_KEY` (no vacía si hay URL) y `SKAD_HOST` (host explícito en
+`inventory --push` y en `watch` con URL configurada). `--host` gana sobre
+`SKAD_HOST`; un error nunca imprime el token. `SKAD_SERVER_URL` vacía deja el
+push deshabilitado (salvo `--push` explícito, que la exige).
+
+`PANEL_ENABLED=true` exige `API_KEY` no vacía: el panel siempre pide login. El
+bind no está limitado a loopback, pero si el panel va a escuchar fuera de la
+máquina usá TLS (proxy inverso o terminación TLS) y `PANEL_COOKIE_SECURE=true`.
+
+## Migraciones
+
+Los archivos viven en `migrations/` con el formato de `sqlx`:
+`000001_init.up.sql`, `000001_init.down.sql`, etc. `sqlx` registra lo aplicado
+en la tabla `_sqlx_migrations`.
+
+```bash
+sqlx migrate run     # aplica todas las pendientes
+sqlx migrate info    # estado
+sqlx migrate revert  # revierte la última
+```
+
+Si no querés instalar `sqlx`, aplicá los `.up.sql` en orden con `psql`:
+
+```bash
+for f in migrations/*.up.sql; do
+  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
+done
+```
+
+Notas:
+
+- Las migraciones son aditivas; para cambios nuevos agregá `000009_...` en vez
+  de editar una ya aplicada.
+- `000004_cursor_indexes` recrea los índices de cursor para que coincidan con
+  `ORDER BY fecha_publicacion DESC NULLS LAST, id DESC`.
+- `000005_watchlist_panel` agrega `cves.vendor/product/cvss_score/cvss_vector/
+  updated_at`, las tablas `cve_products`, `watchlist_items`, `watchlist_aliases`
+  y `sync_runs`, y un índice de backfill.
+- `000006_scan_ingestion` agrega `origin` y `host` a `watchlist_items` y las
+  tablas `scans`/`scan_sources`.
+- `000007_cve_sources` agrega `cves.source`, `cves.source_updated_at`,
+  `cves.provenance` y la tabla `cve_source_attempts` (procedencia de la cadena
+  CIRCL/NVD/EUVD).
+- `000008_agent_push` agrega `scans.agent_id`, la tabla `agent_tokens` y
+  `watchlist_items.deleted_at` con unicidad parcial de etiquetas activas.
+  `scans.agent_id` queda nulo solo en escaneos históricos.
+
+## Contrato de inventario v2
+
+El JSON de `inventory --json` y el payload de `POST /api/scans` usan
+`contract_version=2` e incluyen `agent_id` (UUID v4 persistido en SQLite local)
+además de `host`, `scanned_at`, `services` y `sources`. El servidor rechaza con
+`400` cualquier payload `contract_version=1` o de otra versión: servidor y
+agentes deben actualizarse juntos. Cada base local distinta genera su propio
+`agent_id`; no clones el archivo SQLite entre máquinas.
+- Contra Supabase, si el pooler rechaza DDL, usá la conexión directa para las
+  migraciones y el pooler session (puerto 5432) para la API.
+
+## Seed de watchlist
+
+El seed incluye PHP, Apache HTTP Server y PostgreSQL, sus `vendor`/`product` y
+aliases conocidos. No es una migración: se aplica a mano y es idempotente.
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/seed_watchlist.sql
+```
+
+Verificación rápida de que hay matches (el panel ya los muestra en `/`):
+
+```sql
+SELECT c.cve_id, w.label
+FROM cves c
+JOIN cve_products cp ON cp.cve_id = c.cve_id
+JOIN watchlist_items w ON (
+     (w.match_mode = 'exact'  AND cp.vendor = w.vendor AND cp.product = w.product)
+  OR (w.match_mode = 'vendor' AND cp.vendor = w.vendor)
+  OR EXISTS (
+       SELECT 1 FROM watchlist_aliases a
+       WHERE a.watchlist_item_id = w.id
+         AND a.alias IN (cp.vendor, cp.product)
+     )
+)
+ORDER BY c.cve_id, w.label
+LIMIT 20;
+```
+
+Para revertir el seed alcanza con borrar sus etiquetas; los aliases caen por
+`ON DELETE CASCADE`:
+
+```sql
+DELETE FROM watchlist_items
+WHERE label IN ('php', 'apache http server', 'postgresql');
+```
+
+## Schedulers
+
+- Se disparan **después** del primer intervalo, no al arrancar. Para forzar una
+  ingesta inmediata usá los endpoints `POST .../sync`.
+- Un solo sync por tipo a la vez. Si el scheduler y un `POST` coinciden, el
+  segundo recibe `409` (o el scheduler omite la corrida y lo registra en el log).
+- Al apagar, se dejan de programar ticks y se espera a que terminen los syncs en
+  curso hasta `SHUTDOWN_TIMEOUT`. Recién después se cierra el pool.

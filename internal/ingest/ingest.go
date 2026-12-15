@@ -7,12 +7,14 @@ import (
 )
 
 // ContractVersion es la única versión de contrato aceptada por la ingesta.
-const ContractVersion = 1
+const ContractVersion = 2
 
 var (
 	ErrContrato           = errors.New("ingest: contrato inválido")
 	ErrVersionDesconocida = errors.New("ingest: contract_version desconocida")
 	ErrHostInvalido       = errors.New("ingest: host inválido")
+	ErrAgenteInvalido     = errors.New("ingest: agent_id inválido")
+	ErrAgenteConflicto    = errors.New("ingest: conflicto de identidad host/agent_id")
 	ErrFechaAusente       = errors.New("ingest: scanned_at inválido")
 	ErrServicioInvalido   = errors.New("ingest: servicio inválido")
 	ErrStale              = errors.New("ingest: escaneo más antiguo que el último")
@@ -45,6 +47,7 @@ type Source struct {
 type Payload struct {
 	ContractVersion int       `json:"contract_version"`
 	Host            string    `json:"host"`
+	AgentID         string    `json:"agent_id"`
 	ScannedAt       time.Time `json:"scanned_at"`
 	Services        []Service `json:"services"`
 	Sources         []Source  `json:"sources,omitempty"`

@@ -12,12 +12,14 @@ import (
 
 func TestContratoInventoryJSON(t *testing.T) {
 	scanned := time.Date(2026, 12, 6, 18, 0, 0, 0, time.UTC)
+	const agentID = "0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e"
 	bundle, err := inventory.Load(context.Background(), inventory.Options{
 		MappingPath: "../../demo/mapping.json",
 		CatalogPath: "../../demo/catalog.json",
 		FixturePath: "../../demo/host-fixtures.json",
 		Fixtures:    true,
 		Host:        "ci-web-01",
+		AgentID:     agentID,
 		ScannedAt:   scanned,
 	})
 	if err != nil {
@@ -35,8 +37,9 @@ func TestContratoInventoryJSON(t *testing.T) {
 		t.Fatalf("Decode del Output real: %v", err)
 	}
 	if payload.ContractVersion != inventory.ContractVersion || payload.Host != "ci-web-01" ||
-		!payload.ScannedAt.Equal(scanned) {
-		t.Fatalf("contrato = %d/%q/%v", payload.ContractVersion, payload.Host, payload.ScannedAt)
+		payload.AgentID != agentID || !payload.ScannedAt.Equal(scanned) {
+		t.Fatalf("contrato = %d/%q/%q/%v", payload.ContractVersion, payload.Host,
+			payload.AgentID, payload.ScannedAt)
 	}
 
 	encontrados := 0

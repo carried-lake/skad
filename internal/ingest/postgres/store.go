@@ -58,16 +58,20 @@ func (s *Store) IngestScan(ctx context.Context, payload ingest.Payload) (ingest.
 	if err := revisarEscaneoPrevio(ctx, tx, payload); err != nil {
 		return ingest.Result{}, err
 	}
+	if err := revisarIdentidad(ctx, tx, payload); err != nil {
+		return ingest.Result{}, err
+	}
 	if err := insertarEscaneo(ctx, tx, payload, resultado); err != nil {
 		return ingest.Result{}, err
 	}
 	if err := revisarEtiquetasManuales(ctx, tx, derivacion.Items); err != nil {
 		return ingest.Result{}, err
 	}
-	if _, err := tx.Exec(ctx,
-		`DELETE FROM watchlist_items WHERE origin = 'scan' AND host = $1`,
+	if _, err := tx.Exec(ctx, `
+		UPDATE watchlist_items SET deleted_at = now()
+		WHERE origin = 'scan' AND host = $1 AND deleted_at IS NULL`,
 		payload.Host); err != nil {
-		return ingest.Result{}, fmt.Errorf("ingest: borrar entradas del host: %w", err)
+		return ingest.Result{}, fmt.Errorf("ingest: reemplazar entradas del host: %w", err)
 	}
 	if err := insertarItems(ctx, tx, derivacion.Items); err != nil {
 		return ingest.Result{}, err
@@ -94,6 +98,37 @@ func revisarEscaneoPrevio(ctx context.Context, tx pgx.Tx, payload ingest.Payload
 	return nil
 }
 
+func revisarIdentidad(ctx context.Context, tx pgx.Tx, payload ingest.Payload) error {
+	var ultimoAgente sql.NullString
+	err := tx.QueryRow(ctx, `
+		SELECT agent_id FROM scans
+		WHERE host = $1
+		ORDER BY scanned_at DESC, id DESC
+		LIMIT 1`, payload.Host).Scan(&ultimoAgente)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("ingest: leer agent_id del host: %w", err)
+	}
+	if ultimoAgente.Valid && ultimoAgente.String != "" &&
+		ultimoAgente.String != payload.AgentID {
+		return fmt.Errorf("%w: %s ya está asociado al agente %s, recibido %s",
+			ingest.ErrAgenteConflicto, payload.Host, ultimoAgente.String, payload.AgentID)
+	}
+
+	var otroHost string
+	err = tx.QueryRow(ctx, `
+		SELECT host FROM scans
+		WHERE agent_id = $1 AND host <> $2
+		LIMIT 1`, payload.AgentID, payload.Host).Scan(&otroHost)
+	if err == nil {
+		return fmt.Errorf("%w: el agente %s ya está asociado al host %s",
+			ingest.ErrAgenteConflicto, payload.AgentID, otroHost)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("ingest: comprobar agent_id en otros hosts: %w", err)
+	}
+	return nil
+}
+
 func insertarEscaneo(ctx context.Context, tx pgx.Tx, payload ingest.Payload,
 	resultado ingest.Result) error {
 	raw, err := json.Marshal(payload)
@@ -103,11 +138,11 @@ func insertarEscaneo(ctx context.Context, tx pgx.Tx, payload ingest.Payload,
 
 	var scanID int64
 	err = tx.QueryRow(ctx, `
-		INSERT INTO scans (host, scanned_at, contract_version, services,
-		                   mapped, unmapped, payload)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO scans (host, agent_id, scanned_at, contract_version,
+		                   services, mapped, unmapped, payload)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING id`,
-		payload.Host, payload.ScannedAt, payload.ContractVersion,
+		payload.Host, payload.AgentID, payload.ScannedAt, payload.ContractVersion,
 		resultado.Services, resultado.Mapped, resultado.Unmapped, raw).Scan(&scanID)
 	if err != nil {
 		return fmt.Errorf("ingest: insertar escaneo: %w", err)
@@ -138,7 +173,8 @@ func revisarEtiquetasManuales(ctx context.Context, tx pgx.Tx, items []ingest.Ite
 	var conflicto string
 	err := tx.QueryRow(ctx, `
 		SELECT label FROM watchlist_items
-		WHERE origin = 'manual' AND label = ANY($1::text[])
+		WHERE origin = 'manual' AND deleted_at IS NULL
+		  AND label = ANY($1::text[])
 		ORDER BY label LIMIT 1`, labels).Scan(&conflicto)
 	if err == nil {
 		return fmt.Errorf("%w: %s", ingest.ErrEtiquetaConflicto, conflicto)
@@ -174,8 +210,9 @@ func esUnicidad(err error) bool {
 // Delete rechaza la baja manual de entradas generadas por un escaneo.
 func (s *Store) Delete(ctx context.Context, id string) error {
 	var origin string
-	err := s.db.QueryRow(ctx,
-		`SELECT origin FROM watchlist_items WHERE id = $1::uuid`, id).Scan(&origin)
+	err := s.db.QueryRow(ctx, `
+		SELECT origin FROM watchlist_items
+		WHERE id = $1::uuid AND deleted_at IS NULL`, id).Scan(&origin)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("%w: %s", watchlist.ErrNoEncontrado, id)
 	}

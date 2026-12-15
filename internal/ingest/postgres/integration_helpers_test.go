@@ -63,12 +63,15 @@ func asegurarEsquemaBase(t *testing.T, pool *pgxpool.Pool) {
 		}
 	}
 	aplicarMigracion(t, pool, "000006_scan_ingestion.up.sql")
+	aplicarMigracion(t, pool, "000007_cve_sources.up.sql")
+	aplicarMigracion(t, pool, "000008_agent_push.up.sql")
 }
 
 func scanPayload(host string, scanned time.Time, services ...ingest.Service) ingest.Payload {
 	return ingest.Payload{
 		ContractVersion: ingest.ContractVersion,
 		Host:            host,
+		AgentID:         "agent-" + host,
 		ScannedAt:       scanned,
 		Services:        services,
 		Sources: []ingest.Source{
@@ -100,7 +103,8 @@ func contarItemsHost(t *testing.T, pool *pgxpool.Pool, host string) int {
 	t.Helper()
 	var total int
 	if err := pool.QueryRow(context.Background(), `
-		SELECT count(*) FROM watchlist_items WHERE origin = 'scan' AND host = $1`,
+		SELECT count(*) FROM watchlist_items
+		WHERE origin = 'scan' AND host = $1 AND deleted_at IS NULL`,
 		host).Scan(&total); err != nil {
 		t.Fatalf("contar items de %s: %v", host, err)
 	}

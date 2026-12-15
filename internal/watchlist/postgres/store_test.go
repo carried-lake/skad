@@ -25,7 +25,7 @@ func nuevoMock(t *testing.T) pgxmock.PgxPoolIface {
 
 func TestCreateNormalizaYDevuelveAliases(t *testing.T) {
 	mock := nuevoMock(t)
-	mock.ExpectQuery(regexp.QuoteMeta("SELECT label FROM watchlist_items WHERE label = ANY")).
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT label FROM watchlist_items WHERE deleted_at IS NULL AND label = ANY")).
 		WithArgs([]string{"apache2", "httpd"}).
 		WillReturnRows(pgxmock.NewRows([]string{"label"}))
 	mock.ExpectQuery(regexp.QuoteMeta("INSERT INTO watchlist_items")).
@@ -68,7 +68,7 @@ func TestCreateEtiquetaDuplicada(t *testing.T) {
 
 func TestCreateAliasEnConflicto(t *testing.T) {
 	mock := nuevoMock(t)
-	mock.ExpectQuery(regexp.QuoteMeta("SELECT label FROM watchlist_items WHERE label = ANY")).
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT label FROM watchlist_items WHERE deleted_at IS NULL AND label = ANY")).
 		WithArgs([]string{"php8"}).
 		WillReturnRows(pgxmock.NewRows([]string{"label"}).AddRow("php8"))
 
@@ -104,9 +104,9 @@ func TestListDevuelveAliases(t *testing.T) {
 
 func TestDeleteInexistente(t *testing.T) {
 	mock := nuevoMock(t)
-	mock.ExpectExec(regexp.QuoteMeta("DELETE FROM watchlist_items")).
+	mock.ExpectExec(regexp.QuoteMeta("UPDATE watchlist_items SET deleted_at = now()")).
 		WithArgs("uuid-x").
-		WillReturnResult(pgxmock.NewResult("DELETE", 0))
+		WillReturnResult(pgxmock.NewResult("UPDATE", 0))
 
 	err := New(mock).Delete(context.Background(), "uuid-x")
 	if !errors.Is(err, watchlist.ErrNoEncontrado) {

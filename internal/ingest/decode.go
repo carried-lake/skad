@@ -14,6 +14,7 @@ import (
 
 const (
 	maxHostLen    = 253
+	maxAgentLen   = 253
 	maxServiceLen = 200
 )
 
@@ -22,6 +23,7 @@ var hostPattern = regexp.MustCompile(`^[a-z0-9._-]{1,253}$`)
 type wirePayload struct {
 	ContractVersion int       `json:"contract_version"`
 	Host            string    `json:"host"`
+	AgentID         string    `json:"agent_id"`
 	ScannedAt       string    `json:"scanned_at"`
 	Services        []Service `json:"services"`
 	Sources         []Source  `json:"sources"`
@@ -41,6 +43,10 @@ func Decode(r io.Reader) (Payload, error) {
 	if err != nil {
 		return Payload{}, err
 	}
+	agentID, err := validarAgentID(raw.AgentID)
+	if err != nil {
+		return Payload{}, err
+	}
 	scannedAt, err := validarFecha(raw.ScannedAt)
 	if err != nil {
 		return Payload{}, err
@@ -53,6 +59,7 @@ func Decode(r io.Reader) (Payload, error) {
 	return Payload{
 		ContractVersion: raw.ContractVersion,
 		Host:            host,
+		AgentID:         agentID,
 		ScannedAt:       scannedAt,
 		Services:        servicios,
 		Sources:         raw.Sources,
@@ -73,6 +80,15 @@ func validarHost(raw string) (string, error) {
 		return "", fmt.Errorf("%w: %q fuera de [A-Za-z0-9._-]", ErrHostInvalido, raw)
 	}
 	return host, nil
+}
+
+func validarAgentID(raw string) (string, error) {
+	agentID := strings.ToLower(strings.TrimSpace(raw))
+	if len(agentID) > maxAgentLen || !hostPattern.MatchString(agentID) {
+		return "", fmt.Errorf("%w: agent_id %q fuera de [A-Za-z0-9._-]",
+			ErrAgenteInvalido, raw)
+	}
+	return agentID, nil
 }
 
 func validarFecha(raw string) (time.Time, error) {

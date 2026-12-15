@@ -48,7 +48,7 @@ func TestIngestScanReemplaza(t *testing.T) {
 	var label, vendor, product string
 	if err := pool.QueryRow(ctx, `
 		SELECT label, vendor, product FROM watchlist_items
-		WHERE origin = 'scan' AND host = 'it-reemplaza'`).
+		WHERE origin = 'scan' AND host = 'it-reemplaza' AND deleted_at IS NULL`).
 		Scan(&label, &vendor, &product); err != nil {
 		t.Fatalf("leer item: %v", err)
 	}

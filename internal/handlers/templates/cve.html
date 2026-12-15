@@ -1,4 +1,11 @@
 {{define "content"}}
+{{if .NoEncontrado}}
+<article class="detalle">
+  <p><a href="{{.VolverURL}}">← Volver al panel</a></p>
+  <h1>CVE no encontrado</h1>
+  <p class="vacio">No se encontró el CVE <span class="mono">{{.CVEID}}</span>.</p>
+</article>
+{{else}}
 <article class="detalle">
   <p><a href="{{.VolverURL}}">← Volver al panel</a></p>
   <h1 class="mono">{{.CVEID}}</h1>
@@ -40,4 +47,5 @@
   <p class="descripcion">{{.Descripcion}}</p>
   <p><a href="{{.NVDURL}}" rel="noopener">Ver en NVD</a></p>
 </article>
+{{end}}
 {{end}}

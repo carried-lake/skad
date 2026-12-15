@@ -26,6 +26,7 @@ type Deps struct {
 	Host          string
 	MaxDeliveries int
 	SummaryHour   int
+	Push          func(context.Context, *inventory.Bundle) error
 }
 
 // Result resume lo que hizo un ciclo.
@@ -38,6 +39,7 @@ type Result struct {
 	Pending   int
 	Summary   bool
 	Skipped   int
+	PushErr   error
 }
 
 // RunCycle ejecuta un ciclo completo: carga, plan, encolado y drenaje.
@@ -94,6 +96,11 @@ func RunCycle(ctx context.Context, deps Deps) (Result, error) {
 	result.Pending = pending
 	if err != nil {
 		return result, err
+	}
+	if deps.Push != nil {
+		if err := deps.Push(ctx, bundle); err != nil {
+			result.PushErr = err
+		}
 	}
 	return result, nil
 }

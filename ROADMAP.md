@@ -271,6 +271,44 @@ operativo y qué límites siguen abiertos.
   panel muestra la frescura del último escaneo.
 - **Prerrequisitos:** C5, C8 y F3.
 
+### F8 · Colector central de escaneos (agente -> servidor)
+
+- **Estado:** pendiente de planificar con OpenSpec; dos changes separados.
+- **Objetivo:** que varias máquinas empujen su escaneo a un `skad-server`
+  central y que el panel concentre inventario, frescura y watchlist sin depender
+  de `curl` manual.
+- **Alcance:** cliente HTTP chico en `internal/`; `inventory --push` manual y
+  `watch` con push automático best-effort cuando hay URL configurada (warning y
+  timeout acotado, sin abortar el ciclo ni la outbox local); env propias
+  (`SKAD_SERVER_URL`, `SKAD_API_KEY`, `SKAD_HOST`) validadas al arrancar;
+  contrato v2 con `agent_id` persistente en SQLite local y `host` explícito
+  obligatorio, con `409` si un host aparece con otro `agent_id`; tokens por
+  agente con hash y host vinculado (revocación individual, separados de la
+  credencial del panel); payload acotado al contrato; soft-delete con
+  `deleted_at` en watchlist e historial de escaneos, con retención explícita.
+- **Segundo change:** bloque `watchlist` dentro del payload del scan (atómico e
+  idempotente), origen `agent` con host, ítems locales `{label, aliases}` en
+  modo `alias` incluyendo label, precedencia de la máquina, uno por máquina
+  (revisar la unicidad global de `label`) y soft-delete solo de lo del host.
+- **Gestión de procesos:** documentar unidades `systemd` y Windows Service para
+  agente y servidor. `kardianos/service` queda como opción futura para un
+  `skad service install` (servicio en Linux/systemd, Windows Service Manager y
+  macOS/launchd); es una dependencia nueva y no entra en el primer change. No
+  usar PM2 para un binario Go.
+- **Fuera de alcance:** port completo de `store.Store` a Postgres, multiusuario,
+  dashboards configurables, escaneo remoto por SSH, retención histórica completa
+  en Postgres y sincronización en tiempo real.
+- **Criterio de salida:** un agente configurado empuja el escaneo y el panel lo
+  muestra; un servidor caído no interrumpe `watch` ni sus alertas locales; clones
+  con el mismo hostname se detectan con `409`; revocar un token no afecta a los
+  demás; las bajas de watchlist y escaneos son lógicas y las lecturas las
+  excluyen.
+- **Prerrequisitos:** F7, F3 y C8.
+- **Riesgos:** colisiones de hostname, reparto y fuga de tokens, deriva del
+  contrato JSON, conflictos de watchlist entre hosts y borrado accidental. Mitigación:
+  `agent_id` + `host` obligatorio, tokens por agente con hash, tests de contrato,
+  precedencia explícita y soft-delete con retención.
+
 ## Track C: Escáner local (primera demo usable)
 
 Objetivo del track: que `cmd/tui`, copiado a una VM, responda en una pantalla
@@ -535,6 +573,7 @@ panel y la ingestión de escaneos están hechos.
 | Hecho; VM pendiente | C10 | Escáner nativo en Windows, MSRC y demo con fixtures; aceptación manual en VM Windows 11 pendiente. |
 | Parcial (opcional) | F4 | Auth, CSRF, rate limit y headers listos; Dockerfile, systemd, backup y métricas quedan opcionales. |
 | Hecho | F7 | Ingestión de escaneos en el servidor (Postgres) y alimentación de la watchlist; cerró F2. |
+| Después | F8 | Colector central: push de escaneos y luego sync de watchlist del agente. |
 | Después | F5 | Alertas por email sobre el outbox de C8. |
 | Transversal | B1 a B8 | Solo B4 y B7 siguen parciales; B1, B2, B3, B5, B6 y B8 cerrados. |
 

@@ -19,11 +19,25 @@ import (
 	"github.com/fabian/skad/internal/tui"
 )
 
+// tuiFlagValues agrupa los flags de la TUI, incluidos los compartidos.
+type tuiFlagValues struct {
+	demoFlags
+	NoColor  *bool
+	NoSurvey *bool
+}
+
+func tuiOptions(fs *flag.FlagSet) tuiFlagValues {
+	return tuiFlagValues{
+		demoFlags: demoOptions(fs),
+		NoColor:   fs.Bool("no-color", false, "desactivar colores (también NO_COLOR=1)"),
+		NoSurvey:  fs.Bool("no-survey", false, "omitir la encuesta de inicio"),
+	}
+}
+
 func runTUI(args []string) int {
 	fs := flag.NewFlagSet("tui", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	flags := demoOptions(fs)
-	noColor := fs.Bool("no-color", false, "desactivar colores (también NO_COLOR=1)")
+	flags := tuiOptions(fs)
 
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -68,6 +82,12 @@ func runTUI(args []string) int {
 	}
 	defer local.Close()
 
+	agentID, err := local.AgentID(ctx)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+
 	states, err := local.TriageAll(ctx)
 	if err != nil {
 		slog.Warn("No se pudo leer el triage", "error", err)
@@ -88,12 +108,15 @@ func runTUI(args []string) int {
 			Exposure:        &exposure.Options{},
 			MinSeverity:     level,
 			Host:            host,
+			AgentID:         agentID,
 			ScannedAt:       time.Now().UTC(),
 		},
 		Hostname:    host,
-		NoColor:     *noColor,
+		NoColor:     *flags.NoColor,
+		NoSurvey:    *flags.NoSurvey,
 		MinSeverity: level,
 		Triage:      states,
+		Watchlist:   local,
 		Context:     newContextLoader(local, cfg.HNRPS, cfg.NVDAPIKey, *flags.Fixtures, ""),
 	})
 	defer model.Close()

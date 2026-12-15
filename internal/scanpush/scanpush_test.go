@@ -1,0 +1,257 @@
+package scanpush
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/fabian/skad/internal/discovery"
+	"github.com/fabian/skad/internal/ingest"
+	"github.com/fabian/skad/internal/inventory"
+	"github.com/fabian/skad/internal/store"
+)
+
+func envMap(values map[string]string) func(string) string {
+	return func(key string) string { return values[key] }
+}
+
+func TestConfigFromEnv(t *testing.T) {
+	base := map[string]string{
+		"SKAD_SERVER_URL": "https://skad.example.test",
+		"SKAD_API_KEY":    "secreto-agente",
+		"SKAD_HOST":       "ci-web-01",
+	}
+
+	cfg, err := ConfigFromEnv(envMap(base))
+	if err != nil {
+		t.Fatalf("config válida: %v", err)
+	}
+	if !cfg.Enabled || cfg.BaseURL != "https://skad.example.test" ||
+		cfg.Token != "secreto-agente" || cfg.Host != "ci-web-01" {
+		t.Fatalf("cfg = %+v", cfg)
+	}
+
+	disabled, err := ConfigFromEnv(envMap(map[string]string{
+		"SKAD_API_KEY": "no-se-imprime", "SKAD_HOST": "ci-web-01",
+	}))
+	if err != nil {
+		t.Fatalf("URL vacía debía deshabilitar sin error: %v", err)
+	}
+	if disabled.Enabled || disabled.BaseURL != "" {
+		t.Fatalf("disabled = %+v", disabled)
+	}
+
+	cases := []struct {
+		name  string
+		env   map[string]string
+		want  string
+		avoid string
+	}{
+		{
+			name: "url relativa",
+			env: map[string]string{
+				"SKAD_SERVER_URL": "/api", "SKAD_API_KEY": "token-oculto",
+				"SKAD_HOST": "ci-web-01",
+			},
+			want: "SKAD_SERVER_URL", avoid: "token-oculto",
+		},
+		{
+			name: "url sin host",
+			env: map[string]string{
+				"SKAD_SERVER_URL": "http:///api", "SKAD_API_KEY": "token-oculto",
+				"SKAD_HOST": "ci-web-01",
+			},
+			want: "SKAD_SERVER_URL", avoid: "token-oculto",
+		},
+		{
+			name: "url sin token",
+			env: map[string]string{
+				"SKAD_SERVER_URL": "http://127.0.0.1:8080", "SKAD_HOST": "ci-web-01",
+			},
+			want: "SKAD_API_KEY",
+		},
+		{
+			name: "sin host explícito",
+			env: map[string]string{
+				"SKAD_SERVER_URL": "http://127.0.0.1:8080",
+				"SKAD_API_KEY":    "token-oculto",
+			},
+			want: "host", avoid: "token-oculto",
+		},
+		{
+			name: "host inválido",
+			env: map[string]string{
+				"SKAD_SERVER_URL": "http://127.0.0.1:8080",
+				"SKAD_API_KEY":    "token-oculto", "SKAD_HOST": "host/con/barra",
+			},
+			want: "host", avoid: "token-oculto",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := ConfigFromEnv(envMap(c.env))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("err = %v, quiero que nombre %q", err, c.want)
+			}
+			if c.avoid != "" && strings.Contains(err.Error(), c.avoid) {
+				t.Fatalf("err = %v, no debe filtrar el token", err)
+			}
+		})
+	}
+}
+
+func TestBuildPayloadV2(t *testing.T) {
+	scanned := time.Date(2026, 12, 6, 18, 0, 0, 0, time.UTC)
+	output := inventory.Output{
+		Inventory: &discovery.Inventory{
+			Services: []discovery.Service{
+				{
+					Name: "apache2", Kind: "systemd", Version: "2.4.66",
+					Product: "apache", CPE: &discovery.CPE{Vendor: "apache", Product: "http_server"},
+				},
+				{Name: "sin-cpe", Kind: "systemd", Version: "1.0", Product: "custom"},
+			},
+		},
+		ContractVersion: 2,
+		Host:            "ci-web-01",
+		AgentID:         "0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e",
+		ScannedAt:       scanned,
+		Sources:         []store.Source{{Name: "osv", UpdatedAt: scanned.Add(-time.Hour)}},
+	}
+	payload := BuildPayload(output)
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	for _, banned := range []string{"findings", "priority", "changes", "warnings"} {
+		if _, ok := top[banned]; ok {
+			t.Fatalf("el payload no debe incluir %q: %s", banned, raw)
+		}
+	}
+	allowed := map[string]bool{
+		"contract_version": true, "host": true, "agent_id": true,
+		"scanned_at": true, "services": true, "sources": true,
+	}
+	for key := range top {
+		if !allowed[key] {
+			t.Fatalf("campo inesperado %q en payload: %s", key, raw)
+		}
+	}
+	if string(top["contract_version"]) != "2" ||
+		string(top["host"]) != `"ci-web-01"` ||
+		string(top["agent_id"]) != `"0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e"` {
+		t.Fatalf("cabecera = %s", raw)
+	}
+	if !payload.ScannedAt.Equal(scanned) || payload.ScannedAt.Location() != time.UTC {
+		t.Fatalf("scanned_at = %v, quiero UTC", payload.ScannedAt)
+	}
+	if len(payload.Services) != 2 {
+		t.Fatalf("services = %+v", payload.Services)
+	}
+	if payload.Services[0].CPE == nil || payload.Services[0].CPE.Vendor != "apache" ||
+		payload.Services[0].CPE.Product != "http_server" {
+		t.Fatalf("cpe = %+v", payload.Services[0].CPE)
+	}
+	if payload.Services[1].CPE != nil {
+		t.Fatalf("sin-cpe = %+v", payload.Services[1].CPE)
+	}
+	if payload.Services[0].Name != "apache2" || payload.Services[0].Kind != "systemd" ||
+		payload.Services[0].Version != "2.4.66" || payload.Services[0].Product != "apache" {
+		t.Fatalf("servicio = %+v", payload.Services[0])
+	}
+}
+
+func TestClientPush(t *testing.T) {
+	var calls int
+	var gotMethod, gotPath, gotCT, gotAuth string
+	var gotBody []byte
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		gotMethod = r.Method
+		gotPath = r.URL.Path
+		gotCT = r.Header.Get("Content-Type")
+		gotAuth = r.Header.Get("Authorization")
+		gotBody, _ = io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(ingest.Result{
+			Host: "ci-web-01", Services: 2, Mapped: 1, Unmapped: 1, Replaced: 1,
+		})
+	}))
+	defer server.Close()
+
+	cfg := Config{Enabled: true, BaseURL: server.URL, Token: "token-agente", Host: "ci-web-01"}
+	client := NewClient(cfg)
+	if client.HTTPClient == nil || client.HTTPClient.Timeout != 10*time.Second {
+		t.Fatalf("timeout = %+v, quiero 10s", client.HTTPClient)
+	}
+	payload := ingest.Payload{
+		ContractVersion: 2, Host: "ci-web-01",
+		AgentID:   "0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e",
+		ScannedAt: time.Date(2026, 12, 6, 18, 0, 0, 0, time.UTC),
+		Services:  []ingest.Service{{Name: "apache2"}},
+	}
+	result, err := client.Push(context.Background(), payload)
+	if err != nil {
+		t.Fatalf("Push: %v", err)
+	}
+	if result.Host != "ci-web-01" || result.Services != 2 || result.Mapped != 1 ||
+		result.Unmapped != 1 || result.Replaced != 1 {
+		t.Fatalf("resultado = %+v", result)
+	}
+	if calls != 1 || gotMethod != http.MethodPost || gotPath != "/api/scans" ||
+		gotCT != "application/json" || gotAuth != "Bearer token-agente" {
+		t.Fatalf("request = %d %s %s ct=%q auth=%q", calls, gotMethod, gotPath, gotCT, gotAuth)
+	}
+	var received ingest.Payload
+	if err := json.Unmarshal(gotBody, &received); err != nil {
+		t.Fatalf("body inválido: %v", err)
+	}
+	if received.AgentID != payload.AgentID || received.Host != "ci-web-01" {
+		t.Fatalf("body = %+v", received)
+	}
+
+	for _, status := range []int{401, 403, 409, 500} {
+		var bodyText string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, bodyText, status)
+		}))
+		client := NewClient(Config{BaseURL: server.URL, Token: "token"})
+		bodyText = "mensaje del servidor " + http.StatusText(status)
+		_, err := client.Push(context.Background(), payload)
+		var httpErr *HTTPError
+		if !errors.As(err, &httpErr) || httpErr.StatusCode != status ||
+			!strings.Contains(err.Error(), bodyText) ||
+			!strings.Contains(err.Error(), strconv.Itoa(status)) {
+			server.Close()
+			t.Fatalf("status %d: err = %v", status, err)
+		}
+		if !strings.Contains(err.Error(), "mensaje del servidor") {
+			server.Close()
+			t.Fatalf("status %d: err sin cuerpo = %v", status, err)
+		}
+		server.Close()
+	}
+
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(200 * time.Millisecond)
+	}))
+	defer slow.Close()
+	client = NewClient(Config{BaseURL: slow.URL, Token: "token"})
+	client.HTTPClient.Timeout = 20 * time.Millisecond
+	_, err = client.Push(context.Background(), payload)
+	if err == nil {
+		t.Fatal("debía fallar por timeout")
+	}
+}

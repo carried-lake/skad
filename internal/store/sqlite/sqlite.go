@@ -54,6 +54,12 @@ const schemaCache = `CREATE TABLE IF NOT EXISTS source_cache (
 
 const schemaIndex = `CREATE INDEX IF NOT EXISTS idx_scans_scanned_at ON scans(scanned_at DESC, id DESC)`
 
+const schemaCVECache = `CREATE TABLE IF NOT EXISTS cve_source_cache (
+	cve_id TEXT PRIMARY KEY,
+	fetched_at TEXT NOT NULL,
+	record_json BLOB NOT NULL
+)`
+
 const schemaTriage = `CREATE TABLE IF NOT EXISTS triage_states (
 	clave TEXT PRIMARY KEY,
 	estado TEXT NOT NULL,
@@ -105,7 +111,7 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("sqlite: abrir %s: %w", path, err)
 	}
 
-	for _, statement := range []string{schemaScans, schemaFindings, schemaSources, schemaCache, schemaIndex, schemaTriage, schemaOutbox, schemaOutboxIndex} {
+	for _, statement := range []string{schemaScans, schemaFindings, schemaSources, schemaCache, schemaIndex, schemaTriage, schemaOutbox, schemaOutboxIndex, schemaWatchlist, schemaCVECache, schemaAgentIdentity} {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("sqlite: aplicar esquema en %s: %w", path, err)
