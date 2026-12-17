@@ -9,7 +9,10 @@
 <body>
 <div class="shell{{if .EsLogin}} shell-login{{end}}">
   <header class="top">
-    <a class="brand" href="/">Panel de CVEs</a>
+    <a class="brand" href="/">
+      <img class="brand-mark" src="/static/ping/ping-isotipo.svg" alt="" width="28" height="29">
+      <span>Panel de CVEs</span>
+    </a>
     {{block "header-extra" .}}{{end}}
     {{if .CSRF}}
     <form class="logout" method="post" action="/logout">

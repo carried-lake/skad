@@ -337,7 +337,7 @@ func TestPanelHeadersDeSeguridad(t *testing.T) {
 			}
 		}
 		csp := rec.Header().Get("Content-Security-Policy")
-		for _, parte := range []string{"default-src 'none'", "style-src 'self'", "form-action 'self'", "frame-ancestors 'none'"} {
+		for _, parte := range []string{"default-src 'none'", "style-src 'self'", "img-src 'self'", "form-action 'self'", "frame-ancestors 'none'"} {
 			if !strings.Contains(csp, parte) {
 				t.Fatalf("%s CSP = %q, falta %q", metodo, csp, parte)
 			}
@@ -357,6 +357,8 @@ func TestPanelLoginAccesible(t *testing.T) {
 		`method="post"`, `action="/login"`, `for="clave"`, `id="clave"`,
 		`type="password"`, `autocomplete="current-password"`,
 		`name="return_to"`, `value="/?severidad=HIGH"`,
+		`class="login-mascot"`, `src="/static/ping/ping-isotipo.svg"`, `alt="Ping"`,
+		`class="brand-mark"`,
 	} {
 		if !strings.Contains(cuerpo, texto) {
 			t.Fatalf("falta %q en el login", texto)

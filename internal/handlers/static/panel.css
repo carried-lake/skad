@@ -135,10 +135,22 @@ a:hover { color: var(--hover); }
 }
 .brand {
   margin-right: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   font-family: var(--font-display);
   font-size: 23px;
   line-height: 1.2;
   text-decoration: none;
+}
+.brand-mark {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 36px;
+  padding: 4px;
+  border-radius: 999px;
+  background: #050505;
+  object-fit: contain;
 }
 .sync-status {
   font-size: 13px;
@@ -280,6 +292,13 @@ label {
   flex-direction: column;
   gap: 28px;
 }
+.login-mascot {
+  width: clamp(112px, 14vw, 176px);
+  height: auto;
+  padding: clamp(16px, 2vw, 24px);
+  border-radius: 999px;
+  background: #050505;
+}
 .login-title {
   font-size: clamp(46px, 7.4vw, 108px);
   line-height: .98;
@@ -335,6 +354,18 @@ label {
   display: flex;
   flex-direction: column;
   gap: 30px;
+}
+.resumen-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+.resumen-ping {
+  flex: 0 0 auto;
+  width: clamp(72px, 8vw, 104px);
+  height: auto;
 }
 .resumen-barra {
   display: flex;

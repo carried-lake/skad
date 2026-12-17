@@ -246,6 +246,7 @@ func TestPanelActivoMontaRutas(t *testing.T) {
 		{http.MethodGet, "/cves/CVE-2024-1", "GET /cves/{cve_id}"},
 		{http.MethodPost, "/panel/sync", "POST /panel/sync"},
 		{http.MethodGet, "/static/panel.css", "GET /static/panel.css"},
+		{http.MethodGet, "/static/ping/ping-isotipo.svg", "GET /static/ping/{archivo}"},
 	}
 	for _, caso := range casos {
 		_, patron := mux.Handler(httptest.NewRequest(caso.metodo, caso.ruta, nil))
@@ -290,6 +291,39 @@ func TestPanelRutasRequierenCredencial(t *testing.T) {
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/panel.css", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /static/panel.css status = %d", rec.Code)
+	}
+}
+
+func TestPanelPingAssetPublicoYSeguridad(t *testing.T) {
+	mux := http.NewServeMux()
+	panel := &handlers.PanelHandler{}
+	auth := handlers.NewPanelAuth("clave-prueba", false)
+	registrarPanel(mux, true, panel, auth)
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/ping/ping-isotipo.svg", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET ping-isotipo.svg sin sesión status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Content-Type"); got != "image/svg+xml" {
+		t.Fatalf("Content-Type = %q", got)
+	}
+	for _, header := range []string{
+		"Content-Security-Policy", "X-Content-Type-Options", "X-Frame-Options",
+		"Referrer-Policy", "Cache-Control", "Permissions-Policy",
+	} {
+		if rec.Header().Get(header) == "" {
+			t.Fatalf("falta header %s", header)
+		}
+	}
+	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "img-src 'self'") {
+		t.Fatalf("CSP = %q, falta img-src 'self'", csp)
+	}
+
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/ping/desconocido.svg", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("asset desconocido status = %d, esperado 404", rec.Code)
 	}
 }
 

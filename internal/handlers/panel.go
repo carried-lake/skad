@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -22,6 +23,17 @@ var panelTemplatesFS embed.FS
 
 //go:embed static/panel.css
 var panelCSS []byte
+
+//go:embed static/ping/*.svg
+var pingAssetsFS embed.FS
+
+var pingAssetsPermitidos = map[string]bool{
+	"ping-isotipo.svg":    true,
+	"ping-al-dia.svg":     true,
+	"ping-tranquilo.svg":  true,
+	"ping-alerta.svg":     true,
+	"ping-escaneando.svg": true,
+}
 
 // PanelStore es el subconjunto del store que consume el panel.
 type PanelStore interface {
@@ -143,6 +155,8 @@ type panelHomeView struct {
 	ErrorFormLink   string
 	Aviso           string
 	ReturnTo        string
+	PingArchivo     string
+	PingAlt         string
 }
 
 type panelMatchView struct {
@@ -229,6 +243,23 @@ func (h *PanelHandler) CSS(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Write(panelCSS)
+}
+
+// PingAsset sirve los SVG de Ping con allowlist para no exponer rutas arbitrarias.
+func (h *PanelHandler) PingAsset(w http.ResponseWriter, r *http.Request) {
+	archivo := r.PathValue("archivo")
+	if !pingAssetsPermitidos[archivo] {
+		http.NotFound(w, r)
+		return
+	}
+	contenido, err := fs.ReadFile(pingAssetsFS, "static/ping/"+archivo)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "image/svg+xml")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(contenido)
 }
 
 func (h *PanelHandler) CrearWatchlist(w http.ResponseWriter, r *http.Request) {
@@ -574,6 +605,21 @@ func aplicarTotales(vista *panelHomeView, totales watchlist.MatchResult) {
 	vista.SinSeveridad = totales.SinSeveridad
 	vista.PctCriticas, vista.PctAltas, vista.PctMedias, vista.PctBajas =
 		porcentajesSeveridad(totales)
+	asignarAnimoPing(vista)
+}
+
+func asignarAnimoPing(vista *panelHomeView) {
+	switch {
+	case vista.Total == 0:
+		vista.PingArchivo = "ping-al-dia.svg"
+		vista.PingAlt = "Ping al día"
+	case vista.Criticas > 0 || vista.Altas > 0:
+		vista.PingArchivo = "ping-alerta.svg"
+		vista.PingAlt = "Ping en alerta"
+	default:
+		vista.PingArchivo = "ping-tranquilo.svg"
+		vista.PingAlt = "Ping tranquilo"
+	}
 }
 
 func filtroPanelSinRestricciones(filtro watchlist.PanelFilter) bool {

@@ -1,11 +1,14 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -773,6 +776,178 @@ func TestPanelIDsEnMayusculasAlImprimir(t *testing.T) {
 	} {
 		if !strings.Contains(cuerpo, texto) {
 			t.Fatalf("falta %q en el detalle: %s", texto, cuerpo)
+		}
+	}
+}
+
+func TestPanelPingAsset(t *testing.T) {
+	panel := &PanelHandler{}
+	nombres := []string{
+		"ping-isotipo.svg", "ping-al-dia.svg", "ping-tranquilo.svg",
+		"ping-alerta.svg", "ping-escaneando.svg",
+	}
+	for _, nombre := range nombres {
+		esperado, err := os.ReadFile(filepath.Join("static", "ping", nombre))
+		if err != nil {
+			t.Fatalf("leer asset %s: %v", nombre, err)
+		}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/static/ping/"+nombre, nil)
+		req.SetPathValue("archivo", nombre)
+		panel.PingAsset(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status = %d", nombre, rec.Code)
+		}
+		if got := rec.Header().Get("Content-Type"); got != "image/svg+xml" {
+			t.Fatalf("%s Content-Type = %q", nombre, got)
+		}
+		if !bytes.Equal(rec.Body.Bytes(), esperado) {
+			t.Fatalf("%s devolvió bytes distintos al archivo", nombre)
+		}
+	}
+
+	for _, nombre := range []string{"", "otro.svg", "ping.svg", "../panel.css"} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/static/ping/"+nombre, nil)
+		req.SetPathValue("archivo", nombre)
+		panel.PingAsset(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%q status = %d, esperado 404", nombre, rec.Code)
+		}
+	}
+}
+
+func TestPanelPingAnimo(t *testing.T) {
+	casos := []struct {
+		nombre  string
+		totales watchlist.MatchResult
+		archivo string
+		alt     string
+	}{
+		{"critica", watchlist.MatchResult{Total: 1, Criticas: 1}, "ping-alerta.svg", "Ping en alerta"},
+		{"alta", watchlist.MatchResult{Total: 1, Altas: 1}, "ping-alerta.svg", "Ping en alerta"},
+		{"media", watchlist.MatchResult{Total: 1, Medias: 1}, "ping-tranquilo.svg", "Ping tranquilo"},
+		{"baja", watchlist.MatchResult{Total: 1, Bajas: 1}, "ping-tranquilo.svg", "Ping tranquilo"},
+		{"sin severidad", watchlist.MatchResult{Total: 1, SinSeveridad: 1}, "ping-tranquilo.svg", "Ping tranquilo"},
+		{"sin cves", watchlist.MatchResult{}, "ping-al-dia.svg", "Ping al día"},
+	}
+	for _, caso := range casos {
+		t.Run(caso.nombre, func(t *testing.T) {
+			store := &fakePanelStore{matches: caso.totales}
+			panel := nuevoPanelTest(store, &fakePanelSyncer{})
+			vista, err := panel.construirHome(context.Background(), watchlist.PanelFilter{}, "/", panelForm{}, map[string]string{})
+			if err != nil {
+				t.Fatalf("construirHome: %v", err)
+			}
+			if vista.PingArchivo != caso.archivo || vista.PingAlt != caso.alt {
+				t.Fatalf("Ping = %q / %q, esperado %q / %q",
+					vista.PingArchivo, vista.PingAlt, caso.archivo, caso.alt)
+			}
+		})
+	}
+
+	store := &fakePanelStore{matchesErr: errors.New("base caída")}
+	panel := nuevoPanelTest(store, &fakePanelSyncer{})
+	vista, err := panel.construirHome(context.Background(), watchlist.PanelFilter{}, "/", panelForm{}, map[string]string{})
+	if err == nil {
+		t.Fatal("esperaba error de totales")
+	}
+	if !vista.TotalesError || vista.PingArchivo != "" || vista.PingAlt != "" {
+		t.Fatalf("error de totales: TotalError=%v Ping=%q/%q",
+			vista.TotalesError, vista.PingArchivo, vista.PingAlt)
+	}
+}
+
+func TestPanelHomeMuestraPing(t *testing.T) {
+	casos := []struct {
+		nombre  string
+		totales watchlist.MatchResult
+		archivo string
+		alt     string
+	}{
+		{"alerta", watchlist.MatchResult{Total: 1, Criticas: 1}, "ping-alerta.svg", "Ping en alerta"},
+		{"tranquilo", watchlist.MatchResult{Total: 1, Medias: 1}, "ping-tranquilo.svg", "Ping tranquilo"},
+		{"al dia", watchlist.MatchResult{}, "ping-al-dia.svg", "Ping al día"},
+	}
+	for _, caso := range casos {
+		t.Run(caso.nombre, func(t *testing.T) {
+			store := &fakePanelStore{matches: caso.totales}
+			rec := httptest.NewRecorder()
+			nuevoPanelTest(store, &fakePanelSyncer{}).Home(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+			}
+			cuerpo := rec.Body.String()
+			for _, texto := range []string{
+				`class="resumen-ping"`,
+				`src="/static/ping/` + caso.archivo + `"`,
+				`alt="` + caso.alt + `"`,
+				`width="96"`, `height="101"`,
+			} {
+				if !strings.Contains(cuerpo, texto) {
+					t.Fatalf("falta %q en el resumen: %s", texto, cuerpo)
+				}
+			}
+			if strings.Contains(cuerpo, "style=") {
+				t.Fatalf("el resumen usa estilos inline: %s", cuerpo)
+			}
+		})
+	}
+
+	store := &fakePanelStore{matchesErr: errors.New("base caída")}
+	rec := httptest.NewRecorder()
+	nuevoPanelTest(store, &fakePanelSyncer{}).Home(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, esperado 500", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), `class="resumen-ping"`) {
+		t.Fatalf("no debía mostrar ánimo con error de totales: %s", rec.Body.String())
+	}
+}
+
+func TestPanelPingIsotipo(t *testing.T) {
+	store := &fakePanelStore{
+		items:   []watchlist.Item{itemDemo()},
+		matches: watchlist.MatchResult{Total: 0},
+		detalle: watchlist.CVEDetalle{CVEID: "CVE-2026-0001", Descripcion: "demo"},
+		counts:  map[string]int{"uuid-1": 0},
+	}
+	panel := nuevoPanelTest(store, &fakePanelSyncer{})
+
+	rec := httptest.NewRecorder()
+	panel.Home(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Home status = %d: %s", rec.Code, rec.Body.String())
+	}
+	assertIsotipoCabecera(t, "Home", rec.Body.String())
+
+	rec = httptest.NewRecorder()
+	panel.Detalle(rec, httptest.NewRequest(http.MethodGet, "/cves/CVE-2026-0001", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Detalle status = %d: %s", rec.Code, rec.Body.String())
+	}
+	assertIsotipoCabecera(t, "Detalle", rec.Body.String())
+
+	req := httptest.NewRequest(http.MethodGet, "/watchlist/uuid-1/delete", nil)
+	req.SetPathValue("id", "uuid-1")
+	rec = httptest.NewRecorder()
+	panel.ConfirmarBaja(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Baja status = %d: %s", rec.Code, rec.Body.String())
+	}
+	assertIsotipoCabecera(t, "Baja", rec.Body.String())
+}
+
+func assertIsotipoCabecera(t *testing.T, vista, cuerpo string) {
+	t.Helper()
+	for _, texto := range []string{
+		`class="brand-mark"`,
+		`src="/static/ping/ping-isotipo.svg"`,
+		`alt=""`,
+		`width="28"`, `height="29"`,
+	} {
+		if !strings.Contains(cuerpo, texto) {
+			t.Fatalf("%s: falta %q del isotipo en la cabecera", vista, texto)
 		}
 	}
 }

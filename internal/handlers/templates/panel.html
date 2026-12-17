@@ -11,7 +11,10 @@
 {{end}}
 {{define "content"}}
 <section class="resumen">
-  <h1 class="display">{{if .TotalesError}}No se pudieron cargar los CVEs{{else}}{{.Total}} {{if eq .Total 1}}CVE afecta{{else}}CVEs afectan{{end}} tu stack{{end}}</h1>
+  <div class="resumen-head">
+    <h1 class="display">{{if .TotalesError}}No se pudieron cargar los CVEs{{else}}{{.Total}} {{if eq .Total 1}}CVE afecta{{else}}CVEs afectan{{end}} tu stack{{end}}</h1>
+    {{if .PingArchivo}}<img class="resumen-ping" src="/static/ping/{{.PingArchivo}}" alt="{{.PingAlt}}" width="96" height="101">{{end}}
+  </div>
   {{if not .TotalesError}}
   <div class="resumen-barra">
     <div class="barra" aria-hidden="true">
