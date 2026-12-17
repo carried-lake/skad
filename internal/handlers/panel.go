@@ -60,11 +60,12 @@ type panelFiltros struct {
 }
 
 type panelForm struct {
-	Label    string
-	Vendor   string
-	Product  string
-	Aliases  string
-	ReturnTo string
+	Label     string
+	Vendor    string
+	Product   string
+	Aliases   string
+	ReturnTo  string
+	ErrorForm bool
 }
 
 type panelItemView struct {
@@ -101,37 +102,59 @@ type panelRow struct {
 	SeveridadTexto string
 	SeveridadClase string
 	CVSS           string
+	CVSSValor      float64
 	Fecha          string
 	DetalleURL     string
 }
 
 type panelHomeView struct {
-	Title       string
-	Verdict     string
-	CSRF        string
-	Total       int
-	Criticas    int
-	Altas       int
-	Ocultos     int
-	Rows        []panelRow
-	Filtros     panelFiltros
-	NextCursor  string
-	SinceLabel  string
-	DivisorEn   int
-	Watchlist   []panelItemView
-	Scans       []panelScanView
-	Form        panelForm
-	FormErrors  map[string]string
-	Error       string
-	ErrorDetail string
-	Aviso       string
-	ReturnTo    string
+	Title           string
+	Verdict         string
+	CSRF            string
+	EsLogin         bool
+	Total           int
+	Criticas        int
+	Altas           int
+	Medias          int
+	Bajas           int
+	SinSeveridad    int
+	PctCriticas     int
+	PctAltas        int
+	PctMedias       int
+	PctBajas        int
+	Ocultos         int
+	Rows            []panelRow
+	Filtros         panelFiltros
+	FiltrosActivos  bool
+	FiltroInvalido  bool
+	TotalesError    bool
+	ResultadosCount string
+	NextCursor      string
+	NextURL         string
+	PreviousURL     string
+	SinceLabel      string
+	DivisorEn       int
+	Watchlist       []panelItemView
+	Scans           []panelScanView
+	Form            panelForm
+	FormErrors      map[string]string
+	Error           string
+	ErrorDetail     string
+	ErrorFormLink   string
+	Aviso           string
+	ReturnTo        string
 }
 
 type panelMatchView struct {
-	Label     string
-	ModoTexto string
-	CPE       string
+	Label       string
+	ModoTexto   string
+	CPE         string
+	Explicacion string
+}
+
+type panelMetricaView struct {
+	Nombre string
+	Valor  string
 }
 
 type panelDetalleView struct {
@@ -140,6 +163,7 @@ type panelDetalleView struct {
 	ErrorDetail    string
 	Aviso          string
 	CSRF           string
+	EsLogin        bool
 	NoEncontrado   bool
 	CVEID          string
 	Descripcion    string
@@ -153,6 +177,7 @@ type panelDetalleView struct {
 	Productos      []watchlist.Producto
 	ProductosExtra int
 	Matches        []panelMatchView
+	Metricas       []panelMetricaView
 }
 
 type panelBajaView struct {
@@ -161,6 +186,7 @@ type panelBajaView struct {
 	ErrorDetail string
 	Aviso       string
 	CSRF        string
+	EsLogin     bool
 	Label       string
 	ID          string
 	Matches     int
@@ -229,9 +255,13 @@ func (h *PanelHandler) CrearWatchlist(w http.ResponseWriter, r *http.Request) {
 		} else if detalle := detalleValidacion(err); detalle != "" {
 			errores["label"] = detalle
 		}
-		h.renderHome(w, r, nil, form, errores, "No se pudo agregar la etiqueta", err.Error(), "", http.StatusUnprocessableEntity, nil)
+		form.ErrorForm = true
+		mensaje := "No se pudo agregar la etiqueta: " + errores["label"]
+		h.renderHome(w, r, nil, form, errores, mensaje, err.Error(), "", http.StatusUnprocessableEntity, nil)
 	default:
-		h.renderHome(w, r, nil, form, map[string]string{}, "No se pudo guardar en la base", err.Error(), "", http.StatusInternalServerError, nil)
+		form.ErrorForm = true
+		mensaje := "No se pudo guardar en la base: " + err.Error()
+		h.renderHome(w, r, nil, form, map[string]string{}, mensaje, err.Error(), "", http.StatusInternalServerError, nil)
 	}
 }
 
@@ -287,7 +317,7 @@ func (h *PanelHandler) Detalle(w http.ResponseWriter, r *http.Request) {
 	detalle, err := h.Store.DetalleCVE(r.Context(), r.PathValue("cve_id"))
 	if errors.Is(err, watchlist.ErrNoEncontrado) {
 		vista := panelDetalleView{
-			Title: "CVE no encontrado", CVEID: strings.TrimSpace(r.PathValue("cve_id")),
+			Title: "CVE no encontrado", CVEID: strings.ToUpper(strings.TrimSpace(r.PathValue("cve_id"))),
 			Error: "CVE no encontrado", NoEncontrado: true, CSRF: csrfDe(r),
 			VolverURL: rutaRetorno(r.URL.Query().Get("return_to")),
 		}
@@ -312,20 +342,23 @@ func (h *PanelHandler) Detalle(w http.ResponseWriter, r *http.Request) {
 	}
 	matches := make([]panelMatchView, 0, len(detalle.Matches))
 	for _, match := range detalle.Matches {
+		cpe := strings.TrimSuffix(match.Vendor+"/"+match.Product, "/")
 		matches = append(matches, panelMatchView{
 			Label: match.Label, ModoTexto: modoMatchTexto(match.Mode),
-			CPE: strings.TrimSuffix(match.Vendor+"/"+match.Product, "/"),
+			CPE: cpe, Explicacion: explicacionMatch(match, cpe),
 		})
 	}
+	cveID := strings.ToUpper(detalle.CVEID)
 	vista := panelDetalleView{
-		Title: detalle.CVEID, CVEID: detalle.CVEID, Descripcion: detalle.Descripcion,
+		Title: cveID, CVEID: cveID, Descripcion: detalle.Descripcion,
 		CSRF:           csrfDe(r),
 		SeveridadTexto: severidadTexto(detalle.Severidad), SeveridadClase: severidadClase(detalle.Severidad),
 		CVSS: formatoCVSS(detalle.CVSS), CVSSVector: detalle.CVSSVector,
 		Fecha:     h.formatoFecha(detalle.Fecha),
-		NVDURL:    "https://nvd.nist.gov/vuln/detail/" + url.PathEscape(detalle.CVEID),
+		NVDURL:    "https://nvd.nist.gov/vuln/detail/" + url.PathEscape(cveID),
 		VolverURL: rutaRetorno(r.URL.Query().Get("return_to")),
 		Productos: productos, ProductosExtra: extra, Matches: matches,
+		Metricas: metricasCVSS(detalle.CVSSVector),
 	}
 	h.render(w, h.detail, "layout", vista, http.StatusOK)
 }
@@ -367,26 +400,40 @@ func (h *PanelHandler) renderHome(w http.ResponseWriter, r *http.Request, filtro
 		filtro = &watchlist.PanelFilter{}
 	}
 	if filtroErr != nil {
-		vista, _, err := h.construirHomeBase(r.Context(), *filtro, form.ReturnTo, form, formErrors)
+		vista, err := h.construirHome(r.Context(), watchlist.PanelFilter{}, form.ReturnTo, form, formErrors)
 		if err != nil {
 			errorMsg, errorDetail, status = "No pude leer la base de datos. Revisá que Postgres esté arriba y recargá.", err.Error(), http.StatusInternalServerError
-			vista = panelHomeView{
-				Title: "Panel de CVEs", Form: form, FormErrors: formErrors,
-				ReturnTo: form.ReturnTo,
+			if vista.Title == "" {
+				vista = panelHomeView{
+					Title: "Panel de CVEs", Form: form, FormErrors: formErrors,
+					ReturnTo: form.ReturnTo, TotalesError: true,
+				}
 			}
+		} else {
+			vista.FiltroInvalido = true
+			vista.ResultadosCount = ""
+			vista.NextCursor = ""
+			vista.NextURL = ""
+			vista.PreviousURL = ""
+			errorMsg, errorDetail = filtroErr.Error(), ""
 		}
 		vista.CSRF = csrfDe(r)
-		vista.Error, vista.ErrorDetail, vista.Aviso = filtroErr.Error(), "", aviso
+		vista.Error, vista.ErrorDetail, vista.Aviso = errorMsg, errorDetail, aviso
 		h.render(w, h.home, "layout", vista, status)
 		return
 	}
 	vista, err := h.construirHome(r.Context(), *filtro, form.ReturnTo, form, formErrors)
 	if err != nil {
 		errorMsg, errorDetail, status = "No pude leer la base de datos. Revisá que Postgres esté arriba y recargá.", err.Error(), http.StatusInternalServerError
-		vista = panelHomeView{
-			Title: "Panel de CVEs", Form: form, FormErrors: formErrors,
-			ReturnTo: form.ReturnTo,
+		if vista.Title == "" {
+			vista = panelHomeView{
+				Title: "Panel de CVEs", Form: form, FormErrors: formErrors,
+				ReturnTo: form.ReturnTo, TotalesError: true,
+			}
 		}
+	}
+	if form.ErrorForm {
+		vista.ErrorFormLink = "#alta"
 	}
 	vista.CSRF = csrfDe(r)
 	vista.Error, vista.ErrorDetail, vista.Aviso = errorMsg, errorDetail, aviso
@@ -463,14 +510,31 @@ func (h *PanelHandler) construirHome(ctx context.Context, filtro watchlist.Panel
 	if err != nil {
 		return panelHomeView{}, err
 	}
-	matches, err := h.Store.MatchesPanel(ctx, filtro)
+	vista.Verdict = estadoSync(ultima, h.Timezone)
+	totales, err := h.Store.MatchesPanel(ctx, watchlist.PanelFilter{})
 	if err != nil {
-		return panelHomeView{}, err
+		vista.TotalesError = true
+		return vista, err
 	}
-	vista.Total = matches.Total
-	vista.Criticas = matches.Criticas
-	vista.Altas = matches.Altas
-	vista.NextCursor = siguienteCursorPanel(matches.Items, matches.Total, filtro.Limite)
+	aplicarTotales(&vista, totales)
+	matches := totales
+	if !filtroPanelSinRestricciones(filtro) {
+		matches, err = h.Store.MatchesPanel(ctx, filtro)
+		if err != nil {
+			return vista, err
+		}
+	}
+	vista.NextCursor = siguienteCursorPanel(matches.Items, matches.Total, filtro.Limite, filtro.Cursor)
+	if vista.NextCursor != "" {
+		vista.NextURL = urlPanelPagina(vista.Filtros, vista.NextCursor)
+	}
+	if filtro.Cursor != nil {
+		anterior := ""
+		if filtro.Cursor.Anterior != nil {
+			anterior = watchlist.CodificarCursorPanel(*filtro.Cursor.Anterior)
+		}
+		vista.PreviousURL = urlPanelPagina(vista.Filtros, anterior)
+	}
 
 	rows := make([]panelRow, 0, len(matches.Items))
 	for i, item := range matches.Items {
@@ -485,19 +549,119 @@ func (h *PanelHandler) construirHome(ctx context.Context, filtro watchlist.Panel
 			vista.DivisorEn = i + 1
 		}
 		rows = append(rows, panelRow{
-			CVEID: item.CVEID, Descripcion: item.Descripcion,
+			CVEID: strings.ToUpper(item.CVEID), Descripcion: item.Descripcion,
 			Etiquetas: etiquetas, EtiquetasTitle: strings.Join(item.Labels, ", "),
 			EtiquetasExtra: extra,
 			SeveridadTexto: severidadTexto(item.Severidad), SeveridadClase: severidadClase(item.Severidad),
-			CVSS:  formatoCVSS(item.CVSS),
+			CVSS: formatoCVSS(item.CVSS), CVSSValor: valorCVSS(item.CVSS),
 			Fecha: h.formatoFecha(item.Fecha),
 			DetalleURL: "/cves/" + url.PathEscape(item.CVEID) +
 				"?return_to=" + url.QueryEscape(returnTo),
 		})
 	}
 	vista.Rows = rows
-	vista.Verdict = veredicto(matches, ultima, h.Timezone)
+	vista.FiltrosActivos = filtrosPanelActivos(vista.Filtros)
+	vista.ResultadosCount = textoResultados(len(rows), matches.Total, inicioPaginaPanel(filtro), vista.Filtros)
 	return vista, nil
+}
+
+func aplicarTotales(vista *panelHomeView, totales watchlist.MatchResult) {
+	vista.Total = totales.Total
+	vista.Criticas = totales.Criticas
+	vista.Altas = totales.Altas
+	vista.Medias = totales.Medias
+	vista.Bajas = totales.Bajas
+	vista.SinSeveridad = totales.SinSeveridad
+	vista.PctCriticas, vista.PctAltas, vista.PctMedias, vista.PctBajas =
+		porcentajesSeveridad(totales)
+}
+
+func filtroPanelSinRestricciones(filtro watchlist.PanelFilter) bool {
+	return filtro.Severidad == "" && filtro.Desde == nil && filtro.Hasta == nil && filtro.Cursor == nil
+}
+
+func filtrosPanelActivos(filtros panelFiltros) bool {
+	return filtros.Severidad != "" || filtros.Desde != "" || filtros.Hasta != ""
+}
+
+func textoResultados(mostrados, filtrados, inicio int, filtros panelFiltros) string {
+	var texto string
+	if inicio > 1 && mostrados > 0 {
+		fin := inicio + mostrados - 1
+		texto = fmt.Sprintf("Mostrando %d a %d de %d", inicio, fin, filtrados)
+	} else {
+		texto = fmt.Sprintf("Mostrando %d de %d", mostrados, filtrados)
+	}
+	partes := descripcionFiltros(filtros)
+	if len(partes) == 0 {
+		return texto
+	}
+	return texto + " · " + strings.Join(partes, " · ")
+}
+
+func inicioPaginaPanel(filtro watchlist.PanelFilter) int {
+	if filtro.Cursor == nil {
+		return 1
+	}
+	offset := filtro.Cursor.Offset
+	if offset <= 0 {
+		offset = filtro.Limite
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	return offset + 1
+}
+
+func urlPanelPagina(filtros panelFiltros, cursor string) string {
+	partes := make([]string, 0, 4)
+	if filtros.Severidad != "" {
+		partes = append(partes, "severidad="+url.QueryEscape(filtros.Severidad))
+	}
+	if filtros.Desde != "" {
+		partes = append(partes, "desde="+url.QueryEscape(filtros.Desde))
+	}
+	if filtros.Hasta != "" {
+		partes = append(partes, "hasta="+url.QueryEscape(filtros.Hasta))
+	}
+	if cursor != "" {
+		partes = append(partes, "cursor="+url.QueryEscape(cursor))
+	}
+	if len(partes) == 0 {
+		return "/#cves"
+	}
+	return "/?" + strings.Join(partes, "&") + "#cves"
+}
+
+func descripcionFiltros(filtros panelFiltros) []string {
+	partes := make([]string, 0, 3)
+	if filtros.Severidad != "" {
+		partes = append(partes, severidadFiltroTexto(filtros.Severidad))
+	}
+	switch {
+	case filtros.Desde != "" && filtros.Hasta != "":
+		partes = append(partes, filtros.Desde+" a "+filtros.Hasta)
+	case filtros.Desde != "":
+		partes = append(partes, "desde "+filtros.Desde)
+	case filtros.Hasta != "":
+		partes = append(partes, "hasta "+filtros.Hasta)
+	}
+	return partes
+}
+
+func severidadFiltroTexto(severidad string) string {
+	switch strings.ToUpper(strings.TrimSpace(severidad)) {
+	case "CRITICAL":
+		return "críticas"
+	case "HIGH":
+		return "altas"
+	case "MEDIUM":
+		return "medias"
+	case "LOW":
+		return "bajas"
+	default:
+		return strings.ToLower(strings.TrimSpace(severidad))
+	}
 }
 
 func (h *PanelHandler) construirEscaneos(ctx context.Context, resumenes []ingest.ScanSummary) ([]panelScanView, error) {
@@ -624,40 +788,45 @@ func (h *PanelHandler) render(w http.ResponseWriter, tmpl *template.Template, no
 	}
 }
 
-func siguienteCursorPanel(items []watchlist.CVEMatch, total, limite int) string {
+func siguienteCursorPanel(items []watchlist.CVEMatch, total, limite int, actual *watchlist.PanelCursor) string {
 	if len(items) == 0 || len(items) < limite || len(items) >= total {
 		return ""
 	}
 	ultima := items[len(items)-1]
-	return watchlist.CodificarCursorPanel(watchlist.PanelCursor{
+	offset := 0
+	if actual != nil {
+		offset = actual.Offset
+		if offset <= 0 {
+			offset = limite
+		}
+	}
+	siguiente := watchlist.PanelCursor{
 		Rank: watchlist.RangoSeveridad(ultima.Severidad), Fecha: ultima.Fecha,
 		FechaNula: ultima.Fecha == nil, CVEID: ultima.CVEID,
-	})
+		Offset: offset + len(items),
+	}
+	if actual != nil {
+		anterior := *actual
+		siguiente.Anterior = &anterior
+	}
+	return watchlist.CodificarCursorPanel(siguiente)
 }
 
-func veredicto(matches watchlist.MatchResult, ultima *watchlist.SyncRun, tz *time.Location) string {
-	partes := []string{}
-	if matches.Total == 0 {
-		partes = append(partes, "No hay CVEs que coincidan")
-	} else {
-		partes = append(partes, fmt.Sprintf("%d CVEs · %d críticas · %d altas",
-			matches.Total, matches.Criticas, matches.Altas))
-	}
+func estadoSync(ultima *watchlist.SyncRun, tz *time.Location) string {
 	ahora := time.Now()
 	switch {
 	case ultima == nil:
-		partes = append(partes, "Nunca se sincronizó")
+		return "Nunca se sincronizó"
 	case ultima.FinishedAt == nil && time.Since(ultima.StartedAt) < time.Hour:
-		partes = append(partes, "Sync en curso")
+		return "Sync en curso"
 	case ultima.FinishedAt == nil:
-		partes = append(partes, "La última sync quedó incompleta "+edadRelativa(ahora.Sub(ultima.StartedAt), tz))
+		return "La última sync quedó incompleta " + edadRelativa(ahora.Sub(ultima.StartedAt), tz)
 	case ultima.Status == "ok":
-		partes = append(partes, fmt.Sprintf("Última sync %s · %d CVEs",
-			edadRelativa(ahora.Sub(ultima.StartedAt), tz), ultima.Items))
+		return fmt.Sprintf("Última sync %s · %d CVEs",
+			edadRelativa(ahora.Sub(ultima.StartedAt), tz), ultima.Items)
 	default:
-		partes = append(partes, "La última sync falló "+edadRelativa(ahora.Sub(ultima.StartedAt), tz))
+		return "La última sync falló " + edadRelativa(ahora.Sub(ultima.StartedAt), tz)
 	}
-	return strings.Join(partes, " · ")
 }
 
 func edadRelativa(d time.Duration, _ *time.Location) string {
@@ -676,15 +845,15 @@ func edadRelativa(d time.Duration, _ *time.Location) string {
 func severidadTexto(severidad string) string {
 	switch strings.ToUpper(strings.TrimSpace(severidad)) {
 	case "CRITICAL":
-		return "CRÍTICA"
+		return "Crítica"
 	case "HIGH":
-		return "ALTA"
+		return "Alta"
 	case "MEDIUM":
-		return "MEDIA"
+		return "Media"
 	case "LOW":
-		return "BAJA"
+		return "Baja"
 	default:
-		return "SIN DATOS"
+		return "Sin datos"
 	}
 }
 
@@ -721,6 +890,101 @@ func formatoCVSS(score *float64) string {
 		return "—"
 	}
 	return fmt.Sprintf("%.1f", *score)
+}
+
+func valorCVSS(score *float64) float64 {
+	if score == nil {
+		return 0
+	}
+	if *score < 0 {
+		return 0
+	}
+	if *score > 10 {
+		return 10
+	}
+	return *score
+}
+
+func porcentajesSeveridad(matches watchlist.MatchResult) (int, int, int, int) {
+	total := matches.Total
+	if total <= 0 {
+		total = matches.Criticas + matches.Altas + matches.Medias + matches.Bajas + matches.SinSeveridad
+	}
+	if total <= 0 {
+		return 0, 0, 0, 0
+	}
+	return porcentajeParte(matches.Criticas, total),
+		porcentajeParte(matches.Altas, total),
+		porcentajeParte(matches.Medias, total),
+		porcentajeParte(matches.Bajas, total)
+}
+
+func porcentajeParte(parte, total int) int {
+	if parte <= 0 || total <= 0 {
+		return 0
+	}
+	pct := (parte*100 + total/2) / total
+	if pct < 1 {
+		return 1
+	}
+	return pct
+}
+
+func explicacionMatch(match watchlist.Match, cpe string) string {
+	switch match.Mode {
+	case watchlist.ModoExact:
+		return fmt.Sprintf("Tu etiqueta %s tiene coincidencia exacta con %s.", match.Label, cpe)
+	case watchlist.ModoVendor:
+		return fmt.Sprintf("Tu etiqueta %s coincide con todo el vendor %s.", match.Label, cpe)
+	case watchlist.ModoAlias:
+		if match.Alias != "" {
+			return fmt.Sprintf("Tu etiqueta %s coincide por alias %s con %s.",
+				match.Label, match.Alias, cpe)
+		}
+		return fmt.Sprintf("Tu etiqueta %s coincide por alias con %s.", match.Label, cpe)
+	default:
+		return fmt.Sprintf("Tu etiqueta %s coincide con %s.", match.Label, cpe)
+	}
+}
+
+var definicionesMetricasCVSS = []struct {
+	clave   string
+	nombre  string
+	valores map[string]string
+}{
+	{"AV", "Vector de ataque", map[string]string{"N": "Red", "A": "Adyacente", "L": "Local", "P": "Físico"}},
+	{"AC", "Complejidad", map[string]string{"L": "Baja", "H": "Alta"}},
+	{"PR", "Privilegios", map[string]string{"N": "Ninguno", "L": "Bajo", "H": "Alto"}},
+	{"UI", "Interacción del usuario", map[string]string{"N": "Ninguna", "R": "Requerida"}},
+	{"S", "Alcance", map[string]string{"U": "Sin cambios", "C": "Cambia"}},
+	{"C", "Confidencialidad", map[string]string{"N": "Nula", "L": "Baja", "H": "Alta"}},
+	{"I", "Integridad", map[string]string{"N": "Nula", "L": "Baja", "H": "Alta"}},
+	{"A", "Disponibilidad", map[string]string{"N": "Nula", "L": "Baja", "H": "Alta"}},
+}
+
+func metricasCVSS(vector string) []panelMetricaView {
+	valores := make(map[string]string)
+	for _, parte := range strings.Split(strings.TrimSpace(vector), "/") {
+		clave, valor, ok := strings.Cut(parte, ":")
+		if !ok {
+			continue
+		}
+		valores[strings.ToUpper(strings.TrimSpace(clave))] =
+			strings.ToUpper(strings.TrimSpace(valor))
+	}
+	resultado := make([]panelMetricaView, 0, len(definicionesMetricasCVSS))
+	for _, definicion := range definicionesMetricasCVSS {
+		valor, ok := valores[definicion.clave]
+		if !ok {
+			continue
+		}
+		texto, ok := definicion.valores[valor]
+		if !ok {
+			continue
+		}
+		resultado = append(resultado, panelMetricaView{Nombre: definicion.nombre, Valor: texto})
+	}
+	return resultado
 }
 
 // rutaRetorno acepta solo rutas relativas del mismo origen. Cualquier intento

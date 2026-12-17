@@ -15,7 +15,8 @@ import (
 func filasPanel() *pgxmock.Rows {
 	return pgxmock.NewRows([]string{
 		"cve_id", "descripcion", "severidad", "fecha_publicacion",
-		"cvss_score", "matches", "total", "criticas", "altas",
+		"cvss_score", "matches", "total", "criticas", "altas", "medias", "bajas",
+		"sin_severidad",
 	})
 }
 

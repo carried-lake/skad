@@ -1,51 +1,68 @@
 {{define "content"}}
 {{if .NoEncontrado}}
 <article class="detalle">
-  <p><a href="{{.VolverURL}}">← Volver al panel</a></p>
-  <h1>CVE no encontrado</h1>
+  <p><a class="back-link" href="{{.VolverURL}}">← Volver al panel</a></p>
+  <h1 class="display">CVE no encontrado</h1>
   <p class="vacio">No se encontró el CVE <span class="mono">{{.CVEID}}</span>.</p>
 </article>
 {{else}}
 <article class="detalle">
-  <p><a href="{{.VolverURL}}">← Volver al panel</a></p>
-  <h1 class="mono">{{.CVEID}}</h1>
-  <p class="meta">
-    <span class="sev {{.SeveridadClase}}">{{.SeveridadTexto}}</span>
-    <span class="mono">CVSS {{.CVSS}}</span>
-    <span class="mono">{{.Fecha}}</span>
-  </p>
-  {{if .CVSSVector}}<p class="mono vector">{{.CVSSVector}}</p>{{end}}
+  <section class="detalle-head">
+    <a class="back-link" href="{{.VolverURL}}">← Volver al panel</a>
+    <h1 class="display display-cve">{{.CVEID}}</h1>
+    <div class="detalle-meta">
+      <span class="sev {{.SeveridadClase}}">{{.SeveridadTexto}}</span>
+      <span>CVSS {{.CVSS}}</span>
+      <span class="muted">{{.Fecha}}</span>
+    </div>
+  </section>
 
-  <h2>Por qué está en tu panel</h2>
-  {{if .Matches}}
-  <table>
-    <caption>Coincidencias con tu watchlist</caption>
-    <thead>
-      <tr><th scope="col">Etiqueta</th><th scope="col">Cómo coincidió</th><th scope="col">Coincidió con</th></tr>
-    </thead>
-    <tbody>
-      {{range .Matches}}
-      <tr><td>{{.Label}}</td><td>{{.ModoTexto}}</td><td class="mono">{{.CPE}}</td></tr>
-      {{end}}
-    </tbody>
-  </table>
-  {{else}}
-  <p class="vacio">Este CVE no coincide con ninguna etiqueta de tu stack.</p>
-  {{end}}
+  <div class="detalle-columnas">
+    <div class="detalle-main">
+      <section>
+        <h2 class="section-title">Descripción</h2>
+        <p class="descripcion">{{.Descripcion}}</p>
+      </section>
 
-  <h2>Productos afectados</h2>
-  {{if .Productos}}
-  <ul class="productos">
-    {{range .Productos}}<li class="mono">{{.Vendor}}/{{.Product}}{{if .CPE}} · {{.CPE}}{{end}}</li>{{end}}
-  </ul>
-  {{if .ProductosExtra}}<p class="nota">y {{.ProductosExtra}} productos más.</p>{{end}}
-  {{else}}
-  <p class="vacio">Este CVE no tiene productos identificados.</p>
-  {{end}}
+      <section>
+        <h2 class="section-title">Por qué está en tu panel</h2>
+        {{if .Matches}}
+          {{range .Matches}}<p class="match-text">{{.Explicacion}}</p>{{end}}
+        {{else}}
+          <p class="vacio">Este CVE no coincide con ninguna etiqueta de tu stack.</p>
+        {{end}}
+      </section>
 
-  <h2>Descripción</h2>
-  <p class="descripcion">{{.Descripcion}}</p>
-  <p><a href="{{.NVDURL}}" rel="noopener">Ver en NVD</a></p>
+      <section>
+        <h2 class="section-title">Productos afectados</h2>
+        {{if .Productos}}
+        <ul class="productos">
+          {{range .Productos}}<li class="mono">{{.Vendor}}/{{.Product}}{{if .CPE}}<span class="cpe"> · {{.CPE}}</span>{{end}}</li>{{end}}
+        </ul>
+        {{if .ProductosExtra}}<p class="nota">y {{.ProductosExtra}} productos más.</p>{{end}}
+        {{else}}
+        <p class="vacio">Este CVE no tiene productos identificados.</p>
+        {{end}}
+      </section>
+
+      <a class="p detalle-nvd" href="{{.NVDURL}}" rel="noopener">Ver en NVD</a>
+    </div>
+
+    {{if .Metricas}}
+    <section class="detalle-side">
+      <h2 class="section-title">Cómo se explota</h2>
+      <dl class="metricas">
+        {{range .Metricas}}<div class="metrica"><dt>{{.Nombre}}</dt><dd>{{.Valor}}</dd></div>{{end}}
+      </dl>
+      {{if .CVSSVector}}<p class="vector">{{.CVSSVector}}</p>{{end}}
+    </section>
+    {{else if .CVSSVector}}
+    <section class="detalle-side">
+      <h2 class="section-title">Vector CVSS</h2>
+      <p class="vector">{{.CVSSVector}}</p>
+    </section>
+    {{end}}
+  </div>
 </article>
 {{end}}
 {{end}}

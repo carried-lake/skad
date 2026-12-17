@@ -26,10 +26,12 @@ type PanelFilter struct {
 // PanelCursor continúa el orden (ranking de severidad, fecha, cve_id). La
 // fecha nula se distingue de una fecha ausente con FechaNula.
 type PanelCursor struct {
-	Rank      int        `json:"r"`
-	Fecha     *time.Time `json:"f,omitempty"`
-	FechaNula bool       `json:"fn,omitempty"`
-	CVEID     string     `json:"id"`
+	Rank      int          `json:"r"`
+	Fecha     *time.Time   `json:"f,omitempty"`
+	FechaNula bool         `json:"fn,omitempty"`
+	CVEID     string       `json:"id"`
+	Offset    int          `json:"o,omitempty"`
+	Anterior  *PanelCursor `json:"a,omitempty"`
 }
 
 type Producto struct {

@@ -1,12 +1,14 @@
 {{define "content"}}
 <section class="login">
-  <h1>Entrar al panel</h1>
-  <p>Usá la API key configurada en el servidor.</p>
-  <form method="post" action="/login">
+  <h1 class="display login-title"><span class="rise rise-1">Entrar</span> <span class="rise rise-2">al</span> <span class="rise rise-3">panel</span></h1>
+  <p class="login-lead rise rise-4">Usá la API key configurada en el servidor.</p>
+  <form class="login-form rise rise-5" method="post" action="/login">
     <input type="hidden" name="return_to" value="{{.ReturnTo}}">
     <label for="clave">Clave</label>
-    <input id="clave" name="clave" type="password" autocomplete="current-password" required autofocus>
-    <button type="submit">Entrar</button>
+    <div class="login-row">
+      <input id="clave" name="clave" type="password" autocomplete="current-password" required autofocus>
+      <button class="p" type="submit">Entrar</button>
+    </div>
   </form>
 </section>
 {{end}}

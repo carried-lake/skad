@@ -7,12 +7,14 @@
   <link rel="stylesheet" href="/static/panel.css">
 </head>
 <body>
+<div class="shell{{if .EsLogin}} shell-login{{end}}">
   <header class="top">
-    <a href="/">Panel de CVEs</a>
+    <a class="brand" href="/">Panel de CVEs</a>
+    {{block "header-extra" .}}{{end}}
     {{if .CSRF}}
     <form class="logout" method="post" action="/logout">
       <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-      <button type="submit">Salir</button>
+      <button class="link-button" type="submit">Salir</button>
     </form>
     {{end}}
   </header>
@@ -21,11 +23,13 @@
     <div class="banner" role="alert">
       <p>{{.Error}}</p>
       {{if .ErrorDetail}}<details><summary>Detalle técnico</summary><pre>{{.ErrorDetail}}</pre></details>{{end}}
+      {{block "error-extra" .}}{{end}}
       <p><a href="/">Recargar</a></p>
     </div>
     {{end}}
     {{if .Aviso}}<p class="aviso" role="status">{{.Aviso}}</p>{{end}}
     {{template "content" .}}
   </main>
+</div>
 </body>
 </html>{{end}}

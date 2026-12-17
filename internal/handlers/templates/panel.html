@@ -1,36 +1,71 @@
+{{define "header-extra"}}
+<span class="sync-status">{{.Verdict}}</span>
+<form class="sync-form" method="post" action="/panel/sync">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <input type="hidden" name="return_to" value="{{.ReturnTo}}">
+  <button class="g" type="submit" title="La sincronización de CVEs puede tardar varios minutos; al terminar volvés al panel con el resultado.">Sincronizar ahora</button>
+</form>
+{{end}}
+{{define "error-extra"}}
+{{if .ErrorFormLink}}<p><a href="{{.ErrorFormLink}}">Ir al formulario</a></p>{{end}}
+{{end}}
 {{define "content"}}
-<section class="verdict">
-  <h1>Panel de CVEs</h1>
-  <p id="verdict">{{.Verdict}}</p>
-  <form class="filtros" method="get" action="/">
-    <label for="severidad">Severidad</label>
-    <select id="severidad" name="severidad">
-      <option value="" {{if eq .Filtros.Severidad ""}}selected{{end}}>Todas</option>
-      <option value="CRITICAL" {{if eq .Filtros.Severidad "CRITICAL"}}selected{{end}}>Crítica</option>
-      <option value="HIGH" {{if eq .Filtros.Severidad "HIGH"}}selected{{end}}>Alta</option>
-      <option value="MEDIUM" {{if eq .Filtros.Severidad "MEDIUM"}}selected{{end}}>Media</option>
-      <option value="LOW" {{if eq .Filtros.Severidad "LOW"}}selected{{end}}>Baja</option>
-    </select>
-    <label for="desde">Desde</label>
-    <input id="desde" name="desde" type="date" value="{{.Filtros.Desde}}">
-    <label for="hasta">Hasta</label>
-    <input id="hasta" name="hasta" type="date" value="{{.Filtros.Hasta}}">
-    <button type="submit">Filtrar</button>
-  </form>
+<section class="resumen">
+  <h1 class="display">{{if .TotalesError}}No se pudieron cargar los CVEs{{else}}{{.Total}} {{if eq .Total 1}}CVE afecta{{else}}CVEs afectan{{end}} tu stack{{end}}</h1>
+  {{if not .TotalesError}}
+  <div class="resumen-barra">
+    <div class="barra" aria-hidden="true">
+      <table class="barra-track"><tr>
+        {{if .PctCriticas}}<td colspan="{{.PctCriticas}}" class="barra-critical"></td>{{end}}
+        {{if .PctAltas}}<td colspan="{{.PctAltas}}" class="barra-high"></td>{{end}}
+        {{if .PctMedias}}<td colspan="{{.PctMedias}}" class="barra-medium"></td>{{end}}
+        {{if .PctBajas}}<td colspan="{{.PctBajas}}" class="barra-low"></td>{{end}}
+      </tr></table>
+    </div>
+    <nav class="severidades" aria-label="Filtrar por severidad">
+      <a class="severidad-link{{if eq .Filtros.Severidad ""}} activo{{end}}" href="/{{if or .Filtros.Desde .Filtros.Hasta}}?{{if .Filtros.Desde}}desde={{.Filtros.Desde | urlquery}}{{if .Filtros.Hasta}}&amp;{{end}}{{end}}{{if .Filtros.Hasta}}hasta={{.Filtros.Hasta | urlquery}}{{end}}{{end}}#cves"{{if eq .Filtros.Severidad ""}} aria-current="true"{{end}}>
+        <span class="severidad-num">{{.Total}}</span>
+        <span class="severidad-label">todas</span>
+      </a>
+      <a class="severidad-link{{if eq .Filtros.Severidad "CRITICAL"}} activo{{end}}" href="/?severidad=CRITICAL{{if .Filtros.Desde}}&amp;desde={{.Filtros.Desde | urlquery}}{{end}}{{if .Filtros.Hasta}}&amp;hasta={{.Filtros.Hasta | urlquery}}{{end}}#cves"{{if eq .Filtros.Severidad "CRITICAL"}} aria-current="true"{{end}}>
+        <span class="severidad-num">{{.Criticas}}</span>
+        <span class="severidad-label"><span class="punto punto-critical" aria-hidden="true"></span>críticas</span>
+      </a>
+      <a class="severidad-link{{if eq .Filtros.Severidad "HIGH"}} activo{{end}}" href="/?severidad=HIGH{{if .Filtros.Desde}}&amp;desde={{.Filtros.Desde | urlquery}}{{end}}{{if .Filtros.Hasta}}&amp;hasta={{.Filtros.Hasta | urlquery}}{{end}}#cves"{{if eq .Filtros.Severidad "HIGH"}} aria-current="true"{{end}}>
+        <span class="severidad-num">{{.Altas}}</span>
+        <span class="severidad-label"><span class="punto punto-high" aria-hidden="true"></span>altas</span>
+      </a>
+      <a class="severidad-link{{if eq .Filtros.Severidad "MEDIUM"}} activo{{end}}" href="/?severidad=MEDIUM{{if .Filtros.Desde}}&amp;desde={{.Filtros.Desde | urlquery}}{{end}}{{if .Filtros.Hasta}}&amp;hasta={{.Filtros.Hasta | urlquery}}{{end}}#cves"{{if eq .Filtros.Severidad "MEDIUM"}} aria-current="true"{{end}}>
+        <span class="severidad-num">{{.Medias}}</span>
+        <span class="severidad-label"><span class="punto punto-medium" aria-hidden="true"></span>medias</span>
+      </a>
+      <a class="severidad-link{{if eq .Filtros.Severidad "LOW"}} activo{{end}}" href="/?severidad=LOW{{if .Filtros.Desde}}&amp;desde={{.Filtros.Desde | urlquery}}{{end}}{{if .Filtros.Hasta}}&amp;hasta={{.Filtros.Hasta | urlquery}}{{end}}#cves"{{if eq .Filtros.Severidad "LOW"}} aria-current="true"{{end}}>
+        <span class="severidad-num">{{.Bajas}}</span>
+        <span class="severidad-label"><span class="punto punto-low" aria-hidden="true"></span>bajas</span>
+      </a>
+      {{if .SinSeveridad}}
+      <span class="severidad-link">
+        <span class="severidad-num">{{.SinSeveridad}}</span>
+        <span class="severidad-label"><span class="punto punto-none" aria-hidden="true"></span>sin severidad</span>
+      </span>
+      {{end}}
+    </nav>
+  </div>
+  {{end}}
 </section>
 
-<div class="columnas">
-  <aside class="stack">
-    <h2>Tu stack</h2>
+<div class="layout">
+  <aside id="tu-stack" class="sidebar">
+    <h2 class="section-title">Tu stack</h2>
     {{if .Watchlist}}
     <ul class="watchlist">
       {{range .Watchlist}}
-      <li>
-        <span class="etiqueta">{{.Label}}</span>
-        <span class="modo">{{.ModeTexto}}</span>
-        <span class="origen {{if .EsScan}}scan{{else}}manual{{end}}">{{.OriginTexto}}</span>
-        <span class="conteo">{{.Matches}} CVEs</span>
-        {{if not .EsScan}}<a href="{{.BajaURL}}">Quitar</a>{{end}}
+      <li class="watchlist-item">
+        <span class="watchlist-label">{{.Label}}</span>
+        <span class="watchlist-count">{{.Matches}} CVEs</span>
+        <span class="watchlist-mode">{{.ModeTexto}}</span>
+        <span class="watchlist-origin {{if .EsScan}}scan{{else}}manual{{end}}">{{.OriginTexto}}</span>
+        {{if not .EsScan}}<a class="watchlist-remove" href="{{.BajaURL}}" aria-label="Quitar {{.Label}}">Quitar</a>{{end}}
       </li>
       {{end}}
     </ul>
@@ -38,30 +73,27 @@
     <p class="vacio">Agregá PHP, Apache o PostgreSQL para empezar.</p>
     {{end}}
 
-    <form class="alta" method="post" action="/watchlist">
-      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-      <input type="hidden" name="return_to" value="{{.ReturnTo}}">
-      <label for="label">Etiqueta</label>
-      <input id="label" name="label" value="{{.Form.Label}}" required aria-invalid="{{if .FormErrors.label}}true{{else}}false{{end}}" {{if .FormErrors.label}}aria-describedby="error-label"{{end}}>
-      {{if .FormErrors.label}}<p class="campo-error" id="error-label">{{.FormErrors.label}}</p>{{end}}
-      <label for="vendor">Vendor</label>
-      <input id="vendor" name="vendor" value="{{.Form.Vendor}}">
-      <label for="product">Product</label>
-      <input id="product" name="product" value="{{.Form.Product}}">
-      <label for="aliases">Aliases (separados por coma)</label>
-      <input id="aliases" name="aliases" value="{{.Form.Aliases}}">
-      <button type="submit">Agregar</button>
-    </form>
+    <details id="alta" class="alta"{{if .FormErrors}} open{{end}}>
+      <summary class="g">Agregar etiqueta</summary>
+      <form class="alta-form" method="post" action="/watchlist">
+        <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+        <input type="hidden" name="return_to" value="{{.ReturnTo}}">
+        <div class="campo">
+          <label for="label">Etiqueta</label>
+          <input id="label" name="label" value="{{.Form.Label}}" required aria-invalid="{{if .FormErrors.label}}true{{else}}false{{end}}" {{if .FormErrors.label}}aria-describedby="error-label"{{end}}>
+          {{if .FormErrors.label}}<p class="campo-error" id="error-label">{{.FormErrors.label}}</p>{{end}}
+        </div>
+        <div class="campo"><label for="vendor">Vendor</label><input id="vendor" name="vendor" value="{{.Form.Vendor}}"></div>
+        <div class="campo"><label for="product">Product</label><input id="product" name="product" value="{{.Form.Product}}"></div>
+        <div class="campo"><label for="aliases">Aliases (separados por coma)</label><input id="aliases" name="aliases" value="{{.Form.Aliases}}"></div>
+        <button class="p" type="submit">Agregar</button>
+      </form>
+    </details>
 
-    <form method="post" action="/panel/sync">
-      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-      <input type="hidden" name="return_to" value="{{.ReturnTo}}">
-      <button type="submit">Sincronizar ahora</button>
-    </form>
-    <p class="nota">La sincronización de CVEs puede tardar varios minutos; al terminar volvés al panel con el resultado.</p>
+    <p class="nota sync-note">La sincronización de CVEs puede tardar varios minutos; al terminar volvés al panel con el resultado.</p>
 
     <section class="escaneos">
-      <h2>Escaneos</h2>
+      <h2 class="section-title">Escaneos</h2>
       {{if .Scans}}
       <ul class="hosts">
         {{range .Scans}}
@@ -83,47 +115,69 @@
     </section>
   </aside>
 
-  <section class="resultados">
-    <h2>CVEs que te afectan</h2>
-    {{if .Rows}}
-    <table>
-      <caption>Mostrando {{len .Rows}} de {{.Total}} CVEs</caption>
-      <thead>
-        <tr>
-          <th scope="col">CVE</th>
-          <th scope="col">Etiquetas</th>
-          <th scope="col">Severidad</th>
-          <th scope="col">CVSS</th>
-          <th scope="col">Fecha</th>
-        </tr>
-      </thead>
-      <tbody>
-        {{range $i, $fila := .Rows}}
-        {{if and $.SinceLabel (eq $.DivisorEn (add $i 1))}}
-        <tr class="divisor"><td colspan="5">Nuevas desde el {{$.SinceLabel}}</td></tr>
-        {{end}}
-        <tr>
-          <td class="mono"><a href="{{$fila.DetalleURL}}">{{$fila.CVEID}}</a></td>
-          <td class="etiquetas" title="{{$fila.EtiquetasTitle}}">
-            {{range $fila.Etiquetas}}<span class="chip">{{.}}</span>{{end}}
-            {{if $fila.EtiquetasExtra}}<span class="chip mas">+{{$fila.EtiquetasExtra}}</span>{{end}}
-          </td>
-          <td><span class="sev {{$fila.SeveridadClase}}">{{$fila.SeveridadTexto}}</span></td>
-          <td class="mono">{{$fila.CVSS}}</td>
-          <td class="mono">{{$fila.Fecha}}</td>
-        </tr>
-        {{end}}
-      </tbody>
-    </table>
-    {{if .NextCursor}}
-    <p class="ver-mas">
-      <a href="/?severidad={{.Filtros.Severidad | urlquery}}&amp;desde={{.Filtros.Desde | urlquery}}&amp;hasta={{.Filtros.Hasta | urlquery}}&amp;cursor={{.NextCursor | urlquery}}">Ver más</a>
-    </p>
-    {{end}}
+  <section id="cves" class="resultados">
+    <div class="resultados-head">
+      <div>
+        <h2 class="section-title">CVEs que te afectan</h2>
+        {{if .ResultadosCount}}<p class="resultados-count">{{.ResultadosCount}}</p>{{end}}
+        <a class="quitar-filtros ir-stack" href="#tu-stack">Ir a tu stack</a>
+        {{if .FiltrosActivos}}<a class="quitar-filtros" href="/#cves">Quitar filtros</a>{{end}}
+      </div>
+      <form class="filtros" method="get" action="/#cves">
+        <input type="hidden" name="severidad" value="{{.Filtros.Severidad}}">
+        <div class="campo"><label for="desde">Desde</label><input id="desde" name="desde" type="date" value="{{.Filtros.Desde}}"></div>
+        <div class="campo"><label for="hasta">Hasta</label><input id="hasta" name="hasta" type="date" value="{{.Filtros.Hasta}}"></div>
+        <button class="g" type="submit">Filtrar</button>
+      </form>
+    </div>
+    {{if .FiltroInvalido}}
+    <p class="vacio">Corregí el filtro para ver la lista.</p>
+    {{else if .Rows}}
+    <div class="tabla-wrap">
+      <table class="tabla-cves">
+        <caption class="sr-only">CVEs que te afectan</caption>
+        <thead>
+          <tr>
+            <th scope="col">CVE</th>
+            <th scope="col">Severidad</th>
+            <th scope="col">CVSS</th>
+            <th scope="col">Etiqueta</th>
+            <th scope="col">Fecha</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range $i, $fila := .Rows}}
+          {{if and $.SinceLabel (eq $.DivisorEn (add $i 1))}}
+          <tr class="divisor"><td colspan="5">Nuevas desde el {{$.SinceLabel}}</td></tr>
+          {{end}}
+          <tr>
+            <th scope="row"><a class="cve-link" href="{{$fila.DetalleURL}}">{{$fila.CVEID}}</a></th>
+            <td><span class="sev {{$fila.SeveridadClase}}">{{$fila.SeveridadTexto}}</span></td>
+            <td>
+              <span class="cvss-cell">
+                <span class="cvss-num">{{$fila.CVSS}}</span>
+                <progress class="cvss-bar" max="10" value="{{$fila.CVSSValor}}" aria-label="CVSS {{$fila.CVSS}}"></progress>
+              </span>
+            </td>
+            <td class="etiquetas" title="{{$fila.EtiquetasTitle}}">
+              {{range $j, $etiqueta := $fila.Etiquetas}}{{if $j}}, {{end}}{{$etiqueta}}{{end}}{{if $fila.EtiquetasExtra}} <span class="mas">+{{$fila.EtiquetasExtra}}</span>{{end}}
+            </td>
+            <td class="fecha">{{$fila.Fecha}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else if .Total}}
+    <p class="vacio">Ningún CVE coincide con el filtro.</p>
     {{else}}
     <p class="vacio">No hay CVEs que matcheen tu stack. Revisá tus etiquetas.</p>
     {{end}}
-    {{if .Ocultos}}<p class="nota">{{.Ocultos}} CVEs no tienen datos de producto y no pueden matchear.</p>{{end}}
+    <div class="resultados-foot">
+      {{if .PreviousURL}}<a class="g" href="{{.PreviousURL}}">Anterior</a>{{end}}
+      {{if .NextURL}}<a class="g" href="{{.NextURL}}">Ver más</a>{{end}}
+      {{if .Ocultos}}<p class="nota">{{.Ocultos}} CVEs no tienen datos de producto y no pueden matchear.</p>{{end}}
+    </div>
   </section>
 </div>
 {{end}}

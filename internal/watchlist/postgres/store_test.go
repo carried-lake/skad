@@ -124,8 +124,10 @@ func TestMatchesUnaFilaPorCVE(t *testing.T) {
 		WithArgs(100).
 		WillReturnRows(pgxmock.NewRows([]string{
 			"cve_id", "descripcion", "severidad", "fecha_publicacion",
-			"cvss_score", "matches", "total", "criticas", "altas",
-		}).AddRow("CVE-2026-0001", "demo", "HIGH", nil, nil, matches, int64(1), int64(0), int64(0)))
+			"cvss_score", "matches", "total", "criticas", "altas", "medias", "bajas",
+			"sin_severidad",
+		}).AddRow("CVE-2026-0001", "demo", "HIGH", nil, nil, matches,
+			int64(1), int64(0), int64(1), int64(0), int64(0), int64(0)))
 
 	res, err := New(mock).Matches(context.Background())
 	if err != nil {
@@ -150,12 +152,13 @@ func TestMatchesOrdenYTotal(t *testing.T) {
 		WithArgs(100).
 		WillReturnRows(pgxmock.NewRows([]string{
 			"cve_id", "descripcion", "severidad", "fecha_publicacion",
-			"cvss_score", "matches", "total", "criticas", "altas",
+			"cvss_score", "matches", "total", "criticas", "altas", "medias", "bajas",
+			"sin_severidad",
 		}).
 			AddRow("CVE-2026-0001", "crítica", "CRITICAL", fecha, cvss,
-				[]byte(`[{"label":"php","mode":"exact","vendor":"php","product":"php"}]`), int64(2), int64(1), int64(0)).
+				[]byte(`[{"label":"php","mode":"exact","vendor":"php","product":"php"}]`), int64(2), int64(1), int64(0), int64(0), int64(0), int64(1)).
 			AddRow("CVE-2026-0002", "alta", "HIGH", nil, nil,
-				[]byte(`[{"label":"php","mode":"exact","vendor":"php","product":"php"}]`), int64(2), int64(1), int64(0)))
+				[]byte(`[{"label":"php","mode":"exact","vendor":"php","product":"php"}]`), int64(2), int64(1), int64(0), int64(0), int64(0), int64(1)))
 
 	res, err := New(mock).Matches(context.Background())
 	if err != nil {
@@ -167,6 +170,9 @@ func TestMatchesOrdenYTotal(t *testing.T) {
 	if res.Items[0].CVEID != "CVE-2026-0001" || res.Items[1].Fecha != nil {
 		t.Fatalf("items = %+v", res.Items)
 	}
+	if res.Criticas != 1 || res.Altas != 0 || res.SinSeveridad != 1 {
+		t.Fatalf("conteos = %+v", res)
+	}
 }
 
 func TestMatchesSinResultados(t *testing.T) {
@@ -175,7 +181,8 @@ func TestMatchesSinResultados(t *testing.T) {
 		WithArgs(100).
 		WillReturnRows(pgxmock.NewRows([]string{
 			"cve_id", "descripcion", "severidad", "fecha_publicacion",
-			"cvss_score", "matches", "total", "criticas", "altas",
+			"cvss_score", "matches", "total", "criticas", "altas", "medias", "bajas",
+			"sin_severidad",
 		}))
 
 	res, err := New(mock).Matches(context.Background())

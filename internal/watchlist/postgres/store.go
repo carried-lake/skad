@@ -106,7 +106,13 @@ SELECT cve_id, descripcion, severidad, fecha_publicacion, cvss_score, matches,
        (SELECT count(*) FROM filtrados
         WHERE UPPER(COALESCE(severidad, '')) = 'CRITICAL') AS criticas,
        (SELECT count(*) FROM filtrados
-        WHERE UPPER(COALESCE(severidad, '')) = 'HIGH') AS altas
+        WHERE UPPER(COALESCE(severidad, '')) = 'HIGH') AS altas,
+       (SELECT count(*) FROM filtrados
+        WHERE UPPER(COALESCE(severidad, '')) = 'MEDIUM') AS medias,
+       (SELECT count(*) FROM filtrados
+        WHERE UPPER(COALESCE(severidad, '')) = 'LOW') AS bajas,
+       (SELECT count(*) FROM filtrados
+        WHERE UPPER(COALESCE(severidad, '')) NOT IN ('CRITICAL', 'HIGH', 'MEDIUM', 'LOW')) AS sin_severidad
 FROM filtrados
 %s
 ORDER BY %s DESC,
@@ -390,9 +396,9 @@ func (s *Store) MatchesPanel(ctx context.Context, filter watchlist.PanelFilter) 
 		var fecha sql.NullTime
 		var cvss sql.NullFloat64
 		var crudo []byte
-		var total, criticas, altas int64
+		var total, criticas, altas, medias, bajas, sinSeveridad int64
 		if err := rows.Scan(&item.CVEID, &item.Descripcion, &item.Severidad,
-			&fecha, &cvss, &crudo, &total, &criticas, &altas); err != nil {
+			&fecha, &cvss, &crudo, &total, &criticas, &altas, &medias, &bajas, &sinSeveridad); err != nil {
 			return watchlist.MatchResult{}, fmt.Errorf("watchlist: leer match: %w", err)
 		}
 		if err := json.Unmarshal(crudo, &item.Matches); err != nil {
@@ -411,6 +417,9 @@ func (s *Store) MatchesPanel(ctx context.Context, filter watchlist.PanelFilter) 
 		resultado.Total = int(total)
 		resultado.Criticas = int(criticas)
 		resultado.Altas = int(altas)
+		resultado.Medias = int(medias)
+		resultado.Bajas = int(bajas)
+		resultado.SinSeveridad = int(sinSeveridad)
 	}
 	if err := rows.Err(); err != nil {
 		return watchlist.MatchResult{}, fmt.Errorf("watchlist: matches: %w", err)
