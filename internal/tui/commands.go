@@ -2,12 +2,15 @@ package tui
 
 import (
 	"context"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/fabian/skad/internal/catalog"
 	"github.com/fabian/skad/internal/inventory"
 )
+
+const pingFrameInterval = 150 * time.Millisecond
 
 // Mensajes que cruzan el límite entre I/O y Update.
 type inventoryMsg struct {
@@ -20,6 +23,13 @@ type cvesMsg struct {
 
 type errMsg struct {
 	err error
+}
+
+type pingTickMsg struct{}
+
+// pingTickCmd avanza la animación de Ping en la pantalla de carga.
+func pingTickCmd() tea.Cmd {
+	return tea.Tick(pingFrameInterval, func(time.Time) tea.Msg { return pingTickMsg{} })
 }
 
 // discoverCmd descubre servicios y carga el catálogo. Es el único punto que

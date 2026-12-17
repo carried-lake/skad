@@ -16,6 +16,13 @@ import (
 // devuelve una copia. El I/O solo aparece a través de los comandos.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case pingTickMsg:
+		if !m.loading || len(m.services) > 0 {
+			return m, nil
+		}
+		m.pingFrame = (m.pingFrame + 1) % pingFrameCount
+		return m, pingTickCmd()
+
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
@@ -114,6 +121,7 @@ func (m Model) withInventory(bundle *inventory.Bundle) Model {
 		m.epssThreshold = priority.DefaultEPSSThreshold
 	}
 	m.loading = false
+	m.pingFrame = 0
 	m.err = nil
 	m.popup = nil
 	m.popupScroll = 0

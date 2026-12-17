@@ -20,11 +20,20 @@ const (
 	// pingWidth y pingHeight fijan la geometría del dibujo.
 	pingWidth  = 12
 	pingHeight = 6
+	// pingBarWidth es el ancho de la barra de estado bajo los corchetes.
+	pingBarWidth = 6
+	// pingFrameCount es la cantidad de cuadros de la animación de escaneo.
+	pingFrameCount = 4
 	// pingGap separa a Ping del texto de la cabecera.
 	pingGap = 2
 	// pingMinWidth y pingMinHeight evitan quitarle filas a los paneles.
 	pingMinWidth  = 100
 	pingMinHeight = 45
+)
+
+var (
+	pingScanningEyes = [...]string{"  oo", " oo ", "oo  ", " oo "}
+	pingScanningBar  = [...]int{4, 5, 6, 5}
 )
 
 // pingTone es el color semántico de cada tramo del dibujo.
@@ -78,14 +87,38 @@ func pingBar(bar []pingSeg) []pingSeg {
 
 // pingArt devuelve las seis líneas del dibujo como tramos con tono.
 func pingArt(mood pingMood) [][]pingSeg {
+	return pingArtFrame(mood, 0)
+}
+
+func normalizarPingFrame(frame int) int {
+	frame %= pingFrameCount
+	if frame < 0 {
+		frame += pingFrameCount
+	}
+	return frame
+}
+
+func pingBarSegs(relleno int) []pingSeg {
+	segs := make([]pingSeg, 0, 2)
+	if relleno > 0 {
+		segs = append(segs, pingSeg{strings.Repeat("=", relleno), toneOK})
+	}
+	if resto := pingBarWidth - relleno; resto > 0 {
+		segs = append(segs, pingSeg{strings.Repeat("-", resto), toneOff})
+	}
+	return segs
+}
+
+func pingArtFrame(mood pingMood, frame int) [][]pingSeg {
 	top := []pingSeg{{strings.Repeat(" ", pingWidth), toneFace}}
 	eyes, mouth := " oo ", " -- "
-	bar := []pingSeg{{"======", toneOK}}
+	bar := []pingSeg{{strings.Repeat("=", pingBarWidth), toneOK}}
 
 	switch mood {
 	case pingScanning:
-		eyes = "  oo"
-		bar = []pingSeg{{"====", toneOK}, {"--", toneOff}}
+		frame = normalizarPingFrame(frame)
+		eyes = pingScanningEyes[frame]
+		bar = pingBarSegs(pingScanningBar[frame])
 	case pingAlert:
 		top = []pingSeg{{"     ", toneFace}, {"!", toneAlert}, {"      ", toneFace}}
 		eyes, mouth = " OO ", " () "
@@ -123,14 +156,18 @@ func renderPingLine(segs []pingSeg) string {
 	return b.String()
 }
 
-// renderPing dibuja a Ping con color; sin color queda el mismo ASCII.
-func renderPing(mood pingMood) string {
-	art := pingArt(mood)
+// renderPingFrame dibuja a Ping con color; sin color queda el mismo ASCII.
+func renderPingFrame(mood pingMood, frame int) string {
+	art := pingArtFrame(mood, frame)
 	lines := make([]string, len(art))
 	for i, segs := range art {
 		lines[i] = renderPingLine(segs)
 	}
 	return strings.Join(lines, "\n")
+}
+
+func renderPing(mood pingMood) string {
+	return renderPingFrame(mood, 0)
 }
 
 // pingCaption es la frase corta que acompaña a Ping.

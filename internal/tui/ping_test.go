@@ -112,3 +112,62 @@ func TestPantallaCargaMuestraPing(t *testing.T) {
 		t.Fatalf("la carga no muestra la frase de revisión:\n%s", view)
 	}
 }
+
+func TestPingEscaneoAnima(t *testing.T) {
+	distintos := map[string]bool{}
+	for frame := 0; frame < pingFrameCount; frame++ {
+		lineas := strings.Split(renderASCII(renderPingFrame(pingScanning, frame)), "\n")
+		if len(lineas) != pingHeight {
+			t.Fatalf("frame %d: %d líneas, esperaba %d", frame, len(lineas), pingHeight)
+		}
+		for i, linea := range lineas {
+			if got := len(linea); got != pingWidth {
+				t.Fatalf("frame %d, línea %d: ancho %d, esperaba %d: %q",
+					frame, i, got, pingWidth, linea)
+			}
+		}
+		distintos[renderASCII(renderPingFrame(pingScanning, frame))] = true
+	}
+	if len(distintos) < 2 {
+		t.Fatal("la animación de escaneo no cambia entre frames")
+	}
+	if renderASCII(renderPingFrame(pingScanning, pingFrameCount)) !=
+		renderASCII(renderPingFrame(pingScanning, 0)) {
+		t.Fatal("la animación debe volver al primer frame")
+	}
+	if renderASCII(renderPingFrame(pingAlert, 1)) != renderASCII(renderPingFrame(pingAlert, 0)) {
+		t.Fatal("el ánimo alerta no debe animarse")
+	}
+}
+
+func TestCargaAvanzaAnimacionPing(t *testing.T) {
+	model := testModel()
+	model.services = nil
+	model.loading = true
+	model.width, model.height = 120, 50
+	if model.pingFrame != 0 {
+		t.Fatalf("frame inicial = %d, esperaba 0", model.pingFrame)
+	}
+	antes := renderASCII(model.render())
+
+	next, cmd := model.Update(pingTickMsg{})
+	actual := next.(Model)
+	if cmd == nil {
+		t.Fatal("el tick debe reprogramarse mientras carga")
+	}
+	if actual.pingFrame == model.pingFrame {
+		t.Fatal("el tick no avanzó el frame de Ping")
+	}
+	if renderASCII(actual.render()) == antes {
+		t.Fatal("la pantalla de carga no cambió con el frame")
+	}
+
+	actual.loading = false
+	next, cmd = actual.Update(pingTickMsg{})
+	if cmd != nil {
+		t.Fatal("sin carga no debe reprogramarse el tick")
+	}
+	if next.(Model).pingFrame != actual.pingFrame {
+		t.Fatal("sin carga no debe avanzar el frame")
+	}
+}

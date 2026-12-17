@@ -95,8 +95,9 @@ type Model struct {
 	filtering      bool
 	all            bool
 
-	loading bool
-	err     error
+	loading   bool
+	pingFrame int
+	err       error
 
 	width  int
 	height int
@@ -159,13 +160,13 @@ func NewModel(ctx context.Context, opts Options) Model {
 	}
 }
 
-// Init lanza el descubrimiento, la carga del catálogo y la watchlist local.
+// Init lanza el descubrimiento, la carga del catálogo, la watchlist local y el tick de Ping.
 func (m Model) Init() tea.Cmd {
-	watchCmd := watchlistAllCmd(m.ctx, m.opts.Watchlist)
-	if watchCmd == nil {
-		return discoverCmd(m.ctx, m.opts.Inventory)
+	cmds := []tea.Cmd{discoverCmd(m.ctx, m.opts.Inventory), pingTickCmd()}
+	if watchCmd := watchlistAllCmd(m.ctx, m.opts.Watchlist); watchCmd != nil {
+		cmds = append(cmds, watchCmd)
 	}
-	return tea.Batch(discoverCmd(m.ctx, m.opts.Inventory), watchCmd)
+	return tea.Batch(cmds...)
 }
 
 // Close libera los recursos de la carga. Es idempotente.

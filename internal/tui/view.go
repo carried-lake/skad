@@ -1246,7 +1246,7 @@ func key(value string) string {
 
 func (m Model) renderLoading() string {
 	content := lipgloss.JoinVertical(lipgloss.Center,
-		renderPing(pingScanning),
+		renderPingFrame(pingScanning, m.pingFrame),
 		styleMuted.Render(pingCaption(pingScanning)),
 		"",
 		styleHeader.Render("INVENTARIO LOCAL"),
