@@ -33,6 +33,8 @@ func TestCursorPanelIdaYVuelta(t *testing.T) {
 		{Rank: 3, Fecha: &fecha, CVEID: "CVE-2026-0001"},
 		{Rank: 1, FechaNula: true, CVEID: "CVE-2026-0002"},
 		{Rank: 0, CVEID: "CVE-2026-0003"},
+		{Rank: 3, Fecha: &fecha, CVEID: "CVE-2026-0004", Offset: 100,
+			Anterior: &PanelCursor{Rank: 4, Fecha: &fecha, CVEID: "CVE-2026-0000", Offset: 0}},
 	}
 	for _, esperado := range casos {
 		raw := CodificarCursorPanel(esperado)
@@ -43,7 +45,8 @@ func TestCursorPanelIdaYVuelta(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Decodificar: %v", err)
 		}
-		if obtenido.Rank != esperado.Rank || obtenido.CVEID != esperado.CVEID {
+		if obtenido.Rank != esperado.Rank || obtenido.CVEID != esperado.CVEID ||
+			obtenido.Offset != esperado.Offset {
 			t.Fatalf("cursor = %+v, esperado %+v", obtenido, esperado)
 		}
 		if esperado.FechaNula && obtenido.Fecha != nil {
@@ -51,6 +54,11 @@ func TestCursorPanelIdaYVuelta(t *testing.T) {
 		}
 		if esperado.Fecha != nil && (obtenido.Fecha == nil || !obtenido.Fecha.Equal(*esperado.Fecha)) {
 			t.Fatalf("fecha = %v, esperada %v", obtenido.Fecha, esperado.Fecha)
+		}
+		if esperado.Anterior != nil {
+			if obtenido.Anterior == nil || obtenido.Anterior.CVEID != esperado.Anterior.CVEID {
+				t.Fatalf("anterior = %+v, esperado %+v", obtenido.Anterior, esperado.Anterior)
+			}
 		}
 	}
 }

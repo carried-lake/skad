@@ -97,8 +97,12 @@ func TestPanelFiltrosInvalidosConservanStack(t *testing.T) {
 			if strings.Contains(cuerpo, "Agregá PHP, Apache o PostgreSQL") {
 				t.Fatalf("presenta el stack como vacío: %s", cuerpo)
 			}
-			if store.matchesHits != 0 {
-				t.Fatalf("no debe consultar matches con filtro inválido: %d", store.matchesHits)
+			if store.matchesHits != 1 || !filtroPanelSinRestricciones(store.lastFilter) {
+				t.Fatalf("solo debe consultar totales sin filtro: hits=%d filtro=%+v",
+					store.matchesHits, store.lastFilter)
+			}
+			if !strings.Contains(cuerpo, "Corregí el filtro para ver la lista.") {
+				t.Fatalf("falta el aviso de filtro inválido: %s", cuerpo)
 			}
 		})
 	}
@@ -115,8 +119,9 @@ func TestPanelRangoFechasInvertido(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "rango de fechas inválido") {
 		t.Fatalf("body = %s", rec.Body.String())
 	}
-	if store.matchesHits != 0 {
-		t.Fatalf("no debe consultar matches: %d", store.matchesHits)
+	if store.matchesHits != 1 || !filtroPanelSinRestricciones(store.lastFilter) {
+		t.Fatalf("solo debe consultar totales sin filtro: hits=%d filtro=%+v",
+			store.matchesHits, store.lastFilter)
 	}
 }
 

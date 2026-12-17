@@ -127,6 +127,7 @@ type panelLoginView struct {
 	ErrorDetail string
 	Aviso       string
 	CSRF        string
+	EsLogin     bool
 	ReturnTo    string
 }
 
@@ -328,7 +329,7 @@ func (a *PanelAuth) setSessionCookie(w http.ResponseWriter, token string) {
 func (a *PanelAuth) renderLogin(w http.ResponseWriter, status int, mensaje, returnTo string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	vista := panelLoginView{Title: "Entrar al panel", Error: mensaje, ReturnTo: returnTo}
+	vista := panelLoginView{Title: "Entrar al panel", Error: mensaje, EsLogin: true, ReturnTo: returnTo}
 	if err := a.login.ExecuteTemplate(w, "layout", vista); err != nil {
 		slog.Error("panel: render de login", "error", err)
 	}

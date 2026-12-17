@@ -51,8 +51,9 @@ func TestPanelSinBajaScan(t *testing.T) {
 	if strings.Contains(cuerpo, "uuid-scan/delete") {
 		t.Fatalf("la entrada de escaneo no debe ofrecer baja: %s", cuerpo)
 	}
-	if strings.Count(cuerpo, "Quitar") != 1 {
-		t.Fatalf("Quitar aparece %d veces, quiero solo la manual", strings.Count(cuerpo, "Quitar"))
+	if strings.Count(cuerpo, `class="watchlist-remove"`) != 1 {
+		t.Fatalf("el enlace de baja aparece %d veces, quiero solo la manual",
+			strings.Count(cuerpo, `class="watchlist-remove"`))
 	}
 }
 
