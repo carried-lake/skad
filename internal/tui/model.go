@@ -26,6 +26,17 @@ type focus int
 const (
 	focusServices focus = iota
 	focusDetail
+	focusSolution
+	focusContext
+)
+
+type popupPanelKind int
+
+const (
+	popupPanelNone popupPanelKind = iota
+	popupPanelSolution
+	popupPanelContext
+	popupPanelNotice
 )
 
 // viewMode decide qué pantalla principal se muestra.
@@ -89,7 +100,12 @@ type Model struct {
 	priorityCursor int
 	priorityOffset int
 	detailOffset   int
+	solutionOffset int
+	contextOffset  int
+	changesOffset  int
+	helpOffset     int
 	focus          focus
+	viewFocus      [5]focus
 	filter         string
 	filterDraft    string
 	filtering      bool
@@ -126,9 +142,13 @@ type Model struct {
 	survey       surveyState
 	surveyResult surveyResultState
 
-	popup       *catalog.CVE
-	popupScroll int
-	help        bool
+	popup            *catalog.CVE
+	popupCandidate   *priority.Candidate
+	popupPanel       popupPanelKind
+	popupNoticeTitle string
+	popupNotice      string
+	popupScroll      int
+	help             bool
 
 	contexts      map[string]contextState
 	contextSeq    int
@@ -190,7 +210,7 @@ func (m Model) visibleServices() []discovery.Service {
 	out := make([]discovery.Service, 0, len(m.services))
 	needle := strings.ToLower(strings.TrimSpace(m.filter))
 	for _, service := range m.services {
-		if !m.all && !service.Mapped {
+		if !m.all && !service.Mapped && !m.serviceHasPriorityFinding(service) {
 			continue
 		}
 		if needle != "" && !matches(service, needle) {
@@ -199,6 +219,71 @@ func (m Model) visibleServices() []discovery.Service {
 		out = append(out, service)
 	}
 	return out
+}
+
+func (m Model) serviceHasPriorityFinding(service discovery.Service) bool {
+	for _, candidate := range m.visibleCandidates() {
+		if candidateMatchesService(candidate, service) {
+			return true
+		}
+	}
+	return false
+}
+
+func candidateMatchesService(candidate priority.Candidate, service discovery.Service) bool {
+	if name := strings.TrimSpace(candidate.Service); name != "" {
+		for _, value := range []string{service.Name, service.Product, service.Label, service.Unit} {
+			if value != "" && strings.EqualFold(name, strings.TrimSpace(value)) {
+				return true
+			}
+		}
+	}
+	port := candidatePort(candidate)
+	if port <= 0 {
+		return false
+	}
+	for _, open := range service.Ports {
+		if open == port {
+			return true
+		}
+	}
+	for _, open := range service.Listening {
+		if open.Port == port {
+			return true
+		}
+	}
+	return false
+}
+
+func candidatePort(candidate priority.Candidate) int {
+	if port := parsePortToken(candidate.Port); port > 0 {
+		return port
+	}
+	if port := parsePortToken(candidate.Service); port > 0 {
+		return port
+	}
+	return 0
+}
+
+func parsePortToken(value string) int {
+	value = strings.TrimSpace(value)
+	if i := strings.IndexByte(value, '/'); i >= 0 {
+		value = value[:i]
+	}
+	if value == "" {
+		return 0
+	}
+	port := 0
+	for _, r := range value {
+		if r < '0' || r > '9' {
+			return 0
+		}
+		port = port*10 + int(r-'0')
+	}
+	if port <= 0 || port > 65535 {
+		return 0
+	}
+	return port
 }
 
 func matches(service discovery.Service, needle string) bool {
@@ -366,7 +451,7 @@ func (m Model) clamp() Model {
 	}
 	m = m.clampCVEs()
 	m = m.clampPriority()
-	return m
+	return m.ensureVisible()
 }
 
 func (m Model) clampCVEs() Model {

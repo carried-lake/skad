@@ -61,6 +61,10 @@ type Totals struct {
 type Inventory struct {
 	Snapshot       string    `json:"snapshot"`
 	Distro         string    `json:"distro,omitempty"`
+	OSName         string    `json:"os_name,omitempty"`
+	OSVersion      string    `json:"os_version,omitempty"`
+	OSBuild        string    `json:"os_build,omitempty"`
+	OSArchitecture string    `json:"os_architecture,omitempty"`
 	PackageBackend string    `json:"package_backend,omitempty"`
 	PackageSource  string    `json:"package_source,omitempty"`
 	Ecosystem      string    `json:"-"`
@@ -151,6 +155,7 @@ func DiscoverWith(ctx context.Context, runner Runner, mapping *Mapping, selectio
 	if mapping == nil {
 		return nil, errors.New("discovery: mapping nil")
 	}
+	runner = retryTimeoutRunner{runner: runner}
 
 	units, err := listUnits(ctx, runner)
 	if err != nil {
@@ -161,6 +166,8 @@ func DiscoverWith(ctx context.Context, runner Runner, mapping *Mapping, selectio
 		Services:       []Service{},
 		All:            []Service{},
 		Distro:         selection.Family,
+		OSName:         selection.Release.OSName(),
+		OSVersion:      selection.Release.OSVersion(),
 		PackageBackend: backendName(selection.Backend),
 		PackageSource:  selection.Source,
 	}
@@ -302,7 +309,7 @@ func resolveUnit(unit Unit, mapping *Mapping, packages map[string]Package, owner
 	}
 
 	// Fallback del mapping: unidades cuyo paquete fuente no coincide (por
-	// ejemplo nfs-server, cups-browsed o rpcbind) se resuelven por nombre.
+	// ejemplo nfs-server o cups-browsed) se resuelven por nombre.
 	if product, ok := mapping.ProductByUnit(unit.Name); ok {
 		return fillProduct(service, product, versions, firstVersion, "", listening)
 	}

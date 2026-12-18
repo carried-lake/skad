@@ -29,8 +29,14 @@ func TestUltimosEscaneos(t *testing.T) {
 		servicio("samba", "samba", "samba"))); err != nil {
 		t.Fatalf("ingesta b: %v", err)
 	}
-	if _, err := store.IngestScan(ctx, scanPayload("it-latest-a", hora(6, 13),
-		servicio("nginx", "nginx", "nginx"))); err != nil {
+	actualizado := scanPayload("it-latest-a", hora(6, 13),
+		servicio("nginx", "nginx", "nginx"))
+	actualizado.Distro = "debian"
+	actualizado.OSName = "Ubuntu"
+	actualizado.OSVersion = "24.04"
+	actualizado.PackageBackend = "dpkg"
+	actualizado.PackageSource = "os-release"
+	if _, err := store.IngestScan(ctx, actualizado); err != nil {
 		t.Fatalf("ingesta a 13: %v", err)
 	}
 
@@ -49,12 +55,19 @@ func TestUltimosEscaneos(t *testing.T) {
 	if !a.ScannedAt.Equal(hora(6, 13)) || a.Services != 1 || a.Mapped != 1 || a.Unmapped != 0 {
 		t.Fatalf("resumen a = %+v", a)
 	}
+	if a.Distro != "debian" || a.OSName != "Ubuntu" || a.OSVersion != "24.04" ||
+		a.PackageBackend != "dpkg" || a.PackageSource != "os-release" {
+		t.Fatalf("SO de a = %+v", a)
+	}
 	b, ok := porHost["it-latest-b"]
 	if !ok {
 		t.Fatalf("falta it-latest-b en %+v", resumenes)
 	}
 	if !b.ScannedAt.Equal(hora(6, 11)) || b.Services != 1 {
 		t.Fatalf("resumen b = %+v", b)
+	}
+	if b.Distro != "" || b.OSName != "" || b.OSVersion != "" || b.PackageBackend != "" {
+		t.Fatalf("el escaneo antiguo sin SO no debe inventar metadatos: %+v", b)
 	}
 
 	items, err := store.List(ctx)
@@ -70,6 +83,79 @@ func TestUltimosEscaneos(t *testing.T) {
 		}
 	}
 	t.Fatalf("no se listó it-latest-a/nginx: %+v", items)
+}
+
+func TestDetalleMaquina(t *testing.T) {
+	pool := integrationPool(t)
+	ctx := context.Background()
+	asegurarEsquemaBase(t, pool)
+	prepararHost(t, pool, "it-detalle")
+	store := New(pool)
+
+	payload := scanPayload("it-detalle", hora(6, 12),
+		ingest.Service{Name: "apache2", Kind: "systemd", Version: "2.4.66",
+			Product: "apache", CPE: &ingest.CPE{Vendor: "apache", Product: "http_server"}},
+		ingest.Service{Name: "cron", Kind: "systemd", Version: "3.0", Product: "cron"})
+	payload.Distro = "debian"
+	payload.OSName = "Ubuntu"
+	payload.OSVersion = "24.04"
+	payload.OSBuild = "build-1"
+	payload.OSArchitecture = "amd64"
+	payload.PackageBackend = "dpkg"
+	payload.PackageSource = "os-release"
+	payload.Sources = []ingest.Source{{Name: "osv", UpdatedAt: hora(6, 11)}}
+	if _, err := store.IngestScan(ctx, payload); err != nil {
+		t.Fatalf("IngestScan: %v", err)
+	}
+
+	detalle, err := store.DetalleMaquina(ctx, "it-detalle")
+	if err != nil {
+		t.Fatalf("DetalleMaquina: %v", err)
+	}
+	if detalle.Host != "it-detalle" || !detalle.ScannedAt.Equal(hora(6, 12)) ||
+		detalle.OSName != "Ubuntu" || detalle.OSVersion != "24.04" ||
+		detalle.OSBuild != "build-1" || detalle.OSArchitecture != "amd64" ||
+		detalle.PackageBackend != "dpkg" || detalle.PackageSource != "os-release" {
+		t.Fatalf("detalle = %+v", detalle.ScanSummary)
+	}
+	if len(detalle.Services) != 2 {
+		t.Fatalf("servicios = %+v, quiero mapeado y sin CPE", detalle.Services)
+	}
+	if detalle.Services[0].Name != "apache2" || detalle.Services[0].Kind != "systemd" ||
+		detalle.Services[0].Version != "2.4.66" || detalle.Services[0].Product != "apache" ||
+		detalle.Services[0].CPE == nil || detalle.Services[0].CPE.Product != "http_server" {
+		t.Fatalf("servicio mapeado = %+v", detalle.Services[0])
+	}
+	if detalle.Services[1].Name != "cron" || detalle.Services[1].CPE != nil {
+		t.Fatalf("servicio sin CPE = %+v", detalle.Services[1])
+	}
+
+	if _, err := store.DetalleMaquina(ctx, "it-no-existe"); !errors.Is(err, ingest.ErrHostNoEncontrado) {
+		t.Fatalf("host inexistente err = %v, quiero ErrHostNoEncontrado", err)
+	}
+}
+
+func TestDetalleMaquinaEscaneoAntiguoSinSO(t *testing.T) {
+	pool := integrationPool(t)
+	ctx := context.Background()
+	asegurarEsquemaBase(t, pool)
+	prepararHost(t, pool, "it-detalle-viejo")
+	store := New(pool)
+
+	if _, err := store.IngestScan(ctx, scanPayload("it-detalle-viejo", hora(6, 12),
+		servicio("nginx", "nginx", "nginx"))); err != nil {
+		t.Fatalf("IngestScan: %v", err)
+	}
+	detalle, err := store.DetalleMaquina(ctx, "it-detalle-viejo")
+	if err != nil {
+		t.Fatalf("DetalleMaquina: %v", err)
+	}
+	if detalle.OSName != "" || detalle.OSVersion != "" || detalle.Distro != "" {
+		t.Fatalf("SO inventado: %+v", detalle.ScanSummary)
+	}
+	if len(detalle.Services) != 1 || detalle.Services[0].Name != "nginx" {
+		t.Fatalf("servicios = %+v", detalle.Services)
+	}
 }
 
 func TestFuentesHost(t *testing.T) {

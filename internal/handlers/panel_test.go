@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -41,6 +42,16 @@ type fakePanelStore struct {
 	scansErr    error
 	sourcesErr  error
 	matchesHits int
+	cobertura   *watchlist.Cobertura
+
+	matchesPorHost    map[string]watchlist.MatchResult
+	hostFilters       []string
+	maquinaDetalles   map[string]ingest.ScanDetail
+	maquinaDetalle    ingest.ScanDetail
+	maquinaDetalleErr error
+	maquinaErrores    map[string]error
+	maquinaHits       int
+	maquinaHost       string
 }
 
 func (f *fakePanelStore) List(context.Context) ([]watchlist.Item, error) {
@@ -58,9 +69,16 @@ func (f *fakePanelStore) Delete(_ context.Context, id string) error {
 }
 
 func (f *fakePanelStore) MatchesPanel(_ context.Context, filter watchlist.PanelFilter) (watchlist.MatchResult, error) {
+	preparado := watchlist.PrepararPanelFilter(filter)
 	f.matchesHits++
 	f.lastFilter = filter
-	if f.totals != nil && filtroPanelSinRestricciones(watchlist.PrepararPanelFilter(filter)) {
+	if preparado.Host != "" {
+		f.hostFilters = append(f.hostFilters, preparado.Host)
+		if f.matchesPorHost != nil {
+			return f.matchesPorHost[preparado.Host], f.matchesErr
+		}
+	}
+	if f.totals != nil && preparado.Host == "" && filtroPanelSinRestricciones(preparado) {
 		return *f.totals, f.matchesErr
 	}
 	return f.matches, f.matchesErr
@@ -74,8 +92,14 @@ func (f *fakePanelStore) ContarMatchesEtiqueta(_ context.Context, id string) (in
 	return f.counts[id], nil
 }
 
-func (f *fakePanelStore) ContarCVEsSinProducto(context.Context) (int, error) {
-	return 3, f.hiddenErr
+func (f *fakePanelStore) CoberturaCVEs(context.Context) (watchlist.Cobertura, error) {
+	if f.hiddenErr != nil {
+		return watchlist.Cobertura{}, f.hiddenErr
+	}
+	if f.cobertura != nil {
+		return *f.cobertura, nil
+	}
+	return watchlist.Cobertura{}, nil
 }
 
 func (f *fakePanelStore) UltimaSync(context.Context) (*watchlist.SyncRun, error) {
@@ -90,13 +114,29 @@ func (f *fakePanelStore) FuentesHost(_ context.Context, host string) ([]ingest.S
 	return f.sources[host], f.sourcesErr
 }
 
+func (f *fakePanelStore) DetalleMaquina(_ context.Context, host string) (ingest.ScanDetail, error) {
+	f.maquinaHits++
+	f.maquinaHost = host
+	if err := f.maquinaErrores[host]; err != nil {
+		return ingest.ScanDetail{}, err
+	}
+	if detalle, ok := f.maquinaDetalles[host]; ok {
+		return detalle, nil
+	}
+	return f.maquinaDetalle, f.maquinaDetalleErr
+}
+
 type fakePanelSyncer struct {
 	calls int
 	err   error
+	run   func(context.Context) (int, error)
 }
 
-func (f *fakePanelSyncer) Run(context.Context) (int, error) {
+func (f *fakePanelSyncer) Run(ctx context.Context) (int, error) {
 	f.calls++
+	if f.run != nil {
+		return f.run(ctx)
+	}
 	return 1, f.err
 }
 
@@ -135,7 +175,7 @@ func TestPanelHomeListaWatchlistYMatches(t *testing.T) {
 	cuerpo := rec.Body.String()
 	for _, texto := range []string{
 		"Tu stack", "php", "CVE-2026-0001", "Crítica", "12 CVEs",
-		"Nunca se sincronizó", "Mostrando 1 de 1", "1 CVE afecta tu stack",
+		"Nunca se sincronizó", "Mostrando 1 de 1", "1 CVE podría afectar tu stack",
 	} {
 		if !strings.Contains(cuerpo, texto) {
 			t.Fatalf("falta %q en el HTML", texto)
@@ -152,7 +192,7 @@ func TestPanelResumenCuentaSeveridadesYBarra(t *testing.T) {
 	nuevoPanelTest(store, &fakePanelSyncer{}).Home(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	cuerpo := rec.Body.String()
 	for _, texto := range []string{
-		"502 CVEs afectan tu stack", `colspan="20"`, `colspan="38"`,
+		"502 CVEs podrían afectar tu stack", `colspan="20"`, `colspan="38"`,
 		`colspan="37"`, `colspan="5"`, `aria-label="Filtrar por severidad"`,
 	} {
 		if !strings.Contains(cuerpo, texto) {
@@ -183,11 +223,103 @@ func TestPanelAltaRedirigeYNormaliza(t *testing.T) {
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
-	if loc := rec.Header().Get("Location"); loc != "/?severidad=HIGH" {
-		t.Fatalf("Location = %q", loc)
+	loc, err := url.Parse(rec.Header().Get("Location"))
+	if err != nil {
+		t.Fatalf("Location inválida: %v", err)
+	}
+	q := loc.Query()
+	if q.Get("severidad") != "HIGH" || q.Get("aviso") != "etiqueta-agregada" ||
+		q.Get("etiqueta") != "apache http server" {
+		t.Fatalf("Location = %q", loc.String())
 	}
 	if store.created.Label != " Apache HTTP Server " || store.created.Vendor != "Apache" {
 		t.Fatalf("input = %+v", store.created)
+	}
+}
+
+func TestPanelAltaMuestraConfirmacionYConservaFiltros(t *testing.T) {
+	store := &fakePanelStore{matches: watchlist.MatchResult{}}
+	panel := nuevoPanelTest(store, &fakePanelSyncer{})
+	form := url.Values{
+		"label": {"PHP"}, "vendor": {"php"}, "product": {"php"},
+		"return_to": {"/?severidad=HIGH&desde=2026-12-01"},
+	}
+	rec := httptest.NewRecorder()
+	panel.CrearWatchlist(rec, formRequest(http.MethodPost, "/watchlist", form))
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	location := rec.Header().Get("Location")
+	rec = httptest.NewRecorder()
+	panel.Home(rec, httptest.NewRequest(http.MethodGet, location, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("home status = %d", rec.Code)
+	}
+	cuerpo := rec.Body.String()
+	for _, texto := range []string{
+		"Agregaste php · todavía no hay CVEs para ese producto",
+		`name="severidad" value="HIGH"`, `value="2026-12-01"`,
+	} {
+		if !strings.Contains(cuerpo, texto) {
+			t.Fatalf("falta %q tras agregar la etiqueta: %s", texto, cuerpo)
+		}
+	}
+}
+
+func TestPanelAltaExplicaRequisitosYMantieneFormularioAbierto(t *testing.T) {
+	store := &fakePanelStore{
+		createErr: fmt.Errorf("%w: se requiere proveedor y producto, o solo proveedor, o al menos un alias",
+			watchlist.ErrValidacion),
+		items: []watchlist.Item{itemDemo()},
+	}
+	form := url.Values{
+		"label": {"prueba-ux"}, "vendor": {"linux"}, "product": {"linux_kernel"},
+		"return_to": {"/"},
+	}
+	rec := httptest.NewRecorder()
+	nuevoPanelTest(store, &fakePanelSyncer{}).CrearWatchlist(rec,
+		formRequest(http.MethodPost, "/watchlist", form))
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	cuerpo := rec.Body.String()
+	for _, texto := range []string{
+		"proveedor y producto, o solo proveedor, o al menos un alias",
+		`<details id="alta" class="alta" open>`,
+		`value="prueba-ux"`, `value="linux"`, `value="linux_kernel"`,
+		`id="label" name="label" value="prueba-ux" required aria-invalid="false" aria-describedby="ayuda-alta">`,
+		`id="vendor" name="vendor" value="linux" aria-invalid="true" aria-describedby="ayuda-alta error-campos" autofocus>`,
+		`id="product" name="product" value="linux_kernel" aria-invalid="true" aria-describedby="ayuda-alta error-campos">`,
+		`id="error-campos" role="alert"`,
+	} {
+		if !strings.Contains(cuerpo, texto) {
+			t.Fatalf("falta %q en el alta inválida", texto)
+		}
+	}
+	if strings.Contains(cuerpo, `id="error-label"`) {
+		t.Fatalf("el error de campos no debe marcar Etiqueta:\n%s", cuerpo)
+	}
+}
+
+func TestPanelNoEncontradoHTML(t *testing.T) {
+	store := &fakePanelStore{}
+	rec := httptest.NewRecorder()
+	nuevoPanelTest(store, &fakePanelSyncer{}).NoEncontrado(rec,
+		httptest.NewRequest(http.MethodGet, "/no-existe", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	cuerpo := rec.Body.String()
+	for _, texto := range []string{
+		"<title>Página no encontrada · Panel CVEs</title>",
+		"Página no encontrada", "/no-existe", `href="/">Volver al panel</a>`,
+	} {
+		if !strings.Contains(cuerpo, texto) {
+			t.Fatalf("falta %q en el 404: %s", texto, cuerpo)
+		}
+	}
+	if strings.Contains(cuerpo, "404 page not found") {
+		t.Fatal("no debe ser texto plano en inglés")
 	}
 }
 
@@ -202,7 +334,7 @@ func TestPanelAltaDuplicadaConservaValores(t *testing.T) {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
 	cuerpo := rec.Body.String()
-	for _, texto := range []string{"Ya tenés una etiqueta", `value="PHP"`, `aria-invalid="true"`, `role="alert"`} {
+	for _, texto := range []string{"Ya tienes una etiqueta", `value="PHP"`, `aria-invalid="true"`, `role="alert"`} {
 		if !strings.Contains(cuerpo, texto) {
 			t.Fatalf("falta %q", texto)
 		}
@@ -289,7 +421,7 @@ func TestPanelFiltrosYFechaInvalida(t *testing.T) {
 	store.matchesHits = 0
 	rec = httptest.NewRecorder()
 	panel.Home(rec, httptest.NewRequest(http.MethodGet, "/?desde=ayer", nil))
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "desde inválido") {
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Desde inválido") {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	if store.matchesHits != 1 || !filtroPanelSinRestricciones(store.lastFilter) {
@@ -313,7 +445,8 @@ func TestPanelDetalleYMolde(t *testing.T) {
 	}
 	cuerpo := rec.Body.String()
 	for _, texto := range []string{"CVE-2026-0001", "Alta", "7.5", "por alias", "php/php",
-		"descripción completa", "nvd.nist.gov/vuln/detail/CVE-2026-0001", `href="/?severidad=HIGH"`} {
+		"descripción completa", "nvd.nist.gov/vuln/detail/CVE-2026-0001", `href="/?severidad=HIGH#cves"`,
+		"La coincidencia es por producto/CPE y no compara versiones instaladas."} {
 		if !strings.Contains(cuerpo, texto) {
 			t.Fatalf("falta %q en el detalle", texto)
 		}
@@ -352,7 +485,7 @@ func TestPanelDetalleInexistente(t *testing.T) {
 }
 
 func TestPanelPaginacionMuestraCursor(t *testing.T) {
-	items := make([]watchlist.CVEMatch, 100)
+	items := make([]watchlist.CVEMatch, watchlist.LimitePanel)
 	for i := range items {
 		fecha := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(i) * time.Hour)
 		items[i] = watchlist.CVEMatch{
@@ -365,11 +498,11 @@ func TestPanelPaginacionMuestraCursor(t *testing.T) {
 	nuevoPanelTest(store, &fakePanelSyncer{}).Home(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 
 	cuerpo := rec.Body.String()
-	if !strings.Contains(cuerpo, "Mostrando 100 de 150") || !strings.Contains(cuerpo, "Ver más") {
-		t.Fatalf("falta contador o Ver más: %s", cuerpo)
+	if !strings.Contains(cuerpo, "Mostrando 25 de 150") || !strings.Contains(cuerpo, "Siguiente") {
+		t.Fatalf("falta contador o Siguiente: %s", cuerpo)
 	}
 	if !strings.Contains(cuerpo, "cursor=") {
-		t.Fatal("Ver más no incluye cursor")
+		t.Fatal("Siguiente no incluye cursor")
 	}
 	if strings.Contains(cuerpo, ">Anterior</a>") {
 		t.Fatal("la página 1 no debe tener enlace Anterior")
@@ -377,7 +510,7 @@ func TestPanelPaginacionMuestraCursor(t *testing.T) {
 }
 
 func TestPanelPagina2MuestraRangoYAnterior(t *testing.T) {
-	items := make([]watchlist.CVEMatch, 90)
+	items := make([]watchlist.CVEMatch, watchlist.LimitePanel)
 	for i := range items {
 		fecha := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC).Add(time.Duration(i) * time.Hour)
 		items[i] = watchlist.CVEMatch{
@@ -386,10 +519,10 @@ func TestPanelPagina2MuestraRangoYAnterior(t *testing.T) {
 		}
 	}
 	cursor := watchlist.CodificarCursorPanel(watchlist.PanelCursor{
-		Rank: 3, Fecha: items[0].Fecha, CVEID: "cve-2026-00099", Offset: 100,
+		Rank: 3, Fecha: items[0].Fecha, CVEID: "cve-2026-00099", Offset: 25,
 	})
 	totales := totalesDemo()
-	filtrado := watchlist.MatchResult{Items: items, Total: 190, Altas: 190}
+	filtrado := watchlist.MatchResult{Items: items, Total: 50, Altas: 50}
 	store := &fakePanelStore{totals: &totales, matches: filtrado}
 	rec := httptest.NewRecorder()
 	nuevoPanelTest(store, &fakePanelSyncer{}).Home(rec,
@@ -397,15 +530,15 @@ func TestPanelPagina2MuestraRangoYAnterior(t *testing.T) {
 			"/?severidad=HIGH&desde=2026-12-09&hasta=2026-12-10&cursor="+url.QueryEscape(cursor), nil))
 	cuerpo := rec.Body.String()
 	for _, texto := range []string{
-		"Mostrando 101 a 190 de 190 · altas · 2026-12-09 a 2026-12-10",
+		"Mostrando 26 a 50 de 50 · altas · 2026-12-09 a 2026-12-10",
 		`<a class="g" href="/?severidad=HIGH&amp;desde=2026-12-09&amp;hasta=2026-12-10#cves">Anterior</a>`,
 	} {
 		if !strings.Contains(cuerpo, texto) {
 			t.Fatalf("falta %q en la página 2: %s", texto, cuerpo)
 		}
 	}
-	if strings.Contains(cuerpo, "Ver más") {
-		t.Fatalf("la página 2 no debe tener Ver más: %s", cuerpo)
+	if strings.Contains(cuerpo, "Siguiente") {
+		t.Fatalf("la página 2 no debe tener Siguiente: %s", cuerpo)
 	}
 }
 
@@ -420,7 +553,7 @@ func TestPanelAltaErrorIncluyeMotivoYEnlaceFormulario(t *testing.T) {
 	}
 	cuerpo := rec.Body.String()
 	for _, texto := range []string{
-		"No se pudo agregar la etiqueta: Ya tenés una etiqueta con ese nombre",
+		"No se pudo agregar la etiqueta: Ya tienes una etiqueta con ese nombre",
 		`<a href="#alta">Ir al formulario</a>`,
 		`<details id="alta" class="alta" open>`,
 		`<a class="quitar-filtros ir-stack" href="#tu-stack">Ir a tu stack</a>`,
@@ -437,15 +570,28 @@ func TestPanelSyncYEnCurso(t *testing.T) {
 	form := url.Values{"return_to": {"/"}}
 	req := formRequest(http.MethodPost, "/panel/sync", form)
 	rec := httptest.NewRecorder()
-	nuevoPanelTest(store, syncer).Sync(rec, req)
-	if rec.Code != http.StatusSeeOther || syncer.calls != 1 {
-		t.Fatalf("status = %d, calls = %d", rec.Code, syncer.calls)
+	panel := nuevoPanelTest(store, syncer)
+	panel.Sync(rec, req)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	esperarSyncPanel(t, panel)
+	if syncer.calls != 1 {
+		t.Fatalf("calls = %d", syncer.calls)
 	}
 
 	syncer = &fakePanelSyncer{err: ErrSyncEnCurso}
 	req = formRequest(http.MethodPost, "/panel/sync", form)
 	rec = httptest.NewRecorder()
-	nuevoPanelTest(store, syncer).Sync(rec, req)
+	panel = nuevoPanelTest(store, syncer)
+	panel.Sync(rec, req)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	esperarSyncPanel(t, panel)
+	estado := rec.Header().Get("Location")
+	rec = httptest.NewRecorder()
+	panel.SyncStatus(rec, httptest.NewRequest(http.MethodGet, estado, nil))
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Ya hay una sincronización") {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -463,6 +609,11 @@ func TestPanelCSS(t *testing.T) {
 			t.Fatalf("el CSS no trae %s", token)
 		}
 	}
+	for _, token := range []string{".nav-link", ".tabla-maquinas", ".maquina-identidad", ".host-link"} {
+		if !strings.Contains(rec.Body.String(), token) {
+			t.Fatalf("el CSS no trae el componente %s", token)
+		}
+	}
 }
 
 func TestPanelErrorDeStore(t *testing.T) {
@@ -473,7 +624,7 @@ func TestPanelErrorDeStore(t *testing.T) {
 		t.Fatalf("status = %d", rec.Code)
 	}
 	cuerpo := rec.Body.String()
-	if !strings.Contains(cuerpo, "No pude leer la base de datos") ||
+	if !strings.Contains(cuerpo, "No se pudo leer la base de datos") ||
 		!strings.Contains(cuerpo, "base caída") {
 		t.Fatalf("body = %s", cuerpo)
 	}
@@ -493,7 +644,7 @@ func TestPanelVacioYAccesibilidad(t *testing.T) {
 	nuevoPanelTest(store, &fakePanelSyncer{}).Home(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	cuerpo := rec.Body.String()
 	for _, texto := range []string{
-		"Agregá PHP, Apache o PostgreSQL",
+		"Agrega PHP, Apache o PostgreSQL",
 		"<main>", "<h1", `<label for="label">`, `<caption`, `scope="col"`,
 	} {
 		if !strings.Contains(cuerpo, texto) {
@@ -506,8 +657,58 @@ func TestPanelSinMatches(t *testing.T) {
 	rec := httptest.NewRecorder()
 	nuevoPanelTest(&fakePanelStore{}, &fakePanelSyncer{}).Home(rec,
 		httptest.NewRequest(http.MethodGet, "/", nil))
-	if !strings.Contains(rec.Body.String(), "No hay CVEs que matcheen") {
-		t.Fatalf("falta el estado vacío: %s", rec.Body.String())
+	cuerpo := rec.Body.String()
+	for _, texto := range []string{
+		"No pudimos cruzar tu stack",
+		"Todavía no hay CVEs sincronizados ni etiquetas en tu stack.",
+	} {
+		if !strings.Contains(cuerpo, texto) {
+			t.Fatalf("falta %q en el estado vacío: %s", texto, cuerpo)
+		}
+	}
+	if strings.Contains(cuerpo, "Ping al día") {
+		t.Fatalf("sin datos no debe mostrar Ping al día: %s", cuerpo)
+	}
+}
+
+func TestPanelSinCruceParcialNoDaFalsaTranquilidad(t *testing.T) {
+	store := &fakePanelStore{
+		items: []watchlist.Item{itemDemo()}, counts: map[string]int{"uuid-1": 0},
+		matches:   watchlist.MatchResult{Total: 0},
+		cobertura: &watchlist.Cobertura{Total: 100, SinCPE: 80, SinProducto: 20},
+	}
+	rec := httptest.NewRecorder()
+	nuevoPanelTest(store, &fakePanelSyncer{}).Home(rec,
+		httptest.NewRequest(http.MethodGet, "/", nil))
+	cuerpo := rec.Body.String()
+	for _, texto := range []string{
+		"No pudimos cruzar tu stack",
+		"Ninguno de los 100 CVEs sincronizados coincidió con tus etiquetas. Revisa proveedor, producto y aliases.",
+		"Cruce parcial:",
+		"20 de 100 CVEs no tienen datos de producto y no pueden coincidir.",
+		`<span class="watchlist-count">0 CVEs</span>`,
+		`<span class="watchlist-mode">coincidencia exacta · cruce parcial</span>`,
+		`aria-label="Ping sin datos suficientes"`,
+	} {
+		if !strings.Contains(cuerpo, texto) {
+			t.Fatalf("falta %q en el estado parcial: %s", texto, cuerpo)
+		}
+	}
+	if strings.Contains(cuerpo, "no tienen CPE") {
+		t.Fatalf("la falta de CPE no debe marcar cruce parcial si hay productos: %s", cuerpo)
+	}
+	if strings.Contains(cuerpo, "CVEs detectados · cruce parcial") {
+		t.Fatalf("el título no debe repetir la cifra del aviso: %s", cuerpo)
+	}
+	if strings.Contains(cuerpo, "CVEs sincronizadas") {
+		t.Fatalf("el texto debe usar masculino: %s", cuerpo)
+	}
+	if strings.Contains(cuerpo, "0 CVEs podrían afectar tu stack") ||
+		strings.Contains(cuerpo, "Ping al día") {
+		t.Fatalf("no debe afirmar que está al día: %s", cuerpo)
+	}
+	if strings.Contains(cuerpo, `class="barra"`) {
+		t.Fatalf("sin matches no debe mostrar barra vacía: %s", cuerpo)
 	}
 }
 
@@ -556,7 +757,7 @@ func TestPanelSeveridadNulaMuestraSinDatos(t *testing.T) {
 	rec := httptest.NewRecorder()
 	nuevoPanelTest(store, &fakePanelSyncer{}).Home(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	cuerpo := rec.Body.String()
-	if !strings.Contains(cuerpo, "Sin datos") || !strings.Contains(cuerpo, "sev-none") {
+	if !strings.Contains(cuerpo, "Sin severidad") || !strings.Contains(cuerpo, "sev-none") {
 		t.Fatalf("severidad nula mal codificada: %s", cuerpo)
 	}
 }
@@ -600,7 +801,7 @@ func TestPanelFiltroMantieneTitularYCifrasTotales(t *testing.T) {
 	panel.Home(recCon, httptest.NewRequest(http.MethodGet, "/?severidad=HIGH", nil))
 
 	sinFiltro, conFiltro := recSin.Body.String(), recCon.Body.String()
-	if titularHTML(sinFiltro) != "502 CVEs afectan tu stack" ||
+	if titularHTML(sinFiltro) != "502 CVEs podrían afectar tu stack" ||
 		titularHTML(conFiltro) != titularHTML(sinFiltro) {
 		t.Fatalf("titulares distintos: sin=%q con=%q",
 			titularHTML(sinFiltro), titularHTML(conFiltro))
@@ -627,8 +828,8 @@ func TestPanelFiltroInvalidoMuestraAvisoTotalesReales(t *testing.T) {
 	}
 	cuerpo := rec.Body.String()
 	for _, texto := range []string{
-		"severidad inválida", "502 CVEs afectan tu stack",
-		"Corregí el filtro para ver la lista.",
+		"Severidad inválida", "502 CVEs podrían afectar tu stack",
+		"Corrige el filtro para ver la lista.",
 	} {
 		if !strings.Contains(cuerpo, texto) {
 			t.Fatalf("falta %q: %s", texto, cuerpo)
@@ -739,7 +940,7 @@ func TestPanelListaVaciaPorFiltro(t *testing.T) {
 		httptest.NewRequest(http.MethodGet, "/?severidad=LOW", nil))
 	cuerpo := rec.Body.String()
 	if !strings.Contains(cuerpo, "Ningún CVE coincide con el filtro.") ||
-		strings.Contains(cuerpo, "No hay CVEs que matcheen tu stack") {
+		strings.Contains(cuerpo, "No hay CVEs que coincidan con tu stack") {
 		t.Fatalf("estado vacío filtrado incorrecto: %s", cuerpo)
 	}
 }
@@ -819,29 +1020,42 @@ func TestPanelPingAsset(t *testing.T) {
 
 func TestPanelPingAnimo(t *testing.T) {
 	casos := []struct {
-		nombre  string
-		totales watchlist.MatchResult
-		archivo string
-		alt     string
+		nombre      string
+		totales     watchlist.MatchResult
+		items       []watchlist.Item
+		totalCVEs   int
+		sinCPE      int
+		sinProducto int
+		estado      MascotaEstado
+		alt         string
 	}{
-		{"critica", watchlist.MatchResult{Total: 1, Criticas: 1}, "ping-alerta.svg", "Ping en alerta"},
-		{"alta", watchlist.MatchResult{Total: 1, Altas: 1}, "ping-alerta.svg", "Ping en alerta"},
-		{"media", watchlist.MatchResult{Total: 1, Medias: 1}, "ping-tranquilo.svg", "Ping tranquilo"},
-		{"baja", watchlist.MatchResult{Total: 1, Bajas: 1}, "ping-tranquilo.svg", "Ping tranquilo"},
-		{"sin severidad", watchlist.MatchResult{Total: 1, SinSeveridad: 1}, "ping-tranquilo.svg", "Ping tranquilo"},
-		{"sin cves", watchlist.MatchResult{}, "ping-al-dia.svg", "Ping al día"},
+		{"critica", watchlist.MatchResult{Total: 1, Criticas: 1}, nil, 0, 0, 0, MascotaError, "Ping en alerta"},
+		{"alta", watchlist.MatchResult{Total: 1, Altas: 1}, nil, 0, 0, 0, MascotaError, "Ping en alerta"},
+		{"media", watchlist.MatchResult{Total: 1, Medias: 1}, nil, 0, 0, 0, MascotaIdle, "Ping tranquilo"},
+		{"baja", watchlist.MatchResult{Total: 1, Bajas: 1}, nil, 0, 0, 0, MascotaIdle, "Ping tranquilo"},
+		{"sin severidad", watchlist.MatchResult{Total: 1, SinSeveridad: 1}, nil, 0, 0, 0, MascotaIdle, "Ping tranquilo"},
+		{"al dia con cobertura completa", watchlist.MatchResult{}, []watchlist.Item{itemDemo()}, 10, 0, 0, MascotaSuccess, "Ping al día"},
+		{"cero con CVEs sin productos", watchlist.MatchResult{}, []watchlist.Item{itemDemo()}, 10, 0, 3, MascotaIdle, "Ping sin datos suficientes"},
+		{"cero con CVEs sin CPE pero con productos", watchlist.MatchResult{}, []watchlist.Item{itemDemo()}, 10, 3, 0, MascotaSuccess, "Ping al día"},
+		{"cero sin stack", watchlist.MatchResult{}, nil, 10, 0, 0, MascotaIdle, "Ping sin datos suficientes"},
+		{"cero sin CVEs sincronizados", watchlist.MatchResult{}, []watchlist.Item{itemDemo()}, 0, 0, 0, MascotaIdle, "Ping sin datos suficientes"},
 	}
 	for _, caso := range casos {
 		t.Run(caso.nombre, func(t *testing.T) {
-			store := &fakePanelStore{matches: caso.totales}
+			store := &fakePanelStore{
+				matches: caso.totales, items: caso.items,
+				cobertura: &watchlist.Cobertura{
+					Total: caso.totalCVEs, SinCPE: caso.sinCPE, SinProducto: caso.sinProducto,
+				},
+			}
 			panel := nuevoPanelTest(store, &fakePanelSyncer{})
 			vista, err := panel.construirHome(context.Background(), watchlist.PanelFilter{}, "/", panelForm{}, map[string]string{})
 			if err != nil {
 				t.Fatalf("construirHome: %v", err)
 			}
-			if vista.PingArchivo != caso.archivo || vista.PingAlt != caso.alt {
-				t.Fatalf("Ping = %q / %q, esperado %q / %q",
-					vista.PingArchivo, vista.PingAlt, caso.archivo, caso.alt)
+			if vista.Ping.Estado != caso.estado || vista.Ping.Etiqueta != caso.alt || vista.Ping.Clase != "resumen-ping" {
+				t.Fatalf("Ping = %+v, esperado estado=%q alt=%q clase=resumen-ping",
+					vista.Ping, caso.estado, caso.alt)
 			}
 		})
 	}
@@ -852,26 +1066,30 @@ func TestPanelPingAnimo(t *testing.T) {
 	if err == nil {
 		t.Fatal("esperaba error de totales")
 	}
-	if !vista.TotalesError || vista.PingArchivo != "" || vista.PingAlt != "" {
-		t.Fatalf("error de totales: TotalError=%v Ping=%q/%q",
-			vista.TotalesError, vista.PingArchivo, vista.PingAlt)
+	if !vista.TotalesError || vista.Ping.Estado != "" || vista.Ping.Etiqueta != "" {
+		t.Fatalf("error de totales: TotalError=%v Ping=%+v", vista.TotalesError, vista.Ping)
 	}
 }
 
 func TestPanelHomeMuestraPing(t *testing.T) {
 	casos := []struct {
-		nombre  string
-		totales watchlist.MatchResult
-		archivo string
-		alt     string
+		nombre    string
+		totales   watchlist.MatchResult
+		items     []watchlist.Item
+		totalCVEs int
+		estado    MascotaEstado
+		alt       string
 	}{
-		{"alerta", watchlist.MatchResult{Total: 1, Criticas: 1}, "ping-alerta.svg", "Ping en alerta"},
-		{"tranquilo", watchlist.MatchResult{Total: 1, Medias: 1}, "ping-tranquilo.svg", "Ping tranquilo"},
-		{"al dia", watchlist.MatchResult{}, "ping-al-dia.svg", "Ping al día"},
+		{"alerta", watchlist.MatchResult{Total: 1, Criticas: 1}, nil, 0, MascotaError, "Ping en alerta"},
+		{"tranquilo", watchlist.MatchResult{Total: 1, Medias: 1}, nil, 0, MascotaIdle, "Ping tranquilo"},
+		{"al dia", watchlist.MatchResult{}, []watchlist.Item{itemDemo()}, 10, MascotaSuccess, "Ping al día"},
 	}
 	for _, caso := range casos {
 		t.Run(caso.nombre, func(t *testing.T) {
-			store := &fakePanelStore{matches: caso.totales}
+			store := &fakePanelStore{
+				matches: caso.totales, items: caso.items,
+				cobertura: &watchlist.Cobertura{Total: caso.totalCVEs},
+			}
 			rec := httptest.NewRecorder()
 			nuevoPanelTest(store, &fakePanelSyncer{}).Home(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 			if rec.Code != http.StatusOK {
@@ -879,10 +1097,14 @@ func TestPanelHomeMuestraPing(t *testing.T) {
 			}
 			cuerpo := rec.Body.String()
 			for _, texto := range []string{
-				`class="resumen-ping"`,
-				`src="/static/ping/` + caso.archivo + `"`,
-				`alt="` + caso.alt + `"`,
-				`width="96"`, `height="101"`,
+				`class="mascota mascota--` + string(caso.estado) + ` resumen-ping"`,
+				`role="img"`,
+				`aria-label="` + caso.alt + `"`,
+				`class="mascota__svg"`,
+				`class="mascota__bracket"`,
+				`class="mascota__body"`,
+				`class="mascota__eye"`,
+				`class="mascota__base"`,
 			} {
 				if !strings.Contains(cuerpo, texto) {
 					t.Fatalf("falta %q en el resumen: %s", texto, cuerpo)
@@ -890,6 +1112,9 @@ func TestPanelHomeMuestraPing(t *testing.T) {
 			}
 			if strings.Contains(cuerpo, "style=") {
 				t.Fatalf("el resumen usa estilos inline: %s", cuerpo)
+			}
+			if !strings.Contains(cuerpo, `href="/static/mascota.css"`) {
+				t.Fatalf("falta la hoja de estilos de la mascota: %s", cuerpo)
 			}
 		})
 	}
@@ -900,7 +1125,7 @@ func TestPanelHomeMuestraPing(t *testing.T) {
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d, esperado 500", rec.Code)
 	}
-	if strings.Contains(rec.Body.String(), `class="resumen-ping"`) {
+	if strings.Contains(rec.Body.String(), `class="mascota `) {
 		t.Fatalf("no debía mostrar ánimo con error de totales: %s", rec.Body.String())
 	}
 }

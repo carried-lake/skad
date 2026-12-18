@@ -26,10 +26,18 @@
     "label": "NFS",
     "ports": [2049, 111],
     "sources": ["nfs-utils"],
-    "units": ["nfs-server", "nfs-mountd", "nfs-idmapd", "nfsdcld", "rpc-statd", "rpcbind", "nfs-blkmap"],
+    "units": ["nfs-server", "nfs-mountd", "nfs-idmapd", "nfsdcld", "rpc-statd", "nfs-blkmap", "fsidd"],
     "images": [],
     "catalog": true,
     "cpe": {"vendor": "linux-nfs", "product": "nfs-utils"}
+  },
+  "rpcbind": {
+    "label": "rpcbind",
+    "ports": [111],
+    "sources": ["rpcbind"],
+    "units": ["rpcbind"],
+    "images": [],
+    "catalog": false
   },
   "clamav": {
     "label": "ClamAV",
@@ -71,6 +79,15 @@
       "executables": ["sshd.exe"],
       "software": ["OpenSSH for Windows", "OpenSSH-Win64"]
     }
+  },
+  "telnetd": {
+    "label": "Telnet",
+    "ports": [23],
+    "sources": ["telnetd"],
+    "units": ["telnetd"],
+    "images": [],
+    "catalog": false,
+    "cpe": {"vendor": "inetutils", "product": "telnetd"}
   },
   "postgresql": {
     "label": "PostgreSQL",

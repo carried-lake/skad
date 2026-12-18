@@ -7,6 +7,33 @@ import (
 	"testing"
 )
 
+func TestMigracionScanHostOS(t *testing.T) {
+	pool := integrationPool(t)
+	ctx := context.Background()
+	asegurarEsquemaBase(t, pool)
+
+	aplicarMigracion(t, pool, "000010_scan_host_os.down.sql")
+	aplicarMigracion(t, pool, "000010_scan_host_os.up.sql")
+	aplicarMigracion(t, pool, "000010_scan_host_os.up.sql")
+
+	for _, columna := range []string{
+		"distro", "os_name", "os_version", "os_build", "os_architecture",
+		"package_backend", "package_source",
+	} {
+		var existe bool
+		if err := pool.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM information_schema.columns
+				WHERE table_schema = 'public' AND table_name = 'scans'
+				  AND column_name = $1)`, columna).Scan(&existe); err != nil {
+			t.Fatalf("comprobar columna scans.%s: %v", columna, err)
+		}
+		if !existe {
+			t.Fatalf("falta la columna scans.%s", columna)
+		}
+	}
+}
+
 func TestMigracionScanIngestion(t *testing.T) {
 	pool := integrationPool(t)
 	ctx := context.Background()

@@ -3,8 +3,11 @@ package cvesources
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
+
+	"github.com/fabian/skad/internal/nvd"
 )
 
 type cve5Document struct {
@@ -37,8 +40,12 @@ type cve5Description struct {
 }
 
 type cve5Affected struct {
-	Vendor  string `json:"vendor"`
-	Product string `json:"product"`
+	Vendor        string   `json:"vendor"`
+	Product       string   `json:"product"`
+	PackageName   string   `json:"packageName"`
+	PackageURL    string   `json:"packageURL"`
+	CollectionURL string   `json:"collectionURL"`
+	Modules       []string `json:"modules"`
 }
 
 type cve5Reference struct {
@@ -103,14 +110,81 @@ func cve5DescriptionText(descriptions []cve5Description) string {
 func cve5Products(affected []cve5Affected) []Product {
 	out := make([]Product, 0, len(affected))
 	for _, item := range affected {
-		vendor := strings.TrimSpace(item.Vendor)
-		product := strings.TrimSpace(item.Product)
-		if vendor == "" || product == "" || vendor == "*" || product == "*" {
+		vendor, product := vendorProductCVE5(item)
+		if vendor == "" || product == "" {
+			continue
+		}
+		vendor, product = nvd.CanonicalizarProducto(vendor, product)
+		if vendor == "" || product == "" {
 			continue
 		}
 		out = append(out, Product{Vendor: vendor, Product: product})
 	}
 	return out
+}
+
+// vendorProductCVE5 usa vendor/product si existen y, si no, el paquete del
+// ecosistema declarado en packageURL o collectionURL.
+func vendorProductCVE5(item cve5Affected) (string, string) {
+	vendor := normalizarCVE5(item.Vendor)
+	product := normalizarCVE5(item.Product)
+	if vendor != "" && product != "" && vendor != "*" && product != "*" {
+		return vendor, product
+	}
+	product = normalizarCVE5(item.PackageName)
+	if product == "" || product == "*" {
+		for _, module := range item.Modules {
+			if candidate := normalizarCVE5(module); candidate != "" && candidate != "*" {
+				product = candidate
+				break
+			}
+		}
+	}
+	if product == "" || product == "*" {
+		return "", ""
+	}
+	if vendor == "" || vendor == "*" {
+		vendor = vendorDePackageURL(item.PackageURL)
+	}
+	if vendor == "" {
+		vendor = vendorDeCollectionURL(item.CollectionURL)
+	}
+	if vendor == "" || vendor == "*" {
+		return "", ""
+	}
+	return vendor, product
+}
+
+func vendorDePackageURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if !strings.HasPrefix(raw, "pkg:") {
+		return ""
+	}
+	resto := strings.TrimPrefix(raw, "pkg:")
+	if i := strings.IndexAny(resto, "/@?#"); i >= 0 {
+		resto = resto[:i]
+	}
+	return normalizarCVE5(resto)
+}
+
+func vendorDeCollectionURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+	if i := strings.Index(host, "."); i > 0 {
+		host = host[:i]
+	}
+	return normalizarCVE5(host)
+}
+
+func normalizarCVE5(s string) string {
+	return strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(s))), " ")
 }
 
 func cve5References(references []cve5Reference) []string {

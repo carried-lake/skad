@@ -3,6 +3,7 @@ package discovery
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -19,6 +20,27 @@ type Runner interface {
 	// Run devuelve stdout aunque el comando termine con error (por ejemplo
 	// dpkg-query -S cuando alguna de las rutas no pertenece a un paquete).
 	Run(ctx context.Context, name string, args ...string) ([]byte, error)
+}
+
+// retryTimeoutRunner reintenta una vez los comandos que agotan su timeout.
+type retryTimeoutRunner struct {
+	runner Runner
+}
+
+func (r retryTimeoutRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	out, err := r.runner.Run(ctx, name, args...)
+	if err == nil || ctx.Err() != nil || !isTimeoutError(err) {
+		return out, err
+	}
+	return r.runner.Run(ctx, name, args...)
+}
+
+func isTimeoutError(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var timeout interface{ Timeout() bool }
+	return errors.As(err, &timeout) && timeout.Timeout()
 }
 
 // ExecRunner ejecuta comandos reales con un timeout por invocación.

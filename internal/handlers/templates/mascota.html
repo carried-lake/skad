@@ -1,0 +1,12 @@
+{{define "mascota"}}
+<div class="mascota mascota--{{.Estado}}{{with .Clase}} {{.}}{{end}}" role="img" aria-label="{{.Etiqueta}}">
+  <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" class="mascota__svg" aria-hidden="true" focusable="false">
+    <path class="mascota__bracket" d="M42 12 H27 L12 27 V93 L27 108 H42 V96 H31 L24 89 V31 L31 24 H42 Z"/>
+    <path class="mascota__bracket" d="M78 12 H93 L108 27 V93 L93 108 H78 V96 H89 L96 89 V31 L89 24 H78 Z"/>
+    <rect class="mascota__body" x="43" y="30" width="34" height="60" rx="5"/>
+    <rect class="mascota__eye" x="51" y="47" width="7" height="14" rx="1"/>
+    <rect class="mascota__eye" x="63" y="47" width="7" height="14" rx="1"/>
+    <rect class="mascota__base" x="43" y="97" width="34" height="8" rx="1"/>
+  </svg>
+</div>
+{{end}}

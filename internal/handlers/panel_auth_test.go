@@ -97,8 +97,16 @@ func TestPanelLoginRechazaClaveIncorrecta(t *testing.T) {
 		t.Fatal("no se debe emitir cookie con clave incorrecta")
 	}
 	cuerpo := rec.Body.String()
-	if !strings.Contains(cuerpo, "Credencial inválida") {
-		t.Fatalf("falta el error genérico: %s", cuerpo)
+	for _, texto := range []string{
+		"Credencial inválida", `id="error-clave"`, `role="alert"`,
+		`aria-invalid="true"`, `aria-describedby="error-clave"`,
+	} {
+		if !strings.Contains(cuerpo, texto) {
+			t.Fatalf("falta %q en el login fallido: %s", texto, cuerpo)
+		}
+	}
+	if strings.Contains(cuerpo, "Recargar") {
+		t.Fatalf("el login no debe ofrecer Recargar: %s", cuerpo)
 	}
 	if strings.Contains(cuerpo, clavePanelTest) {
 		t.Fatal("el HTML no debe repetir la clave esperada")
@@ -357,7 +365,7 @@ func TestPanelLoginAccesible(t *testing.T) {
 		`method="post"`, `action="/login"`, `for="clave"`, `id="clave"`,
 		`type="password"`, `autocomplete="current-password"`,
 		`name="return_to"`, `value="/?severidad=HIGH"`,
-		`class="login-mascot"`, `src="/static/ping/ping-isotipo.svg"`, `alt="Ping"`,
+		`class="mascota mascota--idle login-mascot"`, `role="img"`, `aria-label="Ping"`,
 		`class="brand-mark"`,
 	} {
 		if !strings.Contains(cuerpo, texto) {

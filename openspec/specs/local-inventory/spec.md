@@ -104,11 +104,13 @@ que ambos coinciden.
 
 El sistema SHALL obtener las CVEs de cada servicio desde la detección nativa por
 versión exacta (`vuln-detection`) y SHALL calcular por producto cuántas CVEs
-afectan a la versión instalada. Cada fuente usada SHALL registrarse con su
-nombre y fecha (`osv`, `arch-asa` o `msrc`). El catálogo JSON curado SHALL
-seguir disponible como respaldo offline en Debian, como demo con `--fixtures` y
-como `--catalog` explícito; SHALL NOT usarse implícitamente como catálogo de un
-host Arch ni de un contenedor RPM/Oracle Linux.
+afectan a la versión instalada. Cada fuente de detección usada SHALL registrarse
+con su nombre y fecha (`osv`, `arch-asa` o `msrc`). Los metadatos de cada CVE
+SHALL resolverse por la cadena de fuentes, registrando aparte la procedencia de
+severidad, CVSS y CPE sin alterar la fuente de detección. El catálogo JSON curado
+SHALL seguir disponible como respaldo offline en Debian, como demo con
+`--fixtures` y como `--catalog` explícito; SHALL NOT usarse implícitamente como
+catálogo de un host Arch ni de un contenedor RPM/Oracle Linux.
 
 #### Scenario: Producto con CVEs revisadas
 
@@ -126,6 +128,12 @@ host Arch ni de un contenedor RPM/Oracle Linux.
 - **WHEN** la fuente nativa corrió y no encontró CVEs para ese producto
 - **THEN** el inventario reporta cero CVEs y la fecha de la fuente, sin inventar
   datos
+
+#### Scenario: Metadatos de CVE enriquecidos
+
+- **WHEN** OSV detecta una CVE y CIRCL o NVD aportan severidad, CVSS o CPE
+- **THEN** el hallazgo muestra esos metadatos con su fuente
+- **AND** la fuente de detección sigue siendo `osv`
 
 #### Scenario: Contenedor de familia soportada
 
@@ -177,7 +185,10 @@ sintético según la familia: `demo/host-fixtures.json` para Debian y
 `demo/windows-fixtures.json` para Windows, cada uno con su catálogo de
 fixtures. SHALL NOT ejecutar comandos de descubrimiento del host ni hacer
 llamadas de red. En Linux, `--fixtures` sin `--distro=windows` conserva el host
-Debian.
+Debian. La revisión de exposición con `--fixtures` o `--demo` SHALL usar solo
+datos de ejemplo o fuentes desactivadas: SHALL NOT leer `authorized_keys`,
+`lastlog`, `lastlog2`, `wtmp` ni otros archivos del host real, y SHALL NOT
+emitir avisos de permisos de archivos reales.
 
 #### Scenario: Ejecución con fixtures
 
@@ -196,6 +207,18 @@ Debian.
 - **WHEN** se ejecuta la misma demo Windows en Linux, macOS o Windows
 - **THEN** el inventario y el JSON son equivalentes
 - **AND** la salida se marca con origen `fixtures`
+
+#### Scenario: La demo no lee archivos reales del host
+
+- **WHEN** se ejecuta `skad --demo` o con `--fixtures` en un host donde el usuario no puede leer `/root/.ssh/authorized_keys`
+- **THEN** no se lee ese archivo ni `lastlog`, `lastlog2` o `wtmp` reales
+- **AND** no aparece un aviso de permiso denegado del host real
+
+#### Scenario: Exposición derivada de fixtures
+
+- **WHEN** el fixture contiene un socket Telnet en `0.0.0.0:23` y servicios en todas las interfaces
+- **THEN** los hallazgos de exposición se derivan solo del inventario de fixtures
+- **AND** la salida es igual en distintas máquinas y usuarios
 
 ### Requirement: Expone el inventario por CLI
 
@@ -247,10 +270,10 @@ del escaneo: versión, host y fecha. Cada servicio mapeado SHALL incluir su CPE.
 ### Requirement: Declara los límites de la demo
 
 El sistema SHALL declarar la fecha de cada fuente (`osv`, `arch-asa`, `msrc`,
-KEV, EPSS y CSIRT), SHALL decir "escucha en todas las interfaces" en vez de
-"expuesto a internet" y SHALL dejar claro que cero CVEs detectadas no significa
-que el servicio sea seguro. SHALL NOT presentar la ausencia de una fuente como
-ausencia de CVEs.
+`circl`, `euvd`, `nvd`, KEV, EPSS y CSIRT), SHALL decir "escucha en todas las
+interfaces" en vez de "expuesto a internet" y SHALL dejar claro que cero CVEs
+detectadas no significa que el servicio sea seguro. SHALL NOT presentar la
+ausencia de una fuente como ausencia de CVEs.
 
 #### Scenario: Lectura de un conteo cero
 
@@ -263,6 +286,12 @@ ausencia de CVEs.
 - **WHEN** la fuente nativa, KEV, EPSS o CSIRT tiene más de un día
 - **THEN** la interfaz muestra su fecha junto al resultado y, si se usó el
   caché, lo indica
+
+#### Scenario: Metadatos degradados
+
+- **WHEN** CIRCL, NVD y EUVD no responden y no hay caché de metadatos
+- **THEN** el inventario conserva servicios, versiones, CVEs detectadas y puertos
+- **AND** indica que severidad y CVSS no están disponibles, nombrando las fuentes
 
 #### Scenario: CSIRT no disponible
 

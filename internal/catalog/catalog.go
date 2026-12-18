@@ -43,6 +43,7 @@ type CVE struct {
 	CVSSScore        *float64          `json:"cvss_score,omitempty"`
 	CVSSVector       string            `json:"cvss_vector,omitempty"`
 	CPE              []string          `json:"cpe,omitempty"`
+	ActionReason     string            `json:"-"`
 }
 
 // Product resume el catálogo de un producto.

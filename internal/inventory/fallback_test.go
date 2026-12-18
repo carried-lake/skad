@@ -53,7 +53,7 @@ func TestLoadSinMappingEnDisco(t *testing.T) {
 	if bundle.Inventory.Totals.Mapped == 0 {
 		t.Fatalf("sin productos mapeados: %+v", bundle.Inventory.Totals)
 	}
-	if bundle.Inventory.Totals.Services != 4 || bundle.Inventory.Totals.All != 5 {
+	if bundle.Inventory.Totals.Services != 5 || bundle.Inventory.Totals.All != 5 {
 		t.Fatalf("totales = %+v", bundle.Inventory.Totals)
 	}
 	if bundle.Inventory.Totals.Reviewed != 576 {

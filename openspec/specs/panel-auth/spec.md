@@ -59,11 +59,12 @@ invalidar las sesiones.
 
 ### Requirement: Rutas del panel protegidas
 
-Todas las rutas del panel salvo `GET|POST /login` y
-`GET /static/panel.css` SHALL exigir una sesión válida. Sin sesión, un
+Todas las rutas del panel salvo `GET|POST /login`, `GET /static/panel.css` y
+`GET /static/ping/{archivo}.svg` SHALL exigir una sesión válida. Sin sesión, un
 GET/HEAD SHALL responder 303 a `/login?return_to=<ruta>` y un método que muta
-estado SHALL responder 303 a `/login` sin ejecutar la acción. La página de login
-y el CSS SHALL ser públicos para poder autenticarse.
+estado SHALL responder 303 a `/login` sin ejecutar la acción. La página de login,
+el CSS y los SVG de Ping SHALL ser públicos para poder autenticarse y mostrar la
+marca.
 
 #### Scenario: Acceso sin credencial
 
@@ -83,6 +84,11 @@ y el CSS SHALL ser públicos para poder autenticarse.
 
 - **WHEN** se pide `GET /login` o `GET /static/panel.css` sin cookie
 - **THEN** la respuesta es 200
+
+#### Scenario: SVG de Ping públicos
+
+- **WHEN** se pide `GET /static/ping/ping-isotipo.svg` sin cookie
+- **THEN** la respuesta es 200 con `Content-Type: image/svg+xml`
 
 ### Requirement: Protección CSRF
 
@@ -140,19 +146,26 @@ proxy que no reescribe el origen, todos los clientes comparten la IP del proxy.
 ### Requirement: Headers de seguridad
 
 Todas las respuestas del panel SHALL incluir
-`Content-Security-Policy: default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
+`Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
 `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
 `Referrer-Policy: no-referrer`, `Permissions-Policy: interest-cohort=()` y
 `Cache-Control: no-store`. La política SHALL funcionar con el panel actual, que
-no usa JavaScript ni recursos externos.
+no usa JavaScript ni recursos externos fuera del propio origen.
 
 #### Scenario: Página autenticada
 
 - **WHEN** se pide `GET /` con una sesión válida
 - **THEN** la respuesta incluye los seis headers
-- **AND** el HTML solo referencia `/static/panel.css` como recurso externo
+- **AND** el HTML solo referencia recursos del propio origen (`/static/panel.css`
+  y `/static/ping/*.svg`)
 
 #### Scenario: Página de login
 
 - **WHEN** se pide `GET /login`
 - **THEN** la respuesta también incluye los headers de seguridad
+
+#### Scenario: Assets SVG de Ping
+
+- **WHEN** se pide `GET /static/ping/ping-alerta.svg`
+- **THEN** la respuesta es 200 con `Content-Type: image/svg+xml`
+- **AND** incluye los headers de seguridad del panel

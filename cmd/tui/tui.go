@@ -88,6 +88,12 @@ func runTUI(args []string) int {
 		return 1
 	}
 
+	metadata, err := newMetadataChain(local, *flags.Fixtures)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+
 	states, err := local.TriageAll(ctx)
 	if err != nil {
 		slog.Warn("No se pudo leer el triage", "error", err)
@@ -105,6 +111,7 @@ func runTUI(args []string) int {
 			CacheStore:      local,
 			Enricher:        newEnricher(local, *flags.Fixtures),
 			News:            newNews(local, *flags.Fixtures),
+			Metadata:        metadata,
 			Exposure:        &exposure.Options{},
 			MinSeverity:     level,
 			Host:            host,

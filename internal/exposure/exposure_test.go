@@ -61,6 +61,43 @@ const lastlogFixture = `Username         Port     From             Latest
 bob              pts/0                     Mon Jan  2 08:30:00 +0000 2020
 `
 
+type countingRunner struct {
+	calls int
+}
+
+func (r *countingRunner) Run(context.Context, string, ...string) ([]byte, error) {
+	r.calls++
+	return nil, errors.New("no debe ejecutarse en la demo")
+}
+
+func TestDemoNoLeeArchivosReales(t *testing.T) {
+	runner := &countingRunner{}
+	inv := &discovery.Inventory{
+		All: []discovery.Service{
+			{Name: "telnetd", Kind: "systemd", Product: "telnetd", Listening: []discovery.ListeningPort{listening(23, discovery.ScopeTodas, "0.0.0.0")}},
+			{Name: "apache2", Kind: "systemd", Product: "apache2", Listening: []discovery.ListeningPort{listening(80, discovery.ScopeTodas, "0.0.0.0")}},
+		},
+	}
+	findings, warnings := Review(context.Background(), inv, Options{
+		Keys:   NoKeys{},
+		Access: NoAccess{},
+		Runner: runner,
+	})
+	if runner.calls != 0 {
+		t.Fatalf("la demo ejecutó %d comandos del host", runner.calls)
+	}
+	if len(warnings) != 0 {
+		t.Fatalf("warnings = %v", warnings)
+	}
+	kinds := map[string]int{}
+	for _, finding := range findings {
+		kinds[finding.Kind]++
+	}
+	if kinds[KindTelnet] == 0 || kinds[KindAllInterfaces] == 0 || kinds[KindSSHUnused] != 0 {
+		t.Fatalf("hallazgos de la demo = %+v", findings)
+	}
+}
+
 func TestReviewTelnetSeveridadPorAmbito(t *testing.T) {
 	services := []discovery.Service{
 		{Name: "telnetd", Listening: []discovery.ListeningPort{listening(23, discovery.ScopeTodas, "0.0.0.0", "::")}},

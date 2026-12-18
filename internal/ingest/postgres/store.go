@@ -139,11 +139,17 @@ func insertarEscaneo(ctx context.Context, tx pgx.Tx, payload ingest.Payload,
 	var scanID int64
 	err = tx.QueryRow(ctx, `
 		INSERT INTO scans (host, agent_id, scanned_at, contract_version,
-		                   services, mapped, unmapped, payload)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		                   services, mapped, unmapped, payload,
+		                   distro, os_name, os_version, os_build, os_architecture,
+		                   package_backend, package_source)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+		        NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''),
+		        NULLIF($13, ''), NULLIF($14, ''), NULLIF($15, ''))
 		RETURNING id`,
 		payload.Host, payload.AgentID, payload.ScannedAt, payload.ContractVersion,
-		resultado.Services, resultado.Mapped, resultado.Unmapped, raw).Scan(&scanID)
+		resultado.Services, resultado.Mapped, resultado.Unmapped, raw,
+		payload.Distro, payload.OSName, payload.OSVersion, payload.OSBuild,
+		payload.OSArchitecture, payload.PackageBackend, payload.PackageSource).Scan(&scanID)
 	if err != nil {
 		return fmt.Errorf("ingest: insertar escaneo: %w", err)
 	}
@@ -225,15 +231,31 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 	return s.Store.Delete(ctx, id)
 }
 
+const columnasResumen = `
+	host, scanned_at, received_at, contract_version,
+	services, mapped, unmapped,
+	COALESCE(distro, ''), COALESCE(os_name, ''), COALESCE(os_version, ''),
+	COALESCE(os_build, ''), COALESCE(os_architecture, ''),
+	COALESCE(package_backend, ''), COALESCE(package_source, '')`
+
+func escanearResumen(scanner interface{ Scan(...any) error }, resumen *ingest.ScanSummary) error {
+	return scanner.Scan(&resumen.Host, &resumen.ScannedAt, &resumen.ReceivedAt,
+		&resumen.ContractVersion, &resumen.Services, &resumen.Mapped,
+		&resumen.Unmapped, &resumen.Distro, &resumen.OSName, &resumen.OSVersion,
+		&resumen.OSBuild, &resumen.OSArchitecture, &resumen.PackageBackend,
+		&resumen.PackageSource)
+}
+
 // UltimosEscaneos devuelve el último escaneo aceptado de cada host.
 func (s *Store) UltimosEscaneos(ctx context.Context) ([]ingest.ScanSummary, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT host, scanned_at, received_at, contract_version,
-		       services, mapped, unmapped
+		SELECT `+columnasResumen+`
 		FROM (
 			SELECT DISTINCT ON (host)
 			       host, scanned_at, received_at, contract_version,
-			       services, mapped, unmapped
+			       services, mapped, unmapped,
+			       distro, os_name, os_version, os_build, os_architecture,
+			       package_backend, package_source
 			FROM scans
 			ORDER BY host, scanned_at DESC, id DESC
 		) ultimos
@@ -246,9 +268,7 @@ func (s *Store) UltimosEscaneos(ctx context.Context) ([]ingest.ScanSummary, erro
 	resumenes := make([]ingest.ScanSummary, 0)
 	for rows.Next() {
 		var resumen ingest.ScanSummary
-		if err := rows.Scan(&resumen.Host, &resumen.ScannedAt, &resumen.ReceivedAt,
-			&resumen.ContractVersion, &resumen.Services, &resumen.Mapped,
-			&resumen.Unmapped); err != nil {
+		if err := escanearResumen(rows, &resumen); err != nil {
 			return nil, fmt.Errorf("ingest: leer escaneo: %w", err)
 		}
 		resumenes = append(resumenes, resumen)
@@ -257,6 +277,40 @@ func (s *Store) UltimosEscaneos(ctx context.Context) ([]ingest.ScanSummary, erro
 		return nil, fmt.Errorf("ingest: últimos escaneos: %w", err)
 	}
 	return resumenes, nil
+}
+
+// DetalleMaquina devuelve el último escaneo de un host con sus servicios.
+func (s *Store) DetalleMaquina(ctx context.Context, host string) (ingest.ScanDetail, error) {
+	var resumen ingest.ScanSummary
+	var crudo []byte
+	row := s.db.QueryRow(ctx, `
+		SELECT `+columnasResumen+`, payload
+		FROM scans
+		WHERE host = $1
+		ORDER BY scanned_at DESC, id DESC
+		LIMIT 1`, host)
+	err := row.Scan(
+		&resumen.Host, &resumen.ScannedAt, &resumen.ReceivedAt,
+		&resumen.ContractVersion, &resumen.Services, &resumen.Mapped,
+		&resumen.Unmapped, &resumen.Distro, &resumen.OSName, &resumen.OSVersion,
+		&resumen.OSBuild, &resumen.OSArchitecture, &resumen.PackageBackend,
+		&resumen.PackageSource, &crudo)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ingest.ScanDetail{}, fmt.Errorf("%w: %s", ingest.ErrHostNoEncontrado, host)
+	}
+	if err != nil {
+		return ingest.ScanDetail{}, fmt.Errorf("ingest: detalle del host: %w", err)
+	}
+
+	var payload ingest.Payload
+	if err := json.Unmarshal(crudo, &payload); err != nil {
+		return ingest.ScanDetail{}, fmt.Errorf("ingest: decodificar servicios de %s: %w", host, err)
+	}
+	servicios := payload.Services
+	if servicios == nil {
+		servicios = []ingest.Service{}
+	}
+	return ingest.ScanDetail{ScanSummary: resumen, Services: servicios}, nil
 }
 
 // FuentesHost devuelve las fuentes del último escaneo del host.

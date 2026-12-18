@@ -28,6 +28,7 @@
         <h2 class="section-title">Por qué está en tu panel</h2>
         {{if .Matches}}
           {{range .Matches}}<p class="match-text">{{.Explicacion}}</p>{{end}}
+          <p class="nota">La coincidencia es por producto/CPE y no compara versiones instaladas.</p>
         {{else}}
           <p class="vacio">Este CVE no coincide con ninguna etiqueta de tu stack.</p>
         {{end}}

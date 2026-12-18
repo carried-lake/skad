@@ -32,9 +32,13 @@ func SelectMetadataIDs(cves []catalog.CVE, limit int) ([]string, int) {
 	}
 
 	sort.SliceStable(unique, func(i, j int) bool {
-		left, right := severityRank(unique[i].Severity), severityRank(unique[j].Severity)
+		left, right := missingPriority(unique[i]), missingPriority(unique[j])
 		if left != right {
-			return left > right
+			return left
+		}
+		leftRank, rightRank := severityRank(unique[i].Severity), severityRank(unique[j].Severity)
+		if leftRank != rightRank {
+			return leftRank > rightRank
 		}
 		return unique[i].CVEID < unique[j].CVEID
 	})
@@ -50,6 +54,22 @@ func SelectMetadataIDs(cves []catalog.CVE, limit int) ([]string, int) {
 	return ids, total
 }
 
+func missingPriority(cve catalog.CVE) bool {
+	if !missingSeverity(cve.Severity) {
+		return false
+	}
+	return cve.KEV || cve.EPSS != nil
+}
+
+func missingSeverity(value string) bool {
+	switch strings.ToUpper(strings.TrimSpace(value)) {
+	case "", "SIN DATO", "SIN DATOS", "UNKNOWN":
+		return true
+	default:
+		return false
+	}
+}
+
 // ApplyMetadata fusiona los registros resueltos en el catálogo del store sin
 // alterar la fuente de detección de cada hallazgo.
 func (s *Store) ApplyMetadata(records map[string]cvesources.Record) {
@@ -62,14 +82,16 @@ func (s *Store) ApplyMetadata(records map[string]cvesources.Record) {
 			if !ok {
 				continue
 			}
-			applyRecord(&cves[i], record)
+			ApplyRecord(&cves[i], record)
 		}
 		catalog.SortCVEs(cves)
 		s.byProduct[product] = cves
 	}
 }
 
-func applyRecord(cve *catalog.CVE, record cvesources.Record) {
+// ApplyRecord completa una CVE con un registro de metadatos y registra la
+// procedencia de la severidad aportada.
+func ApplyRecord(cve *catalog.CVE, record cvesources.Record) {
 	if record.Severity != "" {
 		source := record.Provenance["severity"]
 		if source == "" {
@@ -89,7 +111,7 @@ func applyRecord(cve *catalog.CVE, record cvesources.Record) {
 		cve.CVSSVector = record.CVSSVector
 	}
 	if cve.Summary == "" && record.Description != "" {
-		cve.Summary = firstLine(record.Description, 200)
+		cve.Summary = firstLine(record.Description, 0)
 	}
 	for _, product := range record.Products {
 		if product.CPE != "" && !containsValue(cve.CPE, product.CPE) {

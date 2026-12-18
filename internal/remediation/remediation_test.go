@@ -34,6 +34,52 @@ func cveCandidate(service, fixed, source string) priority.Candidate {
 	}
 }
 
+func TestRemediacionNoProponeVersionAnterior(t *testing.T) {
+	env := Env{Family: "debian", Backend: "dpkg"}
+
+	covered := cveCandidate("apache2", "2.4.69", "apache2")
+	covered.InstalledVersion = "2.4.71"
+	covered.Status = "afecta"
+	plan, ok := For(covered, env, Target{})
+	if !ok {
+		t.Fatal("la CVE cubierta debe tener plan")
+	}
+	text := planText(plan)
+	if strings.Contains(text, "sudo apt") || strings.Contains(text, "2.4.69") {
+		t.Fatalf("no debe proponer actualizar a una versión anterior:\n%s", text)
+	}
+	if !strings.Contains(strings.ToLower(text), "versión instalada") ||
+		!strings.Contains(strings.ToLower(text), "no hay actualización") {
+		t.Fatalf("el plan debe explicar que la versión instalada ya cubre el hallazgo:\n%s", text)
+	}
+
+	notAffected := cveCandidate("apache2", "2.4.69", "apache2")
+	notAffected.InstalledVersion = "2.4.68"
+	notAffected.Status = "no_afecta"
+	plan, ok = For(notAffected, env, Target{})
+	if !ok {
+		t.Fatal("la CVE no_afecta debe tener plan informativo")
+	}
+	text = planText(plan)
+	if strings.Contains(text, "sudo apt") || strings.Contains(strings.ToLower(text), "actualizar apache2") {
+		t.Fatalf("una CVE no_afecta no debe proponer actualización:\n%s", text)
+	}
+
+	pending := cveCandidate("apache2", "2.4.69", "apache2")
+	pending.InstalledVersion = "2.4.68"
+	pending.Status = "afecta"
+	plan, ok = For(pending, env, Target{})
+	if !ok {
+		t.Fatal("la CVE pendiente debe tener plan")
+	}
+	text = planText(plan)
+	for _, needle := range []string{"Actualizar apache2 a 2.4.69", "sudo apt install --only-upgrade apache2"} {
+		if !strings.Contains(text, needle) {
+			t.Fatalf("el plan afectado debe conservar %q:\n%s", needle, text)
+		}
+	}
+}
+
 func TestContextoEntorno(t *testing.T) {
 	candidate := cveCandidate("apache2", "2.4.67-1", "apache2")
 	host, ok := For(candidate, Env{Family: "debian", Backend: "dpkg"}, Target{})
@@ -297,15 +343,40 @@ func TestCVEDebian(t *testing.T) {
 	}
 	text := planText(plan)
 	for _, needle := range []string{
-		"apache2", "2.4.67-1", "sudo apt install --only-upgrade apache2",
+		"apache2", "2.4.67-1", "sudo apt update",
+		"sudo apt install --only-upgrade apache2",
 		"dpkg-query -W -f='${Version}' apache2",
+		"sudo systemctl restart apache2",
 	} {
 		if !strings.Contains(text, needle) {
 			t.Fatalf("plan Debian sin %q:\n%s", needle, text)
 		}
 	}
+	updateAt := strings.Index(text, "sudo apt update")
+	installAt := strings.Index(text, "sudo apt install --only-upgrade apache2")
+	if updateAt < 0 || installAt < 0 || updateAt > installAt {
+		t.Fatalf("apt update debe ir antes de actualizar el paquete:\n%s", text)
+	}
 	if !strings.Contains(text, "Verific") {
 		t.Fatalf("el plan Debian no incluye verificación:\n%s", text)
+	}
+}
+
+func TestReinicioUsaUnidadesDetectadas(t *testing.T) {
+	candidate := cveCandidate("samba", "2:4.22.12+dfsg-0+deb13u1", "samba")
+	candidate.Units = []string{"smbd", "nmbd"}
+	plan, ok := For(candidate, Env{Family: "debian", Backend: "dpkg"}, Target{})
+	if !ok {
+		t.Fatal("la CVE de samba debe tener plan")
+	}
+	text := planText(plan)
+	if strings.Contains(text, "restart samba") {
+		t.Fatalf("no debe reiniciar el nombre del producto:\n%s", text)
+	}
+	for _, unit := range []string{"smbd", "nmbd"} {
+		if !strings.Contains(text, "sudo systemctl restart ") || !strings.Contains(text, unit) {
+			t.Fatalf("el reinicio debe incluir la unidad %s:\n%s", unit, text)
+		}
 	}
 }
 

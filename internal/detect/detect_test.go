@@ -113,6 +113,27 @@ func TestStoreCoverYMuestraCero(t *testing.T) {
 	}
 }
 
+func TestStoreProductsIncluyeEscaneadosYCubiertos(t *testing.T) {
+	store := NewStore([]Report{sourceReport()}, func(_ Report, v Vulnerability) string {
+		return v.SourcePackage
+	})
+	store.Cover("php")
+
+	products, err := store.Products(context.Background())
+	if err != nil {
+		t.Fatalf("Products: %v", err)
+	}
+	want := map[string]bool{"apache2": true, "cups": true, "gosu": true, "php": true}
+	if len(products) != len(want) {
+		t.Fatalf("Products = %v", products)
+	}
+	for _, product := range products {
+		if !want[product] {
+			t.Fatalf("producto inesperado %q en %v", product, products)
+		}
+	}
+}
+
 func TestStoreSnapshotUsaFechaDeBase(t *testing.T) {
 	date := time.Date(2026, 12, 4, 7, 8, 9, 0, time.UTC)
 	store := NewStore([]Report{{Kind: KindHost, DatabaseDate: date}}, nil)

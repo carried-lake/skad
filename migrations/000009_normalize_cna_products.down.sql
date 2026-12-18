@@ -1,0 +1,2 @@
+-- La normalización de nombres CNA no es reversible sin perder el dato original.
+-- Se deja el down vacío para que sqlx revert no falle.

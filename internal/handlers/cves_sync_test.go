@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -164,9 +165,6 @@ func TestPersistCVESinProductosConservaCVE(t *testing.T) {
 	batch.ExpectExec(regexp.QuoteMeta("INSERT INTO cve_source_attempts")).
 		WithArgs("cve-2024-4", "nvd", publicado, cvesources.StatusOK, prov("description", "severity")).
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
-	batch.ExpectExec(regexp.QuoteMeta("DELETE FROM cve_products")).
-		WithArgs("cve-2024-4").
-		WillReturnResult(pgxmock.NewResult("DELETE", 1))
 	mock.ExpectCommit()
 
 	h := &CVESyncHandler{Pool: mock}
@@ -441,6 +439,205 @@ func TestRunRegistraSyncRunError(t *testing.T) {
 	h := &CVESyncHandler{Pool: mock, Client: fakeSyncError{err: fallo}}
 	if _, err := h.Run(context.Background()); !errors.Is(err, fallo) {
 		t.Fatalf("Run = %v, esperado %v", err, fallo)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectativas: %v", err)
+	}
+}
+
+type fakeCNASource struct {
+	mu      sync.Mutex
+	records map[string]cvesources.Record
+	calls   []string
+}
+
+func (f *fakeCNASource) Name() string { return cvesources.SourceCIRCL }
+
+func (f *fakeCNASource) ByID(_ context.Context, cveID string) (cvesources.Record, error) {
+	f.mu.Lock()
+	f.calls = append(f.calls, cveID)
+	f.mu.Unlock()
+	record, ok := f.records[cveID]
+	if !ok {
+		return cvesources.Record{}, cvesources.ErrNotFound
+	}
+	return record, nil
+}
+
+func TestEnriquecerProductosCNAEnCVEsSinProductos(t *testing.T) {
+	mock, err := pgxmock.NewPool()
+	if err != nil {
+		t.Fatalf("pgxmock.NewPool: %v", err)
+	}
+	defer mock.Close()
+
+	mock.ExpectQuery(regexp.QuoteMeta("AND EXISTS (SELECT 1 FROM cve_products")).
+		WithArgs([]string{"cve-2026-9001", "cve-2026-9002", "cve-2026-9004"}).
+		WillReturnRows(pgxmock.NewRows([]string{"cve_id"}).AddRow("cve-2026-9002"))
+
+	nueva := nvd.CVE{ID: "CVE-2026-9001", Description: "nueva", Severity: "HIGH"}
+	existente := nvd.CVE{
+		ID: "CVE-2026-9002", Description: "existente", Severity: "LOW",
+		Products: []nvd.Product{{Vendor: "php", Product: "php", CPE: "cpe:2.3:a:php:php:1"}},
+	}
+	existenteSinProductos := nvd.CVE{ID: "CVE-2026-9004", Description: "vieja sin productos"}
+	cves := []nvd.CVE{nueva, existente, existenteSinProductos}
+	fuente := &fakeCNASource{records: map[string]cvesources.Record{
+		"cve-2026-9001": {
+			CVEID: "CVE-2026-9001",
+			Products: []cvesources.Product{
+				{Vendor: "postgresql", Product: "postgresql"},
+				{Vendor: "apache", Product: "http_server", CPE: "cpe:2.3:a:apache:http_server:2.4"},
+			},
+		},
+		"cve-2026-9004": {
+			CVEID:    "CVE-2026-9004",
+			Products: []cvesources.Product{{Vendor: "linux", Product: "linux_kernel"}},
+		},
+	}}
+	chain := cvesources.NewChain(cvesources.Options{Sources: []cvesources.Source{fuente}})
+	h := &CVESyncHandler{Pool: mock, Chain: chain}
+
+	h.enriquecerProductosCNA(context.Background(), cves)
+
+	if len(cves[0].Products) != 2 {
+		t.Fatalf("productos de la nueva = %+v, esperado 2 de CNA", cves[0].Products)
+	}
+	if cves[0].Vendor != "postgresql" || cves[0].Product != "postgresql" {
+		t.Fatalf("vendor/product principal = %q/%q", cves[0].Vendor, cves[0].Product)
+	}
+	if cves[0].Provenance["products"] != cvesources.SourceCIRCL ||
+		cves[0].Provenance["description"] != cvesources.SourceNVD {
+		t.Fatalf("procedencia = %+v", cves[0].Provenance)
+	}
+	if len(cves[1].Products) != 1 || cves[1].Products[0].CPE == "" {
+		t.Fatalf("la CVE con productos no debe cambiar: %+v", cves[1].Products)
+	}
+	if len(cves[2].Products) != 1 || cves[2].Products[0].Product != "linux_kernel" {
+		t.Fatalf("la CVE existente sin productos debe enriquecerse: %+v", cves[2].Products)
+	}
+	llamadas := map[string]int{}
+	for _, id := range fuente.calls {
+		llamadas[id]++
+	}
+	if len(fuente.calls) != 2 || llamadas["cve-2026-9001"] != 1 ||
+		llamadas["cve-2026-9004"] != 1 {
+		t.Fatalf("llamadas CNA = %v, esperado las dos sin productos", fuente.calls)
+	}
+	if h.Report().Fuentes[cvesources.SourceCIRCL] != 2 {
+		t.Fatalf("fuentes reportadas = %+v", h.Report().Fuentes)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectativas: %v", err)
+	}
+}
+
+func TestEnriquecerFaltantesExistentesEnBase(t *testing.T) {
+	mock, err := pgxmock.NewPool()
+	if err != nil {
+		t.Fatalf("pgxmock.NewPool: %v", err)
+	}
+	defer mock.Close()
+
+	mock.ExpectQuery(regexp.QuoteMeta("WHERE NOT EXISTS (SELECT 1 FROM cve_products p")).
+		WithArgs(500).
+		WillReturnRows(pgxmock.NewRows([]string{"cve_id"}).AddRow("cve-2026-149865"))
+	mock.ExpectBegin()
+	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO cve_products")).
+		WithArgs("cve-2026-149865", "cpan", "cookie", "").
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
+	mock.ExpectCommit()
+
+	fuente := &fakeCNASource{records: map[string]cvesources.Record{
+		"cve-2026-149865": {
+			CVEID:    "CVE-2026-149865",
+			Products: []cvesources.Product{{Vendor: "cpan", Product: "cookie"}},
+		},
+	}}
+	chain := cvesources.NewChain(cvesources.Options{Sources: []cvesources.Source{fuente}})
+	h := &CVESyncHandler{Pool: mock, Chain: chain}
+	h.enriquecerFaltantesExistentes(context.Background())
+	if h.Report().Fuentes[cvesources.SourceCIRCL] != 1 {
+		t.Fatalf("fuentes reportadas = %+v", h.Report().Fuentes)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectativas: %v", err)
+	}
+}
+
+type fakeRecentSource struct {
+	cves []nvd.CVE
+}
+
+func (f fakeRecentSource) GetRecent(context.Context, time.Time, int) ([]nvd.CVE, error) {
+	return f.cves, nil
+}
+
+func (f fakeRecentSource) GetByID(context.Context, string) (*nvd.CVE, error) {
+	return nil, nil
+}
+
+func TestRunEnriqueceNuevasConProductosCNA(t *testing.T) {
+	mock, err := pgxmock.NewPool()
+	if err != nil {
+		t.Fatalf("pgxmock.NewPool: %v", err)
+	}
+	defer mock.Close()
+
+	publicado := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	mock.ExpectQuery(regexp.QuoteMeta("INSERT INTO sync_runs")).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(int64(11)))
+	mock.ExpectQuery(regexp.QuoteMeta("AND EXISTS (SELECT 1 FROM cve_products")).
+		WithArgs([]string{"cve-2026-9003"}).
+		WillReturnRows(pgxmock.NewRows([]string{"cve_id"}))
+	mock.ExpectBegin()
+	batch := mock.ExpectBatch()
+	provenance := map[string]string{
+		"description": cvesources.SourceNVD,
+		"severity":    cvesources.SourceNVD,
+		"products":    cvesources.SourceCIRCL,
+	}
+	provenanceJSON, _ := json.Marshal(provenance)
+	batch.ExpectExec(regexp.QuoteMeta("INSERT INTO cves")).
+		WithArgs("cve-2026-9003", "nueva", "HIGH", "php", "php", "php", (*float64)(nil), "", publicado, publicado,
+			"nvd", publicado, provenanceJSON).
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
+	batch.ExpectExec(regexp.QuoteMeta("INSERT INTO cve_source_attempts")).
+		WithArgs("cve-2026-9003", "nvd", publicado, cvesources.StatusOK, provenanceJSON).
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
+	batch.ExpectExec(regexp.QuoteMeta("DELETE FROM cve_products")).
+		WithArgs("cve-2026-9003").
+		WillReturnResult(pgxmock.NewResult("DELETE", 0))
+	batch.ExpectExec(regexp.QuoteMeta("INSERT INTO cve_products")).
+		WithArgs("cve-2026-9003", "php", "php", "").
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
+	mock.ExpectCommit()
+	mock.ExpectQuery(regexp.QuoteMeta("WHERE NOT EXISTS (SELECT 1 FROM cve_products p")).
+		WithArgs(500).
+		WillReturnRows(pgxmock.NewRows([]string{"cve_id"}))
+	mock.ExpectExec(regexp.QuoteMeta("UPDATE sync_runs")).
+		WithArgs(int64(11), "ok", 1, "").
+		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+
+	fuente := &fakeCNASource{records: map[string]cvesources.Record{
+		"cve-2026-9003": {
+			CVEID:    "CVE-2026-9003",
+			Products: []cvesources.Product{{Vendor: "php", Product: "php"}},
+		},
+	}}
+	chain := cvesources.NewChain(cvesources.Options{Sources: []cvesources.Source{fuente}})
+	h := &CVESyncHandler{
+		Pool: mock,
+		Client: fakeRecentSource{cves: []nvd.CVE{{
+			ID: "CVE-2026-9003", Description: "nueva", Severity: "HIGH",
+			Published: publicado, LastModified: publicado,
+		}}},
+		Chain: chain,
+		Days:  7,
+	}
+	n, err := h.Run(context.Background())
+	if err != nil || n != 1 {
+		t.Fatalf("Run = %d, %v", n, err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("expectativas: %v", err)

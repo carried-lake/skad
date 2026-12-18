@@ -46,7 +46,7 @@ func TestMatchesPanelCursorConFecha(t *testing.T) {
 		Rank: watchlist.RangoSeveridad("HIGH"), Fecha: &fecha, CVEID: "CVE-2026-0001",
 	}
 	mock.ExpectQuery(regexp.QuoteMeta("WITH coincidencias")).
-		WithArgs(3, fecha, fecha, "CVE-2026-0001", 100).
+		WithArgs(3, fecha, fecha, "CVE-2026-0001", 25).
 		WillReturnRows(filasPanel())
 
 	_, err := New(mock).MatchesPanel(context.Background(), watchlist.PanelFilter{Cursor: cursor})
@@ -64,10 +64,53 @@ func TestMatchesPanelCursorSinFecha(t *testing.T) {
 		Rank: 2, FechaNula: true, CVEID: "CVE-2026-0002",
 	}
 	mock.ExpectQuery(regexp.QuoteMeta("fecha_publicacion IS NULL")).
-		WithArgs(2, "CVE-2026-0002", 100).
+		WithArgs(2, "CVE-2026-0002", 25).
 		WillReturnRows(filasPanel())
 
 	_, err := New(mock).MatchesPanel(context.Background(), watchlist.PanelFilter{Cursor: cursor})
+	if err != nil {
+		t.Fatalf("MatchesPanel: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectativas: %v", err)
+	}
+}
+
+func TestMatchesPanelHost(t *testing.T) {
+	mock := nuevoMock(t)
+	mock.ExpectQuery(regexp.QuoteMeta("w.origin = 'scan' AND w.host = $1")).
+		WithArgs("ci-web-01", "HIGH", 25).
+		WillReturnRows(filasPanel())
+	mock.ExpectQuery(regexp.QuoteMeta("w.origin = 'scan' AND w.host = $1")).
+		WithArgs("ci-web-01", 25).
+		WillReturnRows(filasPanel())
+
+	_, err := New(mock).MatchesPanel(context.Background(), watchlist.PanelFilter{
+		Host: " CI-WEB-01 ", Severidad: "high", Limite: 25,
+	})
+	if err != nil {
+		t.Fatalf("MatchesPanel host+severidad: %v", err)
+	}
+	_, err = New(mock).MatchesPanel(context.Background(), watchlist.PanelFilter{
+		Host: "ci-web-01", Limite: 25,
+	})
+	if err != nil {
+		t.Fatalf("MatchesPanel host: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectativas: %v", err)
+	}
+}
+
+func TestMatchesPanelFiltraSinSeveridad(t *testing.T) {
+	mock := nuevoMock(t)
+	mock.ExpectQuery(regexp.QuoteMeta("NOT IN ('CRITICAL', 'HIGH', 'MEDIUM', 'LOW')")).
+		WithArgs(25).
+		WillReturnRows(filasPanel())
+
+	_, err := New(mock).MatchesPanel(context.Background(), watchlist.PanelFilter{
+		Severidad: watchlist.SeveridadSinDato,
+	})
 	if err != nil {
 		t.Fatalf("MatchesPanel: %v", err)
 	}
@@ -140,14 +183,21 @@ func TestContarMatchesEtiqueta(t *testing.T) {
 	}
 }
 
-func TestContarCVEsSinProducto(t *testing.T) {
+func TestCoberturaCVEs(t *testing.T) {
 	mock := nuevoMock(t)
-	mock.ExpectQuery(regexp.QuoteMeta("SELECT count(*) FROM cves c")).
-		WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(7))
+	mock.ExpectQuery(regexp.QuoteMeta("bool_or(cpe IS NOT NULL")).
+		WillReturnRows(pgxmock.NewRows([]string{"total", "sin_producto", "sin_cpe"}).
+			AddRow(int64(4458), int64(7), int64(6336)))
 
-	total, err := New(mock).ContarCVEsSinProducto(context.Background())
-	if err != nil || total != 7 {
-		t.Fatalf("total = %d, err = %v", total, err)
+	got, err := New(mock).CoberturaCVEs(context.Background())
+	if err != nil {
+		t.Fatalf("CoberturaCVEs: %v", err)
+	}
+	if got.Total != 4458 || got.SinProducto != 7 || got.SinCPE != 6336 {
+		t.Fatalf("cobertura = %+v", got)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectativas: %v", err)
 	}
 }
 

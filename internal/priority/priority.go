@@ -191,6 +191,10 @@ type Candidate struct {
 	Summary          string            `json:"summary,omitempty"`
 	Evidence         string            `json:"evidence,omitempty"`
 	Source           string            `json:"source,omitempty"`
+	Status           string            `json:"-"`
+	InstalledVersion string            `json:"-"`
+	Units            []string          `json:"-"`
+	ActionReason     string            `json:"-"`
 }
 
 // Decide aplica la regla D6: exposición + severidad alta o crítica +
@@ -208,7 +212,7 @@ func Decide(candidate Candidate, epssThreshold float64) Action {
 		return ActionRevisar
 	}
 
-	if !candidate.Exposed || severity < SeverityAlta {
+	if !candidate.Exposed || severity < SeverityAlta || summaryLimitedToMusl(candidate.Summary) {
 		return ActionRevisar
 	}
 	if candidate.KEV || candidate.News || candidate.Alerted {
@@ -218,6 +222,32 @@ func Decide(candidate Candidate, epssThreshold float64) Action {
 		return ActionActuar
 	}
 	return ActionRevisar
+}
+
+func actionReason(candidate Candidate) string {
+	if candidate.Kind == KindCVE && summaryLimitedToMusl(candidate.Summary) {
+		return "CVE limitada a musl libc; el host usa glibc"
+	}
+	return ""
+}
+
+func summaryLimitedToMusl(summary string) bool {
+	text := strings.ToLower(summary)
+	if !strings.Contains(text, "musl") {
+		return false
+	}
+	if strings.Contains(text, "not musl") || strings.Contains(text, "without musl") {
+		return false
+	}
+	for _, marker := range []string{
+		"when musl", "when the musl", "using musl", "with musl", "on musl",
+		"musl libc is used", "musl libc only", "musl only", "only musl", "musl-based",
+	} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // Hidden cuenta los hallazgos que el nivel dejó fuera de una lista.
@@ -325,6 +355,7 @@ func Build(candidates []Candidate, level Level, epssThreshold float64) Report {
 	}
 	for _, candidate := range candidates {
 		candidate.Action = Decide(candidate, epssThreshold)
+		candidate.ActionReason = actionReason(candidate)
 		action := candidate.Action
 		exempt := candidate.KEV || candidate.News || candidate.Alerted
 		visible := exempt || level.Allows(ParseSeverity(candidate.Severity))

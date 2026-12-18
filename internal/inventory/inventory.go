@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -323,6 +324,8 @@ func resolveSelection(ctx context.Context, opts Options) (discovery.Runner, disc
 			Family:  discovery.FamilyDebian,
 			Backend: discovery.DpkgBackend{},
 			Source:  discovery.SourceFixtures,
+			Release: discovery.ParseRelease([]byte(
+				"NAME=\"Debian\"\nID=debian\nVERSION_ID=13\nVERSION_CODENAME=trixie\n")),
 		}, nil
 	}
 
@@ -657,6 +660,9 @@ func buildCandidates(inv *discovery.Inventory, findings []exposure.Finding, cves
 
 	exposed := exposureByProduct(inv)
 	for _, cve := range cves {
+		if !strings.EqualFold(strings.TrimSpace(cve.Status), "afecta") {
+			continue
+		}
 		info := exposed[cve.Product]
 		out = append(out, priority.Candidate{
 			Key:              cveFindingKey(cve),
@@ -676,9 +682,50 @@ func buildCandidates(inv *discovery.Inventory, findings []exposure.Finding, cves
 			FixedVersion:     cve.FixedVersion,
 			Summary:          cve.Summary,
 			Source:           cve.Source,
+			Status:           cve.Status,
+			InstalledVersion: installedVersionFor(inv, cve.Product),
+			Units:            productUnits(inv, cve.Product),
 		})
 	}
 	return out
+}
+
+func installedVersionFor(inv *discovery.Inventory, product string) string {
+	if inv == nil || strings.TrimSpace(product) == "" {
+		return ""
+	}
+	for _, service := range inv.All {
+		if strings.EqualFold(strings.TrimSpace(service.Product), strings.TrimSpace(product)) {
+			return strings.TrimSpace(service.Version)
+		}
+	}
+	return ""
+}
+
+func productUnits(inv *discovery.Inventory, product string) []string {
+	if inv == nil || strings.TrimSpace(product) == "" {
+		return nil
+	}
+	seen := make(map[string]bool)
+	units := make([]string, 0)
+	for _, service := range inv.All {
+		if service.Kind != discovery.KindSystemd ||
+			!strings.EqualFold(strings.TrimSpace(service.Product), strings.TrimSpace(product)) {
+			continue
+		}
+		name := strings.TrimSuffix(strings.TrimSpace(service.Unit), ".service")
+		if name == "" {
+			name = strings.TrimSpace(service.Name)
+		}
+		key := strings.ToLower(name)
+		if name == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		units = append(units, name)
+	}
+	sort.Strings(units)
+	return units
 }
 
 func saveScan(ctx context.Context, saver Saver, bundle *Bundle) error {
@@ -797,16 +844,22 @@ func cveEvidence(cve catalog.CVE) string {
 	return cve.CVEID + " · corrige " + cve.FixedVersion
 }
 
-// fixtureExposure evita I/O del host en la demo Windows: conserva las
-// revisiones por puerto pero desactiva SSH.
-func fixtureExposure(opts Options, family string) *exposure.Options {
-	if !opts.Fixtures || family != discovery.FamilyWindows || opts.Exposure == nil {
+type noRunner struct{}
+
+func (noRunner) Run(context.Context, string, ...string) ([]byte, error) {
+	return nil, nil
+}
+
+// fixtureExposure aísla la demo de archivos y comandos reales en todas las
+// familias: conserva las revisiones por puerto y desactiva SSH.
+func fixtureExposure(opts Options, _ string) *exposure.Options {
+	if !opts.Fixtures || opts.Exposure == nil {
 		return opts.Exposure
 	}
 	settings := *opts.Exposure
 	settings.Keys = exposure.NoKeys{}
 	settings.Access = exposure.NoAccess{}
-	settings.Runner = nil
+	settings.Runner = noRunner{}
 	return &settings
 }
 
@@ -848,10 +901,14 @@ func (b *Bundle) resolveMetadata(ctx context.Context, chain *cvesources.Chain, f
 	}
 
 	records, statuses, warnings := chain.ResolveMany(ctx, ids, 4)
-	if applier, ok := b.Catalog.(interface {
-		ApplyMetadata(map[string]cvesources.Record)
-	}); ok {
-		applier.ApplyMetadata(records)
+	if len(records) > 0 {
+		if applier, ok := b.Catalog.(interface {
+			ApplyMetadata(map[string]cvesources.Record)
+		}); ok {
+			applier.ApplyMetadata(records)
+		} else {
+			b.Catalog = &metadataCatalog{Store: b.Catalog, records: records}
+		}
 	}
 	for _, status := range statuses {
 		b.Sources = append(b.Sources, store.Source{
@@ -864,6 +921,35 @@ func (b *Bundle) resolveMetadata(ctx context.Context, chain *cvesources.Chain, f
 		if !containsString(b.Warnings, warning) {
 			b.Warnings = append(b.Warnings, warning)
 		}
+	}
+}
+
+type metadataCatalog struct {
+	catalog.Store
+	records map[string]cvesources.Record
+}
+
+func (s *metadataCatalog) ByProducts(ctx context.Context, products []string) ([]catalog.CVE, error) {
+	cves, err := s.Store.ByProducts(ctx, products)
+	if err != nil {
+		return nil, err
+	}
+	for i := range cves {
+		record, ok := s.records[strings.ToUpper(strings.TrimSpace(cves[i].CVEID))]
+		if !ok {
+			continue
+		}
+		detect.ApplyRecord(&cves[i], record)
+	}
+	return cves, nil
+}
+
+func (s *metadataCatalog) ApplyMetadata(records map[string]cvesources.Record) {
+	if s.records == nil {
+		s.records = make(map[string]cvesources.Record, len(records))
+	}
+	for id, record := range records {
+		s.records[strings.ToUpper(strings.TrimSpace(id))] = record
 	}
 }
 

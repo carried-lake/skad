@@ -10,3 +10,5 @@ SIEMPRE funciones atomicas, una cosa por funcion. Jamas utilizar recursivdad a n
 
 ## Design System
 Leer `DESIGN.md` antes de trabajar en UI o estilos: define fuentes, colores, espaciado y direccion visual. Preguntar al usuario antes de apartarse. Al revisar o hacer QA de UI, marcar codigo que no coincida con `DESIGN.md`.
+
+Responde siempre en español, incluidos planes, resúmenes y preguntas

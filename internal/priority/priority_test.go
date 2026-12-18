@@ -133,6 +133,41 @@ func TestDecideCVE(t *testing.T) {
 	}
 }
 
+func TestDecideCVELimitadaAMuslNoActua(t *testing.T) {
+	summaries := []string{
+		"sshd in OpenSSH before 10.6p2 on Linux, when musl libc is used without PAM, lacks a workaround.",
+		"In Exim before 4.99.2, on systems using musl libc (not glibc), an attacker can crash the instance.",
+	}
+	for _, summary := range summaries {
+		candidate := Candidate{
+			Kind: KindCVE, Severity: "ALTA", Exposed: true, KEV: true, Summary: summary,
+		}
+		if got := Decide(candidate, DefaultEPSSThreshold); got != ActionRevisar {
+			t.Fatalf("CVE limitada a musl = %q, quiero revisar:\n%s", got, summary)
+		}
+	}
+
+	for _, summary := range []string{
+		"sshd in OpenSSH before 10.6p2 on Linux lacks a workaround.",
+		"OpenSSH does not use musl libc in this build, so the issue applies normally.",
+	} {
+		applicable := Candidate{
+			Kind: KindCVE, Severity: "ALTA", Exposed: true, KEV: true, Summary: summary,
+		}
+		if got := Decide(applicable, DefaultEPSSThreshold); got != ActionActuar {
+			t.Fatalf("CVE aplicable = %q, quiero actuar:\n%s", got, summary)
+		}
+	}
+
+	musl := Candidate{
+		Kind: KindCVE, Severity: "ALTA", Exposed: true, KEV: true, Summary: summaries[0],
+	}
+	report := Build([]Candidate{musl}, LevelAlta, DefaultEPSSThreshold)
+	if len(report.Revisar) != 1 || !strings.Contains(report.Revisar[0].ActionReason, "musl") {
+		t.Fatalf("la CVE limitada a musl debe explicar el motivo: %+v", report.Revisar)
+	}
+}
+
 func TestDecideExposicion(t *testing.T) {
 	if got := Decide(Candidate{Kind: "telnet", Severity: "alta"}, DefaultEPSSThreshold); got != ActionActuar {
 		t.Fatalf("telnet alta = %q, quiero actuar", got)

@@ -161,10 +161,10 @@ func osvFixed(vuln osvVulnerability, ecosystem string) string {
 }
 
 func osvSummary(vuln osvVulnerability) string {
-	if details := firstLine(vuln.Details, 240); details != "" {
+	if details := firstLine(vuln.Details, 0); details != "" {
 		return details
 	}
-	return firstLine(vuln.Summary, 240)
+	return firstLine(vuln.Summary, 0)
 }
 
 func osvSeverity(urgency string) string {
@@ -275,7 +275,7 @@ func (s *OSVSource) Fetch(ctx context.Context, ecosystem, pkg, version string) (
 	if err != nil {
 		return OSVResult{}, err
 	}
-	if hasCache && s.fresh(at) {
+	if hasCache && s.fresh(at) && !hasTruncatedSummaries(cached) {
 		return OSVResult{Vulnerabilities: cached, UpdatedAt: at, Cached: true}, nil
 	}
 
@@ -313,6 +313,15 @@ func (s *OSVSource) readCache(ctx context.Context, name string) ([]Vulnerability
 		return nil, time.Time{}, true, fmt.Errorf("detect: caché %s inválido: %w", name, err)
 	}
 	return vulns, entry.UpdatedAt, true, nil
+}
+
+func hasTruncatedSummaries(vulns []Vulnerability) bool {
+	for _, vuln := range vulns {
+		if strings.HasSuffix(strings.TrimSpace(vuln.Summary), "…") {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *OSVSource) writeCache(ctx context.Context, name string, at time.Time, vulns []Vulnerability) {

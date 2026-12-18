@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
@@ -129,6 +130,88 @@ func TestDecodeFechaAusente(t *testing.T) {
 		}`))
 		if !errors.Is(err, ErrFechaAusente) || !strings.Contains(err.Error(), "scanned_at") {
 			t.Fatalf("scanned_at %q: err = %v, quiero ErrFechaAusente", scanned, err)
+		}
+	}
+}
+
+func TestDecodeMetadatosSO(t *testing.T) {
+	payload, err := Decode(strings.NewReader(`{
+		"contract_version": 2,
+		"host": "ci-web-01",
+		"agent_id": "0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e",
+		"scanned_at": "2026-12-06T18:00:00Z",
+		"services": [],
+		"distro": " debian ",
+		"os_name": " Ubuntu ",
+		"os_version": " 24.04 ",
+		"os_build": "",
+		"os_architecture": " x64 ",
+		"package_backend": " dpkg ",
+		"package_source": " os-release "
+	}`))
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if payload.Distro != "debian" || payload.OSName != "Ubuntu" ||
+		payload.OSVersion != "24.04" || payload.OSArchitecture != "x64" ||
+		payload.PackageBackend != "dpkg" || payload.PackageSource != "os-release" {
+		t.Fatalf("metadatos = %+v", payload)
+	}
+}
+
+func TestDecodeEscaneoAntiguoSinSO(t *testing.T) {
+	payload, err := Decode(strings.NewReader(`{
+		"contract_version": 2,
+		"host": "ci-web-01",
+		"agent_id": "0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e",
+		"scanned_at": "2026-12-06T18:00:00Z",
+		"services": [{"name": "apache2"}],
+		"sources": []
+	}`))
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	for _, campo := range []string{"distro", "os_name", "os_version", "os_build",
+		"os_architecture", "package_backend", "package_source"} {
+		if strings.Contains(string(raw), `"`+campo+`":`) {
+			t.Fatalf("el payload antiguo no debe emitir %s: %s", campo, raw)
+		}
+	}
+}
+
+func TestDecodeMetadatosSOInvalidos(t *testing.T) {
+	campos := []string{"distro", "os_name", "os_version", "os_build",
+		"os_architecture", "package_backend", "package_source"}
+	for _, campo := range campos {
+		for _, valor := range []string{`valor\u0001raro`, strings.Repeat("a", 201)} {
+			body := `{
+				"contract_version": 2,
+				"host": "ci-web-01",
+				"agent_id": "0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e",
+				"scanned_at": "2026-12-06T18:00:00Z",
+				"services": [],
+				"` + campo + `": "` + valor + `"
+			}`
+			_, err := Decode(strings.NewReader(body))
+			if !errors.Is(err, ErrOSInvalido) || !strings.Contains(err.Error(), campo) {
+				t.Fatalf("%s=%q: err = %v, quiero ErrOSInvalido nombrando %s", campo, valor, err, campo)
+			}
+		}
+	}
+}
+
+func TestNormalizarHost(t *testing.T) {
+	got, err := NormalizarHost("  CI-WEB-01 ")
+	if err != nil || got != "ci-web-01" {
+		t.Fatalf("NormalizarHost = %q/%v, quiero ci-web-01", got, err)
+	}
+	for _, host := range []string{"", "ci/web", "ci web", strings.Repeat("a", 254)} {
+		if _, err := NormalizarHost(host); !errors.Is(err, ErrHostInvalido) {
+			t.Fatalf("host %q: err = %v, quiero ErrHostInvalido", host, err)
 		}
 	}
 }

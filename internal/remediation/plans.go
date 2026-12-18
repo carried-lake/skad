@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/fabian/skad/internal/detect"
 	"github.com/fabian/skad/internal/priority"
 )
 
@@ -43,6 +44,9 @@ var windowsCommands = hostPlanCommands{
 }
 
 func cvePlan(candidate priority.Candidate, env Env, target Target) Plan {
+	if cveCovered(candidate) {
+		return cveCoveredPlan(candidate)
+	}
 	if target.Container {
 		return cveContainerPlan(candidate, target)
 	}
@@ -62,6 +66,50 @@ func cvePlan(candidate priority.Candidate, env Env, target Target) Plan {
 	default:
 		return cveGenericPlan(candidate)
 	}
+}
+
+func cveCovered(candidate priority.Candidate) bool {
+	status := strings.TrimSpace(candidate.Status)
+	if status != "" && !strings.EqualFold(status, "afecta") {
+		return true
+	}
+	installed := strings.TrimSpace(candidate.InstalledVersion)
+	fixed := strings.TrimSpace(candidate.FixedVersion)
+	if !startsDigit(installed) || !startsDigit(fixed) {
+		return false
+	}
+	return detect.Vercmp(installed, fixed) >= 0
+}
+
+func startsDigit(value string) bool {
+	if value == "" {
+		return false
+	}
+	return value[0] >= '0' && value[0] <= '9'
+}
+
+func cveCoveredPlan(candidate priority.Candidate) Plan {
+	name := packageName(candidate)
+	status := strings.TrimSpace(candidate.Status)
+	summary := ""
+	if status != "" && !strings.EqualFold(status, "afecta") {
+		summary = fmt.Sprintf("%s no afecta a %s; no hay actualización pendiente.",
+			orCVE(candidate), name)
+	} else {
+		summary = fmt.Sprintf("La versión instalada %s de %s ya cubre %s; no hay actualización pendiente.",
+			strings.TrimSpace(candidate.InstalledVersion), name, orCVE(candidate))
+	}
+	return Plan{
+		Summary: summary,
+		Steps:   []Step{{Text: "No requiere actualización del paquete."}},
+	}
+}
+
+func orCVE(candidate priority.Candidate) string {
+	if id := strings.TrimSpace(candidate.CVEID); id != "" {
+		return id
+	}
+	return "el hallazgo"
 }
 
 func cveContainerPlan(candidate priority.Candidate, target Target) Plan {
@@ -170,19 +218,45 @@ func cveSummary(candidate priority.Candidate) string {
 	return fmt.Sprintf("Actualizar %s a %s.", packageName(candidate), fixedVersion(candidate))
 }
 
-func rescanStep() Step {
-	return Step{Text: "Reinicia el servicio afectado y vuelve a escanear con r."}
+func restartServiceStep(candidate priority.Candidate, fallback string) Step {
+	step := Step{Text: "Reinicia el servicio afectado y vuelve a escanear con r."}
+	names := restartUnits(candidate)
+	if len(names) == 0 {
+		if name := strings.TrimSpace(fallback); name != "" {
+			names = []string{name}
+		}
+	}
+	if len(names) > 0 {
+		step.Command = "sudo systemctl restart " + strings.Join(names, " ")
+	}
+	return step
+}
+
+func restartUnits(candidate priority.Candidate) []string {
+	seen := make(map[string]bool, len(candidate.Units))
+	units := make([]string, 0, len(candidate.Units))
+	for _, unit := range candidate.Units {
+		name := strings.TrimSuffix(strings.TrimSpace(unit), ".service")
+		if name == "" || seen[strings.ToLower(name)] {
+			continue
+		}
+		seen[strings.ToLower(name)] = true
+		units = append(units, name)
+	}
+	return units
 }
 
 func cveDebianPlan(candidate priority.Candidate) Plan {
 	name := packageName(candidate)
 	plan := Plan{Summary: cveSummary(candidate)}
 	plan.Steps = append(plan.Steps,
+		Step{Text: "Actualiza el índice de paquetes.",
+			Command: "sudo apt update"},
 		Step{Text: "Actualiza el paquete.",
 			Command: fmt.Sprintf("sudo apt install --only-upgrade %s", name)},
 		Step{Text: "Verifica la versión instalada.",
 			Command: fmt.Sprintf("dpkg-query -W -f='${Version}' %s", name)},
-		rescanStep(),
+		restartServiceStep(candidate, name),
 	)
 	return plan
 }
@@ -195,7 +269,7 @@ func cveArchPlan(candidate priority.Candidate) Plan {
 			Command: "sudo pacman -Syu"},
 		Step{Text: "Verifica la versión instalada.",
 			Command: fmt.Sprintf("pacman -Q %s", name)},
-		rescanStep(),
+		restartServiceStep(candidate, name),
 	)
 	return plan
 }
@@ -244,7 +318,7 @@ func cveGenericPlan(candidate priority.Candidate) Plan {
 		Step{Text: fmt.Sprintf("Actualiza %s a la versión corregida con el gestor del sistema.",
 			packageName(candidate))},
 		Step{Text: fmt.Sprintf("Verifica que la versión instalada sea %s o posterior.", fixedVersion(candidate))},
-		rescanStep(),
+		restartServiceStep(candidate, packageName(candidate)),
 	)
 	return plan
 }

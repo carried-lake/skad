@@ -40,6 +40,58 @@ func TestTabsTeclasBarraYAlias(t *testing.T) {
 	}
 }
 
+func TestFooterContextualPorPestana(t *testing.T) {
+	cases := []struct {
+		name      string
+		view      viewMode
+		want      []string
+		forbidden []string
+	}{
+		{
+			name: "Prioridad", view: viewPriority,
+			want:      []string{"[j/k] mover", "[tab] panel", "[enter] abrir", "[s] severidad", "[?] ayuda", "[q] salir"},
+			forbidden: []string{"filtrar", "ver todas", "recargar", "editar", "volver", "[v]", "[n]", "[1-5]"},
+		},
+		{
+			name: "Inventario", view: viewInventory,
+			want:      []string{"[j/k] mover", "[tab] panel", "[enter] abrir", "[/] filtrar", "[a] ver todas", "[?] ayuda", "[q] salir"},
+			forbidden: []string{"severidad", "recargar", "editar", "volver", "[v]", "[n]", "[1-5]"},
+		},
+		{
+			name: "Cambios", view: viewChanges,
+			want:      []string{"[j/k] desplazar", "[r] recargar", "[esc] volver", "[?] ayuda", "[q] salir"},
+			forbidden: []string{"mover", "filtrar", "abrir", "severidad", "[v]", "[n]", "[1-5]"},
+		},
+		{
+			name: "Tecnologías", view: viewTechnologies,
+			want:      []string{"[j/k] mover", "[tab] panel", "[enter] abrir", "[e] editar", "[?] ayuda", "[q] salir"},
+			forbidden: []string{"filtrar", "ver todas", "severidad", "recargar", "volver", "[v]", "[n]", "[1-5]"},
+		},
+		{
+			name: "Agente", view: viewAgents,
+			want:      []string{"[?] ayuda", "[q] salir"},
+			forbidden: []string{"mover", "panel", "abrir", "filtrar", "severidad", "editar", "recargar", "volver", "[v]", "[n]", "[1-5]"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			model := priorityTestModel()
+			model.view = tc.view
+			footer := renderASCII(strings.Join(model.footerLines(), "\n"))
+			for _, needle := range tc.want {
+				if !strings.Contains(footer, needle) {
+					t.Fatalf("pie sin %q:\n%s", needle, footer)
+				}
+			}
+			for _, forbidden := range tc.forbidden {
+				if strings.Contains(footer, forbidden) {
+					t.Fatalf("pie no debe mostrar %q:\n%s", forbidden, footer)
+				}
+			}
+		})
+	}
+}
+
 func TestAgentPlaceholder(t *testing.T) {
 	model := priorityTestModel()
 	model, _ = updateKey(t, model, "5")
@@ -76,23 +128,55 @@ func TestTabsFooterYAltura(t *testing.T) {
 		t.Fatalf("headerHeight = %d, quiero 5", got)
 	}
 	footer := renderASCII(strings.Join(model.footerLines(), "\n"))
-	if !strings.Contains(footer, "[1-5] pestañas") {
-		t.Fatalf("footer sin las pestañas:\n%s", footer)
-	}
-	if !strings.Contains(footer, "[pgup/pgdn] página") {
-		t.Fatalf("footer sin el paginado:\n%s", footer)
+	if !strings.Contains(footer, "[enter] abrir") || !strings.Contains(footer, "[s] severidad") {
+		t.Fatalf("footer de Prioridad sin sus botones:\n%s", footer)
 	}
 
 	model.view = viewTechnologies
 	footer = renderASCII(strings.Join(model.footerLines(), "\n"))
-	if !strings.Contains(footer, "[e] encuesta") {
-		t.Fatalf("footer de Tecnologías sin la encuesta:\n%s", footer)
+	if !strings.Contains(footer, "[e] editar") {
+		t.Fatalf("footer de Tecnologías sin editar:\n%s", footer)
 	}
 
 	view := renderASCII(model.render())
 	lines := strings.Split(strings.TrimRight(view, "\n"), "\n")
 	if len(lines) != 30 {
 		t.Fatalf("alto = %d líneas, quiero 30", len(lines))
+	}
+}
+
+func TestCambiarPestanaConservaFoco(t *testing.T) {
+	model := priorityTestModel()
+	model, _ = updateKey(t, model, "tab")
+	if model.focus != focusDetail {
+		t.Fatalf("foco inicial = %v, quiero Detalle", model.focus)
+	}
+	model, _ = updateKey(t, model, "2")
+	model, _ = updateKey(t, model, "tab")
+	if model.focus != focusDetail {
+		t.Fatalf("foco en Inventario = %v, quiero Detalle", model.focus)
+	}
+	model, _ = updateKey(t, model, "1")
+	if model.focus != focusDetail {
+		t.Fatalf("al volver a Prioridad el foco = %v, quiero Detalle", model.focus)
+	}
+	model, _ = updateKey(t, model, "2")
+	if model.focus != focusDetail {
+		t.Fatalf("al volver a Inventario el foco = %v, quiero Detalle", model.focus)
+	}
+
+	model, _ = updateKey(t, model, "1")
+	model, _ = updateKey(t, model, "tab")
+	if model.focus != focusSolution {
+		t.Fatalf("foco = %v, quiero Solución", model.focus)
+	}
+	model, _ = updateKey(t, model, "n")
+	if model.view != viewChanges {
+		t.Fatalf("n abrió vista %v", model.view)
+	}
+	model, _ = updateKey(t, model, "esc")
+	if model.view != viewPriority || model.focus != focusSolution {
+		t.Fatalf("esc dejó view=%v focus=%v", model.view, model.focus)
 	}
 }
 

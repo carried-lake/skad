@@ -121,6 +121,9 @@ func watchlistProducts(items []watchlist.LocalItem) []string {
 
 // watchlistKnown distingue "producto fuera de catálogo" de "0 CVEs".
 func (m Model) watchlistKnown(item watchlist.LocalItem) bool {
+	if len(m.watchlistCVEsFor(item)) > 0 {
+		return true
+	}
 	for _, product := range m.catalogProducts {
 		if watchlist.CoincideProducto(item, product) {
 			return true

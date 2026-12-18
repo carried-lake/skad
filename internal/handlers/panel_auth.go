@@ -117,7 +117,7 @@ func NewPanelAuth(apiKey string, secure bool) *PanelAuth {
 		loginLimit: newRateWindow(panelLoginLimit, panelRateWindow),
 		panelLimit: newRateWindow(panelRequestLimit, panelRateWindow),
 		login: template.Must(template.New("login").ParseFS(
-			panelTemplatesFS, "templates/layout.html", "templates/login.html")),
+			panelTemplatesFS, "templates/layout.html", "templates/mascota.html", "templates/login.html")),
 	}
 }
 
@@ -129,6 +129,7 @@ type panelLoginView struct {
 	CSRF        string
 	EsLogin     bool
 	ReturnTo    string
+	Ping        MascotaView
 }
 
 // Login sirve el formulario y valida la API key. No hay estado autenticado que
@@ -329,7 +330,10 @@ func (a *PanelAuth) setSessionCookie(w http.ResponseWriter, token string) {
 func (a *PanelAuth) renderLogin(w http.ResponseWriter, status int, mensaje, returnTo string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	vista := panelLoginView{Title: "Entrar al panel", Error: mensaje, EsLogin: true, ReturnTo: returnTo}
+	vista := panelLoginView{
+		Title: "Entrar al panel", Error: mensaje, EsLogin: true,
+		ReturnTo: returnTo, Ping: mascotaLogin(),
+	}
 	if err := a.login.ExecuteTemplate(w, "layout", vista); err != nil {
 		slog.Error("panel: render de login", "error", err)
 	}

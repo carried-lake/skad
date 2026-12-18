@@ -2,10 +2,12 @@ package tui
 
 import (
 	"fmt"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/fabian/skad/internal/catalog"
+	"github.com/fabian/skad/internal/discovery"
 	"github.com/fabian/skad/internal/exposure"
 	"github.com/fabian/skad/internal/inventory"
 	"github.com/fabian/skad/internal/priority"
@@ -82,10 +84,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleContextMsg(msg)
 
 	case cvesMsg:
+		before, hadCVE := m.selectedCVE()
+		previousCursor := m.cveCursor
 		m.cves = msg.cves
-		m.cveCursor = 0
-		m.cveOffset = 0
-		return m.clampCVEs(), nil
+		if hadCVE {
+			cves := m.currentCVEs()
+			if index := findCVEIndex(cves, before.CVEID); index >= 0 {
+				m.cveCursor = index
+			} else if len(cves) > 0 {
+				m.cveCursor = clamp(previousCursor, 0, len(cves)-1)
+			}
+		}
+		m = m.clampCVEs()
+		return m.ensureVisible(), nil
 
 	case errMsg:
 		m.loading = false
@@ -95,13 +106,113 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
+
+	case tea.MouseClickMsg:
+		return m.handleMouse(msg)
 	}
 
 	return m, nil
 }
 
+type selectionSnapshot struct {
+	hasService     bool
+	serviceID      string
+	serviceCursor  int
+	hasCandidate   bool
+	candidateKey   string
+	priorityCursor int
+	hasCVE         bool
+	cveID          string
+	cveCursor      int
+}
+
+func (m Model) captureSelection() selectionSnapshot {
+	snapshot := selectionSnapshot{
+		serviceCursor:  m.cursor,
+		priorityCursor: m.priorityCursor,
+		cveCursor:      m.cveCursor,
+	}
+	if service, ok := m.selectedService(); ok {
+		snapshot.hasService = true
+		snapshot.serviceID = serviceIdentity(service)
+	}
+	if candidate, ok := m.selectedCandidate(); ok {
+		snapshot.hasCandidate = true
+		snapshot.candidateKey = candidate.Key
+	}
+	if cve, ok := m.selectedCVE(); ok {
+		snapshot.hasCVE = true
+		snapshot.cveID = cve.CVEID
+	}
+	return snapshot
+}
+
+func serviceIdentity(service discovery.Service) string {
+	name := strings.TrimSpace(service.Name)
+	if unit := strings.TrimSpace(service.Unit); unit != "" {
+		name = unit
+	}
+	return service.Kind + "\x00" + strings.ToLower(name)
+}
+
+func findServiceIndex(services []discovery.Service, id string) int {
+	for i, service := range services {
+		if serviceIdentity(service) == id {
+			return i
+		}
+	}
+	return -1
+}
+
+func findCandidateIndex(candidates []priority.Candidate, key string) int {
+	for i, candidate := range candidates {
+		if candidate.Key == key {
+			return i
+		}
+	}
+	return -1
+}
+
+func findCVEIndex(cves []catalog.CVE, id string) int {
+	for i, cve := range cves {
+		if strings.EqualFold(strings.TrimSpace(cve.CVEID), strings.TrimSpace(id)) {
+			return i
+		}
+	}
+	return -1
+}
+
+func (m Model) restoreSelection(snapshot selectionSnapshot) Model {
+	if snapshot.hasCandidate {
+		candidates := m.visibleCandidates()
+		if index := findCandidateIndex(candidates, snapshot.candidateKey); index >= 0 {
+			m.priorityCursor = index
+		} else if len(candidates) > 0 {
+			m.priorityCursor = clamp(snapshot.priorityCursor, 0, len(candidates)-1)
+		}
+	}
+	if snapshot.hasService {
+		services := m.visibleServices()
+		if index := findServiceIndex(services, snapshot.serviceID); index >= 0 {
+			m.cursor = index
+		} else if len(services) > 0 {
+			m.cursor = clamp(snapshot.serviceCursor, 0, len(services)-1)
+		}
+	}
+	if snapshot.hasCVE {
+		cves := m.currentCVEs()
+		if index := findCVEIndex(cves, snapshot.cveID); index >= 0 {
+			m.cveCursor = index
+		} else if len(cves) > 0 {
+			m.cveCursor = clamp(snapshot.cveCursor, 0, len(cves)-1)
+		}
+	}
+	return m
+}
+
 // withInventory incorpora un bundle recién cargado y deja la vista lista.
 func (m Model) withInventory(bundle *inventory.Bundle) Model {
+	previous := m.captureSelection()
 	m.services = bundle.Inventory.All
 	m.findings = append([]exposure.Finding{}, bundle.Findings...)
 	m.totals = bundle.Inventory.Totals
@@ -124,6 +235,8 @@ func (m Model) withInventory(bundle *inventory.Bundle) Model {
 	m.pingFrame = 0
 	m.err = nil
 	m.popup = nil
+	m.popupCandidate = nil
+	m.popupPanel = popupPanelNone
 	m.popupScroll = 0
 	m.cursor = 0
 	m.offset = 0
@@ -132,7 +245,9 @@ func (m Model) withInventory(bundle *inventory.Bundle) Model {
 	m.priorityCursor = 0
 	m.priorityOffset = 0
 	m.detailOffset = 0
+	m.changesOffset = 0
 	m = m.classify()
+	m = m.restoreSelection(previous)
 	return m.clamp()
 }
 
@@ -166,15 +281,27 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		switch key {
 		case "esc", "?", "q":
 			m.help = false
+			m.helpOffset = 0
+		case "down", "j":
+			m.helpOffset = clamp(m.helpOffset+1, 0, m.helpMaxScroll())
+		case "up", "k":
+			m.helpOffset = clamp(m.helpOffset-1, 0, m.helpMaxScroll())
+		case "pgdown", " ":
+			m.helpOffset = clamp(m.helpOffset+m.helpPage(), 0, m.helpMaxScroll())
+		case "pgup":
+			m.helpOffset = clamp(m.helpOffset-m.helpPage(), 0, m.helpMaxScroll())
+		case "home":
+			m.helpOffset = 0
+		case "end":
+			m.helpOffset = m.helpMaxScroll()
 		}
 		return m, nil
 	}
 
-	if m.popup != nil {
+	if m.hasPopup() {
 		switch key {
 		case "esc", "q", "enter":
-			m.popup = nil
-			m.popupScroll = 0
+			m = m.closePopup()
 		case "down", "j":
 			m.popupScroll = clamp(m.popupScroll+1, 0, m.popupMaxScroll())
 		case "up", "k":
@@ -199,45 +326,39 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return next, nil
 	}
 
-	if m.view == viewChanges {
-		switch key {
-		case "esc", "n":
-			m.view = viewPriority
-		case "q":
-			return m, tea.Quit
-		}
-		return m, nil
-	}
-
 	switch key {
 	case "q":
 		return m, tea.Quit
 	case "?":
-		m.help = true
+		m.help = !m.help
+		m.helpOffset = 0
 	case "n":
-		m.view = viewChanges
+		m = m.switchView(viewChanges)
 	case "e":
 		if m.view == viewTechnologies {
 			m = m.openSurvey()
 		}
 	case "v":
 		if m.view == viewInventory {
-			m.view = viewPriority
+			m = m.switchView(viewPriority)
 		} else {
-			m.view = viewInventory
+			m = m.switchView(viewInventory)
 		}
-		m.focus = focusServices
 		m = m.clamp()
 	case "s":
-		before, hadBefore := m.selectedCandidate()
-		m.level = m.level.Next()
-		m.priorityCursor = 0
-		m.priorityOffset = 0
-		m.detailOffset = 0
-		m = m.classify()
-		after, hasAfter := m.selectedCandidate()
-		if hasAfter && (!hadBefore || after.Key != before.Key) {
-			return m.requestContext()
+		if m.view == viewPriority {
+			before, hadBefore := m.selectedCandidate()
+			m.level = m.level.Next()
+			m.priorityCursor = 0
+			m.priorityOffset = 0
+			m.detailOffset = 0
+			m.solutionOffset = 0
+			m.contextOffset = 0
+			m = m.classify()
+			after, hasAfter := m.selectedCandidate()
+			if hasAfter && (!hadBefore || after.Key != before.Key) {
+				return m.requestContext()
+			}
 		}
 	case "/":
 		if m.view == viewInventory {
@@ -259,25 +380,28 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m, contextCmd := m.requestContext()
 		return m, tea.Batch(refreshCmd(m.ctx, m.opts.Inventory), contextCmd)
 	case "tab":
-		if m.focus == focusServices {
-			m.focus = focusDetail
-		} else {
-			m.focus = focusServices
-		}
+		m = m.cycleFocus()
 		if m.view == viewTechnologies {
 			m = m.clampWatchlist()
-		} else {
+		} else if m.view == viewInventory {
 			m = m.clampCVEs()
 		}
 	case "up", "k":
 		if m.view == viewTechnologies {
 			m = m.moveTechnologies(-1)
 		} else if m.view == viewPriority {
-			if m.focus == focusDetail {
+			switch m.focus {
+			case focusDetail:
 				m = m.scrollDetail(-1)
-			} else {
+			case focusSolution:
+				m = m.scrollSolution(-1)
+			case focusContext:
+				m = m.scrollContext(-1)
+			default:
 				return m.movePriorityWithContext(-1)
 			}
+		} else if m.view == viewChanges {
+			m = m.scrollChanges(-1)
 		} else {
 			m = m.move(-1)
 		}
@@ -285,11 +409,18 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.view == viewTechnologies {
 			m = m.moveTechnologies(1)
 		} else if m.view == viewPriority {
-			if m.focus == focusDetail {
+			switch m.focus {
+			case focusDetail:
 				m = m.scrollDetail(1)
-			} else {
+			case focusSolution:
+				m = m.scrollSolution(1)
+			case focusContext:
+				m = m.scrollContext(1)
+			default:
 				return m.movePriorityWithContext(1)
 			}
+		} else if m.view == viewChanges {
+			m = m.scrollChanges(1)
 		} else {
 			m = m.move(1)
 		}
@@ -297,11 +428,18 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.view == viewTechnologies {
 			m = m.moveTechnologies(-5)
 		} else if m.view == viewPriority {
-			if m.focus == focusDetail {
+			switch m.focus {
+			case focusDetail:
 				m = m.scrollDetail(-m.detailPage())
-			} else {
-				return m.movePriorityWithContext(-m.priorityPanelRows())
+			case focusSolution:
+				m = m.scrollSolution(-m.solutionPage())
+			case focusContext:
+				m = m.scrollContext(-m.contextPage())
+			default:
+				return m.movePriorityWithContext(-m.priorityPageSize())
 			}
+		} else if m.view == viewChanges {
+			m = m.scrollChanges(-m.changesPage())
 		} else if m.view == viewInventory {
 			m = m.move(-5)
 		}
@@ -309,54 +447,90 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.view == viewTechnologies {
 			m = m.moveTechnologies(5)
 		} else if m.view == viewPriority {
-			if m.focus == focusDetail {
+			switch m.focus {
+			case focusDetail:
 				m = m.scrollDetail(m.detailPage())
-			} else {
-				return m.movePriorityWithContext(m.priorityPanelRows())
+			case focusSolution:
+				m = m.scrollSolution(m.solutionPage())
+			case focusContext:
+				m = m.scrollContext(m.contextPage())
+			default:
+				return m.movePriorityWithContext(m.priorityPageSize())
 			}
+		} else if m.view == viewChanges {
+			m = m.scrollChanges(m.changesPage())
 		} else if m.view == viewInventory {
 			m = m.move(5)
 		}
 	case "home":
-		if m.view == viewPriority {
-			if m.focus == focusDetail {
+		if m.view == viewChanges {
+			m.changesOffset = 0
+		} else if m.view == viewPriority {
+			switch m.focus {
+			case focusDetail:
 				m.detailOffset = 0
-			} else {
+			case focusSolution:
+				m.solutionOffset = 0
+			case focusContext:
+				m.contextOffset = 0
+			default:
 				return m.movePriorityWithContext(-len(m.visibleCandidates()))
 			}
 		}
 	case "end":
-		if m.view == viewPriority {
-			if m.focus == focusDetail {
+		if m.view == viewChanges {
+			m.changesOffset = m.changesMaxScroll()
+		} else if m.view == viewPriority {
+			switch m.focus {
+			case focusDetail:
 				m.detailOffset = m.detailMaxScroll()
-			} else {
+			case focusSolution:
+				m.solutionOffset = m.solutionMaxScroll()
+			case focusContext:
+				m.contextOffset = m.contextMaxScroll()
+			default:
 				return m.movePriorityWithContext(len(m.visibleCandidates()))
 			}
 		}
 	case "enter":
-		if m.view == viewTechnologies {
+		switch m.view {
+		case viewTechnologies:
 			if cve, ok := m.selectedWatchlistCVE(); ok {
 				cve := cve
+				m = m.closePopup()
 				m.popup = &cve
-				m.popupScroll = 0
+			} else {
+				m = m.openWatchlistNoCVENotice()
 			}
-		} else if m.view == viewPriority {
+		case viewPriority:
 			m = m.openPriorityPopup()
-		} else if cve, ok := m.selectedCVE(); ok {
-			cve := cve
-			m.popup = &cve
-			m.popupScroll = 0
+		case viewInventory:
+			if cve, ok := m.selectedCVE(); ok {
+				cve := cve
+				m = m.closePopup()
+				m.popup = &cve
+			} else {
+				m = m.openInventoryNoCVENotice()
+			}
 		}
 	case "esc":
+		if m.view == viewChanges {
+			m = m.switchView(viewPriority)
+			return m, nil
+		}
+		if m.view == viewPriority && m.focus != focusServices {
+			m.focus = focusServices
+			return m, nil
+		}
 		if m.view == viewAgents {
-			m.view = viewPriority
+			m = m.switchView(viewPriority)
 			return m, nil
 		}
 		if m.view == viewTechnologies {
 			if m.focus == focusDetail {
 				m.focus = focusServices
 			} else {
-				m.view = viewPriority
+				m = m.switchView(viewPriority)
 			}
 			return m, nil
 		}
@@ -376,25 +550,147 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // los hallazgos de exposición no tienen descripción navegable.
 func (m Model) openPriorityPopup() Model {
 	candidate, ok := m.selectedCandidate()
-	if !ok || candidate.CVEID == "" {
+	if !ok {
 		return m
+	}
+	if m.focus == focusSolution {
+		m = m.closePopup()
+		m.popupPanel = popupPanelSolution
+		return m
+	}
+	if m.focus == focusContext {
+		m = m.closePopup()
+		m.popupPanel = popupPanelContext
+		return m
+	}
+	if candidate.CVEID == "" {
+		selected := candidate
+		m = m.closePopup()
+		m.popupCandidate = &selected
+		return m
+	}
+	status := m.candidateStatus(candidate)
+	if candidate.ActionReason != "" {
+		status = "no aplica"
 	}
 	for _, cve := range m.cves {
 		if cve.CVEID == candidate.CVEID && cve.Product == candidate.Service {
 			cve := cve
+			if status != "" {
+				cve.Status = status
+			}
+			cve.ActionReason = candidate.ActionReason
+			m = m.closePopup()
 			m.popup = &cve
-			m.popupScroll = 0
 			return m
 		}
 	}
 	cve := catalog.CVE{
 		CVEID: candidate.CVEID, Product: candidate.Service,
 		Severity: candidate.Severity, Summary: candidate.Summary,
-		FixedVersion: candidate.FixedVersion, Status: "afecta",
+		FixedVersion: candidate.FixedVersion, Status: status,
 		Source: candidate.Source, KEV: candidate.KEV, EPSS: candidate.EPSS,
+		ActionReason: candidate.ActionReason,
 	}
+	m = m.closePopup()
 	m.popup = &cve
+	return m
+}
+
+func (m Model) closePopup() Model {
+	m.popup = nil
+	m.popupCandidate = nil
+	m.popupPanel = popupPanelNone
+	m.popupNoticeTitle = ""
+	m.popupNotice = ""
 	m.popupScroll = 0
+	return m
+}
+
+func (m Model) openNotice(title, message string) Model {
+	m = m.closePopup()
+	m.popupPanel = popupPanelNotice
+	m.popupNoticeTitle = title
+	m.popupNotice = message
+	return m
+}
+
+func (m Model) openInventoryNoCVENotice() Model {
+	service, ok := m.selectedService()
+	if !ok {
+		return m.openNotice("Sin CVEs", "No hay ningún servicio seleccionado.")
+	}
+	name := strings.TrimSpace(service.Name)
+	if name == "" {
+		name = strings.TrimSpace(service.Label)
+	}
+	if name == "" {
+		name = "el servicio"
+	}
+	return m.openNotice("Sin CVEs", fmt.Sprintf("El servicio %q no tiene CVEs en el catálogo.", name))
+}
+
+func (m Model) openWatchlistNoCVENotice() Model {
+	item, ok := m.selectedWatchlistItem()
+	if !ok {
+		return m.openNotice("Sin CVEs", "No hay ninguna tecnología seleccionada.")
+	}
+	if !m.watchlistKnown(item) {
+		return m.openNotice("Sin CVEs", fmt.Sprintf("El producto %q está fuera de catálogo y no tiene CVEs.", item.Label))
+	}
+	return m.openNotice("Sin CVEs", fmt.Sprintf("El producto %q no tiene CVEs en el catálogo.", item.Label))
+}
+
+func (m Model) hasPopup() bool {
+	return m.popup != nil || m.popupCandidate != nil || m.popupPanel != popupPanelNone
+}
+
+func (m Model) candidateStatus(candidate priority.Candidate) string {
+	if status := strings.TrimSpace(candidate.Status); status != "" {
+		return status
+	}
+	for _, cve := range m.cves {
+		if !strings.EqualFold(cve.CVEID, candidate.CVEID) {
+			continue
+		}
+		if candidate.Service != "" && !strings.EqualFold(cve.Product, candidate.Service) {
+			continue
+		}
+		if status := strings.TrimSpace(cve.Status); status != "" {
+			return status
+		}
+	}
+	return ""
+}
+
+func (m Model) cycleFocus() Model {
+	switch m.view {
+	case viewPriority:
+		if _, _, showBottom := m.priorityLayout(m.bodyHeight()); !showBottom {
+			if m.focus == focusServices {
+				m.focus = focusDetail
+			} else {
+				m.focus = focusServices
+			}
+			return m
+		}
+		switch m.focus {
+		case focusServices:
+			m.focus = focusDetail
+		case focusDetail:
+			m.focus = focusSolution
+		case focusSolution:
+			m.focus = focusContext
+		default:
+			m.focus = focusServices
+		}
+	case viewInventory, viewTechnologies:
+		if m.focus == focusServices {
+			m.focus = focusDetail
+		} else {
+			m.focus = focusServices
+		}
+	}
 	return m
 }
 
@@ -445,25 +741,49 @@ func trimLastRune(value string) string {
 func (m Model) switchTab(key string) (Model, bool) {
 	switch key {
 	case "1":
-		m.view = viewPriority
-		m.focus = focusServices
+		m = m.switchView(viewPriority)
 		return m.clamp(), true
 	case "2":
-		m.view = viewInventory
-		m.focus = focusServices
+		m = m.switchView(viewInventory)
 		return m.clamp(), true
 	case "3":
-		m.view = viewChanges
+		m = m.switchView(viewChanges)
 		return m, true
 	case "4":
-		m.view = viewTechnologies
-		m.focus = focusServices
+		m = m.switchView(viewTechnologies)
 		return m.clampWatchlist(), true
 	case "5":
-		m.view = viewAgents
+		m = m.switchView(viewAgents)
 		return m, true
 	}
 	return m, false
+}
+
+func (m Model) switchView(target viewMode) Model {
+	if m.view == target {
+		if !validFocus(target, m.focus) {
+			m.focus = focusServices
+		}
+		return m
+	}
+	m.viewFocus[m.view] = m.focus
+	m.view = target
+	m.focus = m.viewFocus[target]
+	if !validFocus(target, m.focus) {
+		m.focus = focusServices
+	}
+	return m
+}
+
+func validFocus(view viewMode, value focus) bool {
+	switch view {
+	case viewPriority:
+		return value >= focusServices && value <= focusContext
+	case viewInventory, viewTechnologies:
+		return value == focusServices || value == focusDetail
+	default:
+		return value == focusServices
+	}
 }
 
 func (m Model) moveTechnologies(delta int) Model {
@@ -532,6 +852,8 @@ func (m Model) movePriority(delta int) Model {
 	}
 	m.priorityCursor = clamp(m.priorityCursor+delta, 0, len(candidates)-1)
 	m.detailOffset = 0
+	m.solutionOffset = 0
+	m.contextOffset = 0
 
 	row := m.priorityRowIndex(m.priorityCursor)
 	rows := m.priorityPanelRows()
@@ -570,6 +892,155 @@ func (m Model) scrollDetail(delta int) Model {
 	return m
 }
 
+func (m Model) solutionViewportHeight() int {
+	_, bottomH, show := m.priorityLayout(m.bodyHeight())
+	if !show {
+		return 1
+	}
+	return max(bottomH-3, 1)
+}
+
+func (m Model) solutionMaxScroll() int {
+	solutionW, _ := m.bottomPanelWidths()
+	return max(len(m.solutionLines(max(solutionW-4, 1)))-m.solutionViewportHeight(), 0)
+}
+
+func (m Model) solutionPage() int {
+	return max(m.solutionViewportHeight()-1, 1)
+}
+
+func (m Model) scrollSolution(delta int) Model {
+	m.solutionOffset = clamp(m.solutionOffset+delta, 0, m.solutionMaxScroll())
+	return m
+}
+
+func (m Model) contextViewportHeight() int {
+	_, bottomH, show := m.priorityLayout(m.bodyHeight())
+	if !show {
+		return 1
+	}
+	return max(bottomH-3, 1)
+}
+
+func (m Model) contextMaxScroll() int {
+	_, contextW := m.bottomPanelWidths()
+	return max(len(m.contextLines(max(contextW-4, 1)))-m.contextViewportHeight(), 0)
+}
+
+func (m Model) contextPage() int {
+	return max(m.contextViewportHeight()-1, 1)
+}
+
+func (m Model) scrollContext(delta int) Model {
+	m.contextOffset = clamp(m.contextOffset+delta, 0, m.contextMaxScroll())
+	return m
+}
+
+func (m Model) priorityPageSize() int {
+	return m.priorityPanelRows()
+}
+
+func (m Model) changesViewportHeight() int {
+	contentH := max(m.bodyHeight()-2, 1)
+	return max(contentH-1, 1)
+}
+
+func (m Model) changesMaxScroll() int {
+	contentW := max(m.width-4, 1)
+	return max(len(m.changeContentLines(contentW))-m.changesViewportHeight(), 0)
+}
+
+func (m Model) changesPage() int {
+	return max(m.changesViewportHeight()-1, 1)
+}
+
+func (m Model) scrollChanges(delta int) Model {
+	m.changesOffset = clamp(m.changesOffset+delta, 0, m.changesMaxScroll())
+	return m
+}
+
+func (m Model) ensureVisible() Model {
+	switch m.view {
+	case viewChanges:
+		m.changesOffset = clamp(m.changesOffset, 0, m.changesMaxScroll())
+	case viewPriority:
+		if _, _, showBottom := m.priorityLayout(m.bodyHeight()); !showBottom &&
+			(m.focus == focusSolution || m.focus == focusContext) {
+			m.focus = focusServices
+		}
+		candidates := m.visibleCandidates()
+		if len(candidates) > 0 {
+			row := m.priorityRowIndex(m.priorityCursor)
+			rows := m.priorityPanelRows()
+			if rows > 0 {
+				if row < m.priorityOffset {
+					m.priorityOffset = row
+				}
+				if row >= m.priorityOffset+rows {
+					m.priorityOffset = row - rows + 1
+				}
+			}
+			allRows := m.priorityRows()
+			m.priorityOffset = clamp(m.priorityOffset, 0, max(len(allRows)-rows, 0))
+		}
+		m.detailOffset = clamp(m.detailOffset, 0, m.detailMaxScroll())
+		m.solutionOffset = clamp(m.solutionOffset, 0, m.solutionMaxScroll())
+		m.contextOffset = clamp(m.contextOffset, 0, m.contextMaxScroll())
+	case viewInventory:
+		services := m.visibleServices()
+		if len(services) > 0 {
+			rows := m.serviceRows()
+			if rows > 0 {
+				if m.cursor < m.offset {
+					m.offset = m.cursor
+				}
+				if m.cursor >= m.offset+rows {
+					m.offset = m.cursor - rows + 1
+				}
+			}
+			m.offset = clamp(m.offset, 0, max(len(services)-rows, 0))
+		}
+		cves := m.currentCVEs()
+		if len(cves) > 0 {
+			rows := m.cveRows()
+			if rows > 0 {
+				if m.cveCursor < m.cveOffset {
+					m.cveOffset = m.cveCursor
+				}
+				if m.cveCursor >= m.cveOffset+rows {
+					m.cveOffset = m.cveCursor - rows + 1
+				}
+			}
+			m.cveOffset = clamp(m.cveOffset, 0, max(len(cves)-rows, 0))
+		}
+	case viewTechnologies:
+		if len(m.watchlistItems) > 0 {
+			rows := max(m.bodyHeight()-3, 1)
+			if m.watchlistCursor < m.watchlistOffset {
+				m.watchlistOffset = m.watchlistCursor
+			}
+			if m.watchlistCursor >= m.watchlistOffset+rows {
+				m.watchlistOffset = m.watchlistCursor - rows + 1
+			}
+			m.watchlistOffset = clamp(m.watchlistOffset, 0, max(len(m.watchlistItems)-rows, 0))
+		}
+		if item, ok := m.selectedWatchlistItem(); ok {
+			cves := m.watchlistCVEsFor(item)
+			if len(cves) > 0 {
+				rows := clamp(max(m.bodyHeight()-2, 1)/2, 3, 8)
+				if m.watchlistCVECursor < m.watchlistCVEOffset {
+					m.watchlistCVEOffset = m.watchlistCVECursor
+				}
+				if m.watchlistCVECursor >= m.watchlistCVEOffset+rows {
+					m.watchlistCVEOffset = m.watchlistCVECursor - rows + 1
+				}
+				m.watchlistCVEOffset = clamp(m.watchlistCVEOffset, 0, max(len(cves)-rows, 0))
+			}
+		}
+	}
+	return m
+}
+
 // serviceRows estima cuántas filas de la lista caben con el layout actual.
 func (m Model) serviceRows() int {
 	rows := m.bodyHeight() - 2 - 1 // borde + título
@@ -579,10 +1050,21 @@ func (m Model) serviceRows() int {
 	return max(rows, 1)
 }
 
-// cveRows estima cuántas CVEs caben en el detalle (máximo 15, como el plan).
+// cveRows calcula cuántas CVEs caben en el detalle según el servicio elegido.
 func (m Model) cveRows() int {
-	rows := m.bodyHeight() - 2 - 8
-	return clamp(rows, 1, 15)
+	service, ok := m.selectedService()
+	if !ok {
+		return 1
+	}
+	leftW := clamp(int(float64(m.width)*0.46), 34, 54)
+	if m.width-leftW < 24 {
+		leftW = max(m.width-24, 20)
+	}
+	rightW := max(m.width-leftW, 20)
+	contentW := max(rightW-4, 1)
+	contentH := max(m.bodyHeight()-2, 1)
+	prefix := 1 + len(m.detailFieldLines(service, contentW))
+	return max(contentH-prefix-1, 1)
 }
 
 func (m Model) bodyHeight() int {

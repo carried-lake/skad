@@ -14,8 +14,8 @@ func TestPanelFilterNormaliza(t *testing.T) {
 		limite   int
 	}{
 		{"severidad y límite", PanelFilter{Severidad: " high ", Limite: 25}, "HIGH", 25},
-		{"límite cero", PanelFilter{}, "", 100},
-		{"límite excesivo", PanelFilter{Limite: 500}, "", 100},
+		{"límite cero", PanelFilter{}, "", 25},
+		{"límite excesivo", PanelFilter{Limite: 500}, "", 25},
 	}
 	for _, caso := range casos {
 		t.Run(caso.nombre, func(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/fabian/skad/internal/catalog"
 	"github.com/fabian/skad/internal/cvesources"
 )
 
@@ -38,6 +39,76 @@ func osvStore() *Store {
 			},
 		},
 	})
+}
+
+func TestSeveridadFaltanteDesdeMetadatos(t *testing.T) {
+	epss := 0.99389
+	cves := []catalog.CVE{
+		{CVEID: "CVE-2026-00001", Severity: "CRÍTICA"},
+		{CVEID: "CVE-2026-99999", Severity: "sin dato", KEV: true},
+		{CVEID: "CVE-2026-99998", Severity: "", EPSS: &epss},
+		{CVEID: "CVE-2026-00002", Severity: "ALTA"},
+	}
+	ids, total := SelectMetadataIDs(cves, 2)
+	if total != 4 || len(ids) != 2 {
+		t.Fatalf("ids=%v total=%d, quiero 2 de 4", ids, total)
+	}
+	selected := map[string]bool{}
+	for _, id := range ids {
+		selected[id] = true
+	}
+	if !selected["CVE-2026-99999"] || !selected["CVE-2026-99998"] {
+		t.Fatalf("el límite no priorizó las faltantes en KEV/EPSS: %v", ids)
+	}
+
+	chain := fixtureChain(t)
+	store := StoreFromFindings([]SourceFindings{{
+		Product: "samba", Target: "smbd", Kind: KindHost,
+		Vulnerabilities: []Vulnerability{{
+			CVEID: "CVE-2020-1472", Severity: "", Summary: "Zerologon",
+		}},
+	}})
+	before, err := store.ByProducts(context.Background(), []string{"samba"})
+	if err != nil || len(before) != 1 {
+		t.Fatalf("ByProducts antes = %d, %v", len(before), err)
+	}
+	if before[0].Severity != "SIN DATO" {
+		t.Fatalf("severidad inicial = %q, quiero SIN DATO", before[0].Severity)
+	}
+
+	records, _, warnings := chain.ResolveMany(context.Background(), []string{"CVE-2020-1472"}, 1)
+	if len(records) != 1 {
+		t.Fatalf("records=%v warnings=%v", records, warnings)
+	}
+	store.ApplyMetadata(records)
+	after, err := store.ByProducts(context.Background(), []string{"samba"})
+	if err != nil || len(after) != 1 {
+		t.Fatalf("ByProducts después = %d, %v", len(after), err)
+	}
+	if after[0].Severity != "CRÍTICA" {
+		t.Fatalf("severidad resuelta = %q, quiero CRÍTICA", after[0].Severity)
+	}
+	if after[0].SeverityBySource["circl"] == "" {
+		t.Fatalf("no registró la procedencia de la severidad: %+v", after[0].SeverityBySource)
+	}
+
+	sinFuente := StoreFromFindings([]SourceFindings{{
+		Product: "samba", Target: "smbd", Kind: KindHost,
+		Vulnerabilities: []Vulnerability{{
+			CVEID: "CVE-2020-1472", Severity: "", Summary: "Zerologon",
+		}},
+	}})
+	sinFuente.ApplyMetadata(map[string]cvesources.Record{})
+	kept, err := sinFuente.ByProducts(context.Background(), []string{"samba"})
+	if err != nil || len(kept) != 1 {
+		t.Fatalf("ByProducts sin fuente = %d, %v", len(kept), err)
+	}
+	if kept[0].Severity != "SIN DATO" {
+		t.Fatalf("sin fuente la severidad cambió a %q", kept[0].Severity)
+	}
+	if kept[0].SeverityBySource["circl"] != "" {
+		t.Fatalf("sin fuente no debe registrar procedencia: %+v", kept[0].SeverityBySource)
+	}
 }
 
 func TestInventoryFixturesSinRed(t *testing.T) {

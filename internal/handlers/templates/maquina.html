@@ -1,0 +1,113 @@
+{{define "content"}}
+<section class="maquina">
+  <p><a class="back-link" href="/maquinas">← Volver a máquinas</a></p>
+  {{if .NoEncontrado}}
+  <h1 class="display">Máquina no encontrada</h1>
+  <p class="vacio">No hay escaneos aceptados para esa máquina.</p>
+  {{else}}
+  <h1 class="display">{{.Host}}</h1>
+  {{if .Error}}
+  <p class="vacio">No se pudo cargar la máquina.</p>
+  {{else}}
+  <dl class="maquina-identidad">
+    <div><dt>Sistema operativo</dt><dd>{{.SO}}</dd></div>
+    <div><dt>Familia/backend</dt><dd>{{.FamiliaBackend}}</dd></div>
+    <div><dt>Build</dt><dd>{{.Build}}</dd></div>
+    <div><dt>Arquitectura</dt><dd>{{.Arquitectura}}</dd></div>
+    <div><dt>Último escaneo</dt><dd>{{.UltimoEscaneo}}</dd></div>
+  </dl>
+
+  <section>
+    <h2 class="section-title">Frescura</h2>
+    <p class="nota">{{.Mapped}} mapeados · {{.Unmapped}} sin mapear</p>
+    {{if .Fuentes}}
+    <ul class="fuentes">
+      {{range .Fuentes}}<li>{{.Name}}: {{.Fecha}}</li>{{end}}
+    </ul>
+    {{else}}
+    <p class="vacio">Sin fuentes informadas</p>
+    {{end}}
+  </section>
+
+  <section>
+    <h2 class="section-title">Tecnologías</h2>
+    {{if .Tecnologias}}
+    <div class="tabla-wrap">
+      <table class="tabla-maquinas">
+        <caption class="sr-only">Tecnologías detectadas en la máquina</caption>
+        <thead>
+          <tr>
+            <th scope="col">Servicio</th>
+            <th scope="col">Tipo</th>
+            <th scope="col">Versión</th>
+            <th scope="col">Producto</th>
+            <th scope="col">CPE</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Tecnologias}}
+          <tr>
+            <th scope="row">{{.Nombre}}</th>
+            <td>{{.Tipo}}</td>
+            <td>{{.Version}}</td>
+            <td>{{.Producto}}</td>
+            <td>{{.CPE}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    <p class="nota">El cruce de CVEs es por producto/CPE y no compara la versión instalada.</p>
+    {{else}}
+    <p class="vacio">Sin tecnologías informadas para este escaneo.</p>
+    {{end}}
+  </section>
+
+  <section id="cves">
+    <h2 class="section-title">CVEs de la máquina</h2>
+    {{if .ResultadosCount}}<p class="resultados-count">{{.ResultadosCount}}</p>{{end}}
+    {{if .CVEs}}
+    <div class="tabla-wrap">
+      <table class="tabla-cves">
+        <caption class="sr-only">CVEs que coinciden con {{.Host}}</caption>
+        <thead>
+          <tr>
+            <th scope="col">CVE</th>
+            <th scope="col">Severidad</th>
+            <th scope="col">CVSS</th>
+            <th scope="col">Etiqueta</th>
+            <th scope="col">Fecha</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .CVEs}}
+          <tr>
+            <th scope="row"><a class="cve-link" href="{{.DetalleURL}}">{{.CVEID}}</a></th>
+            <td><span class="sev {{.SeveridadClase}}">{{.SeveridadTexto}}</span></td>
+            <td>
+              <span class="cvss-cell">
+                <span class="cvss-num">{{.CVSS}}</span>
+                <progress class="cvss-bar" max="10" value="{{.CVSSValor}}" aria-label="CVSS {{.CVSS}}"></progress>
+              </span>
+            </td>
+            <td class="etiquetas" title="{{.EtiquetasTitle}}">
+              {{range $j, $etiqueta := .Etiquetas}}{{if $j}}, {{end}}{{$etiqueta}}{{end}}{{if .EtiquetasExtra}} <span class="mas">+{{.EtiquetasExtra}}</span>{{end}}
+            </td>
+            <td class="fecha">{{.Fecha}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="vacio">No hay CVEs que coincidan con esta máquina.</p>
+    {{end}}
+    <div class="resultados-foot">
+      {{if .PreviousURL}}<a class="g" href="{{.PreviousURL}}">Anterior</a>{{end}}
+      {{if .NextURL}}<a class="g" href="{{.NextURL}}">Siguiente</a>{{end}}
+    </div>
+  </section>
+  {{end}}
+  {{end}}
+</section>
+{{end}}

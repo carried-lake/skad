@@ -258,8 +258,8 @@ func printPriority(w io.Writer, report priority.Report) {
 		return
 	}
 	fmt.Fprintf(w, "\nPRIORIDAD (severidad >= %s)\n", report.LevelLabel)
-	printCandidateList(w, "ACTUAR AHORA", report.Actuar)
-	printCandidateList(w, "REVISAR DESPUÉS", report.Revisar)
+	printCandidateList(w, "ACTUAR", report.Actuar)
+	printCandidateList(w, "REVISAR", report.Revisar)
 	if report.Hidden.Total() > 0 {
 		fmt.Fprintf(w, "ocultos: %s\n", report.Hidden.Summary())
 	}
@@ -296,7 +296,7 @@ func printChanges(w io.Writer, diff *history.Diff) {
 	if diff == nil {
 		return
 	}
-	fmt.Fprintln(w, "\nNOVEDADES")
+	fmt.Fprintln(w, "\nCAMBIOS")
 	if !diff.HasPrevious {
 		fmt.Fprintln(w, diff.Message)
 		return

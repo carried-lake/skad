@@ -84,6 +84,31 @@ func TestDecodeCVE5SeverityPriority(t *testing.T) {
 	}
 }
 
+func TestDecodeCVE5ProductosDePaquete(t *testing.T) {
+	payload := []byte(`{
+		"cveMetadata": {"cveId": "CVE-2026-154483"},
+		"containers": {"cna": {
+			"descriptions": [{"lang": "en", "value": "Clone"}],
+			"affected": [{
+				"collectionURL": "https://cpan.org/modules",
+				"modules": ["Clone"],
+				"packageName": "Clone",
+				"packageURL": "pkg:cpan/Clone"
+			}]
+		}}
+	}`)
+	record, err := DecodeCVE5(payload)
+	if err != nil {
+		t.Fatalf("DecodeCVE5: %v", err)
+	}
+	if len(record.Products) != 1 {
+		t.Fatalf("productos = %+v, esperado 1 de paquete", record.Products)
+	}
+	if record.Products[0].Vendor != "cpan" || record.Products[0].Product != "clone" {
+		t.Fatalf("producto = %+v, esperado cpan/clone", record.Products[0])
+	}
+}
+
 func TestDecodeCVE5Invalido(t *testing.T) {
 	cases := map[string][]byte{
 		"truncado":        []byte(`{"cveMetadata":`),

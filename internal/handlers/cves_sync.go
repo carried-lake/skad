@@ -174,8 +174,275 @@ func (h *CVESyncHandler) ejecutarSync(ctx context.Context) (int, error) {
 		return h.syncFallback(ctx, since, err)
 	}
 	h.addSource(cvesources.SourceNVD, len(cves))
+	h.enriquecerProductosCNA(ctx, cves)
+	sincronizados, err := h.persist(ctx, cves)
+	if err == nil {
+		h.enriquecerFaltantesExistentes(ctx)
+	}
+	return sincronizados, err
+}
 
-	return h.persist(ctx, cves)
+// enriquecerProductosCNA completa las CVEs nuevas con los productos affected del
+// registro oficial CVE 5.x sin esperar a que NVD publique CPE.
+func (h *CVESyncHandler) enriquecerProductosCNA(ctx context.Context, cves []nvd.CVE) {
+	if h.Chain == nil || h.Pool == nil || len(cves) == 0 {
+		return
+	}
+	fuente := fuenteCIRCL(h.Chain)
+	if fuente == nil {
+		return
+	}
+	ids := idsCVEUnicos(cves)
+	conProductos, err := h.cvesConProductos(ctx, ids)
+	if err != nil {
+		slog.Warn("sync cves: no se pudieron consultar CVEs con productos", "error", err)
+		return
+	}
+	faltantes := idsSinProductos(ids, conProductos)
+	if len(faltantes) == 0 {
+		return
+	}
+	productos := resolverProductosCNA(ctx, fuente, faltantes, 4)
+	agregadas := 0
+	for i := range cves {
+		id := strings.ToLower(strings.TrimSpace(cves[i].ID))
+		items := productos[id]
+		if len(items) == 0 {
+			continue
+		}
+		if agregarProductosCNA(&cves[i], items, fuente.Name()) {
+			agregadas++
+		}
+	}
+	h.addSource(fuente.Name(), agregadas)
+}
+
+func fuenteCIRCL(chain *cvesources.Chain) cvesources.Source {
+	for _, fuente := range chain.Sources() {
+		if fuente.Name() == cvesources.SourceCIRCL {
+			return fuente
+		}
+	}
+	return nil
+}
+
+func (h *CVESyncHandler) enriquecerFaltantesExistentes(ctx context.Context) {
+	if h.Chain == nil || h.Pool == nil {
+		return
+	}
+	fuente := fuenteCIRCL(h.Chain)
+	if fuente == nil {
+		return
+	}
+	ids, err := h.idsSinProductosEnBase(ctx, 500)
+	if err != nil {
+		slog.Warn("sync cves: no se pudieron listar CVEs sin productos", "error", err)
+		return
+	}
+	if len(ids) == 0 {
+		return
+	}
+	productos := resolverProductosCNA(ctx, fuente, ids, 4)
+	agregadas, err := h.guardarProductosCNA(ctx, productos)
+	if err != nil {
+		slog.Warn("sync cves: no se pudieron guardar productos CNA", "error", err)
+		return
+	}
+	h.addSource(fuente.Name(), agregadas)
+}
+
+func (h *CVESyncHandler) idsSinProductosEnBase(ctx context.Context, limite int) ([]string, error) {
+	rows, err := h.Pool.Query(ctx, `
+		SELECT c.cve_id FROM cves c
+		WHERE NOT EXISTS (SELECT 1 FROM cve_products p WHERE p.cve_id = c.cve_id)
+		ORDER BY c.fecha_publicacion DESC NULLS LAST, c.cve_id
+		LIMIT $1`, limite)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	ids := make([]string, 0)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		if id = strings.ToLower(strings.TrimSpace(id)); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return ids, nil
+}
+
+func (h *CVESyncHandler) guardarProductosCNA(ctx context.Context, productos map[string][]cvesources.Product) (int, error) {
+	if len(productos) == 0 {
+		return 0, nil
+	}
+	tx, err := h.Pool.Begin(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("iniciar transacción de productos CNA: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	agregadas := 0
+	for id, lista := range productos {
+		var cve nvd.CVE
+		if !agregarProductosCNA(&cve, lista, cvesources.SourceCIRCL) {
+			continue
+		}
+		for _, producto := range cve.Products {
+			vendor := normalizarProducto(producto.Vendor)
+			nombre := normalizarProducto(producto.Product)
+			if vendor == "" || nombre == "" {
+				continue
+			}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO cve_products (cve_id, vendor, product, cpe)
+				VALUES ($1, $2, $3, $4)
+				ON CONFLICT (cve_id, vendor, product)
+				DO UPDATE SET cpe = COALESCE(EXCLUDED.cpe, cve_products.cpe)`,
+				id, vendor, nombre, producto.CPE); err != nil {
+				return 0, fmt.Errorf("guardar productos de %s: %w", id, err)
+			}
+		}
+		agregadas++
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("confirmar productos CNA: %w", err)
+	}
+	return agregadas, nil
+}
+
+func idsCVEUnicos(cves []nvd.CVE) []string {
+	ids := make([]string, 0, len(cves))
+	vistos := make(map[string]bool, len(cves))
+	for _, cve := range cves {
+		id := strings.ToLower(strings.TrimSpace(cve.ID))
+		if id == "" || vistos[id] {
+			continue
+		}
+		vistos[id] = true
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func (h *CVESyncHandler) cvesConProductos(ctx context.Context, ids []string) (map[string]bool, error) {
+	rows, err := h.Pool.Query(ctx, `
+		SELECT c.cve_id FROM cves c
+		WHERE c.cve_id = ANY($1::text[])
+		  AND EXISTS (SELECT 1 FROM cve_products p WHERE p.cve_id = c.cve_id)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	conProductos := make(map[string]bool)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		conProductos[strings.ToLower(strings.TrimSpace(id))] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return conProductos, nil
+}
+
+func idsSinProductos(ids []string, conProductos map[string]bool) []string {
+	faltantes := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if !conProductos[id] {
+			faltantes = append(faltantes, id)
+		}
+	}
+	return faltantes
+}
+
+func resolverProductosCNA(ctx context.Context, fuente cvesources.Source, ids []string, concurrencia int) map[string][]cvesources.Product {
+	if concurrencia <= 0 {
+		concurrencia = 4
+	}
+	resultados := make(map[string][]cvesources.Product)
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	guard := make(chan struct{}, concurrencia)
+	fallos := 0
+
+	for _, id := range ids {
+		wg.Add(1)
+		guard <- struct{}{}
+		go func(cveID string) {
+			defer wg.Done()
+			defer func() { <-guard }()
+			record, err := fuente.ByID(ctx, cveID)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				if !errors.Is(err, cvesources.ErrNotFound) {
+					fallos++
+				}
+				return
+			}
+			if len(record.Products) > 0 {
+				resultados[cveID] = append([]cvesources.Product(nil), record.Products...)
+			}
+		}(id)
+	}
+	wg.Wait()
+	if fallos > 0 {
+		slog.Warn("sync cves: productos CNA incompletos", "fallos", fallos, "cves", len(ids))
+	}
+	return resultados
+}
+
+func agregarProductosCNA(cve *nvd.CVE, productos []cvesources.Product, fuente string) bool {
+	vistos := make(map[string]bool, len(cve.Products)+len(productos))
+	for _, producto := range cve.Products {
+		vistos[claveProducto(producto.Vendor, producto.Product)] = true
+	}
+	agregado := false
+	for _, producto := range productos {
+		clave := claveProducto(producto.Vendor, producto.Product)
+		if clave == "" || vistos[clave] {
+			continue
+		}
+		vistos[clave] = true
+		cve.Products = append(cve.Products, nvd.Product{
+			Vendor: producto.Vendor, Product: producto.Product, CPE: producto.CPE,
+		})
+		if cve.Vendor == "" && cve.Product == "" {
+			cve.Vendor, cve.Product = producto.Vendor, producto.Product
+		}
+		agregado = true
+	}
+	if !agregado {
+		return false
+	}
+	if cve.Provenance == nil {
+		source := strings.ToLower(strings.TrimSpace(cve.Source))
+		if source == "" {
+			source = cvesources.SourceNVD
+		}
+		cve.Provenance = provenanceFromCVE(*cve, source)
+	}
+	cve.Provenance["products"] = fuente
+	return true
+}
+
+func claveProducto(vendor, product string) string {
+	vendor = normalizarProducto(vendor)
+	product = normalizarProducto(product)
+	if vendor == "" || product == "" {
+		return ""
+	}
+	return vendor + "\x00" + product
 }
 
 // syncFallback usa el listado de CIRCL cuando NVD no responde y resuelve cada
@@ -367,9 +634,9 @@ func (h *CVESyncHandler) persistBatch(ctx context.Context, cves []nvd.CVE) (int,
 			id, source, actualizado, cvesources.StatusOK, provenanceJSON)
 		opCVEIDs = append(opCVEIDs, id)
 
-		// Los productos solo se reemplazan cuando la fuente los aporta. Una
-		// resolución de respaldo sin CPE conserva los productos de NVD.
-		if len(cve.Products) > 0 || source == cvesources.SourceNVD {
+		// Los productos solo se reemplazan cuando la fuente los aporta para no
+		// perder los productos CNA guardados de una sync anterior.
+		if len(cve.Products) > 0 {
 			batch.Queue(`DELETE FROM cve_products WHERE cve_id = $1`, id)
 			opCVEIDs = append(opCVEIDs, id)
 		}

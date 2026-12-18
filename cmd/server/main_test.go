@@ -212,7 +212,7 @@ func TestPanelDesactivadoResponde404(t *testing.T) {
 	mux := http.NewServeMux()
 	registrarPanel(mux, false, nil, nil)
 
-	for _, ruta := range []string{"/", "/watchlist", "/cves/CVE-2024-1", "/panel/sync"} {
+	for _, ruta := range []string{"/", "/watchlist", "/cves/CVE-2024-1", "/panel/sync", "/maquinas", "/maquinas/ci-web-01"} {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, ruta, nil))
 		if rec.Code != http.StatusNotFound {
@@ -244,9 +244,14 @@ func TestPanelActivoMontaRutas(t *testing.T) {
 		{http.MethodGet, "/watchlist/uuid-1/delete", "GET /watchlist/{id}/delete"},
 		{http.MethodPost, "/watchlist/uuid-1/delete", "POST /watchlist/{id}/delete"},
 		{http.MethodGet, "/cves/CVE-2024-1", "GET /cves/{cve_id}"},
+		{http.MethodGet, "/maquinas", "GET /maquinas"},
+		{http.MethodGet, "/maquinas/ci-web-01", "GET /maquinas/{host}"},
 		{http.MethodPost, "/panel/sync", "POST /panel/sync"},
+		{http.MethodGet, "/panel/sync", "GET /panel/sync"},
 		{http.MethodGet, "/static/panel.css", "GET /static/panel.css"},
+		{http.MethodGet, "/static/mascota.css", "GET /static/mascota.css"},
 		{http.MethodGet, "/static/ping/ping-isotipo.svg", "GET /static/ping/{archivo}"},
+		{http.MethodGet, "/no-existe", "/"},
 	}
 	for _, caso := range casos {
 		_, patron := mux.Handler(httptest.NewRequest(caso.metodo, caso.ruta, nil))
@@ -262,7 +267,8 @@ func TestPanelRutasRequierenCredencial(t *testing.T) {
 	auth := handlers.NewPanelAuth("clave-prueba", false)
 	registrarPanel(mux, true, panel, auth)
 
-	for _, ruta := range []string{"/", "/watchlist", "/cves/CVE-2024-1", "/watchlist/uuid-1/delete"} {
+	for _, ruta := range []string{"/", "/watchlist", "/cves/CVE-2024-1", "/watchlist/uuid-1/delete",
+		"/maquinas", "/maquinas/ci-web-01"} {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, ruta, nil))
 		if rec.Code != http.StatusSeeOther {
@@ -291,6 +297,12 @@ func TestPanelRutasRequierenCredencial(t *testing.T) {
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/panel.css", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /static/panel.css status = %d", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/mascota.css", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Type"), "text/css") {
+		t.Fatalf("GET /static/mascota.css status = %d, Content-Type = %q", rec.Code, rec.Header().Get("Content-Type"))
 	}
 }
 
@@ -354,7 +366,9 @@ func (f *fakeMuxPanelStore) ContarMatchesEtiqueta(context.Context, string) (int,
 	return 0, nil
 }
 
-func (f *fakeMuxPanelStore) ContarCVEsSinProducto(context.Context) (int, error) { return 0, nil }
+func (f *fakeMuxPanelStore) CoberturaCVEs(context.Context) (watchlist.Cobertura, error) {
+	return watchlist.Cobertura{}, nil
+}
 
 func (f *fakeMuxPanelStore) UltimaSync(context.Context) (*watchlist.SyncRun, error) {
 	return nil, nil
@@ -366,6 +380,10 @@ func (f *fakeMuxPanelStore) UltimosEscaneos(context.Context) ([]ingest.ScanSumma
 
 func (f *fakeMuxPanelStore) FuentesHost(context.Context, string) ([]ingest.Source, error) {
 	return nil, nil
+}
+
+func (f *fakeMuxPanelStore) DetalleMaquina(context.Context, string) (ingest.ScanDetail, error) {
+	return ingest.ScanDetail{}, nil
 }
 
 func TestPanelFlujoLoginCSRFYLogout(t *testing.T) {

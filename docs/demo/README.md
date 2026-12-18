@@ -6,10 +6,14 @@ También revisa tres brechas de configuración sin CVE (Telnet, SSH sin uso y
 servicios en todas las interfaces) y las muestra como hallazgos de exposición.
 Con `--fixtures` usa un host Debian sintético determinista
 (`demo/host-fixtures.json`) y el catálogo JSON curado de Debian (snapshot
-`2026-12-03`); no ejecuta comandos de descubrimiento del host real, así que el
-resultado es el mismo en Arch, Debian o macOS. Sin ese flag usa detección nativa
-del host y de cada imagen soportada: OSV en Debian/Ubuntu y el tracker de Arch,
-leyendo paquetes con `dpkg` o `pacman`; no requiere binarios externos.
+`2026-12-03`); el JSON informa `os_name=Debian` y `os_version=13`, y no ejecuta
+comandos de descubrimiento del host real, así que el resultado es el mismo en
+Arch, Debian o macOS. En modo demo la revisión de
+exposición no lee archivos reales (`authorized_keys`, `lastlog`, `lastlog2`,
+`wtmp`): usa fuentes desactivadas y datos del fixture, sin avisos de permisos
+del host. Sin ese flag usa detección nativa del host y de cada imagen soportada:
+OSV en Debian/Ubuntu y el tracker de Arch, leyendo paquetes con `dpkg` o
+`pacman`; no requiere binarios externos.
 
 La demo de respaldo es honesta por diseño: con `--fixtures` la máquina está al
 día, así que el resultado esperado es **0 CVEs con parche pendiente** y **831
@@ -57,6 +61,11 @@ Artix.
 | Debian | `dpkg-query -W` | `dpkg-query -S` | `debian/dpkg` |
 | Arch | `pacman -Q` | `pacman -Qo` en una sola llamada | `arch/pacman` |
 | Desconocida | sin versiones | — | aviso y sigue con systemd/ss/podman |
+
+`inventory --json` expone `os_name` y `os_version` del sistema (en los fixtures
+Windows: `Windows 11 Pro` / `24H2`, más `os_build=26100.1500` y
+`os_architecture=x64`). Los names documentados coinciden con
+`internal/inventory/output_distro_test.go` y `internal/inventory/windows_test.go`.
 
 `--distro=auto` es el default; `--distro=debian|arch` fuerza el backend (útil
 para probar un host con el otro backend). Un valor inválido impide arrancar y
@@ -123,15 +132,44 @@ root o en un host sin `lastlog`/`lastlog2`.
 
 La pantalla principal abre en **Actuar ahora** (expuesto + alta o crítica +
 KEV, noticia de explotación, alerta del CSIRT o EPSS sobre 0.5) y **Revisar
-después**. La tecla `v` alterna al inventario por servicio; `s` rota el nivel
-mínimo de severidad (CRÍTICA, ALTA, MEDIA, BAJA, TODAS) y `n` muestra las
-novedades del diff.
+después**; una CVE cuyo resumen la limite a musl libc queda en Revisar en las
+distros soportadas (glibc) y muestra `Motivo` en detalle y ficha. La tecla `v`
+alterna al inventario por servicio; `s` rota el nivel mínimo de severidad
+(CRÍTICA, ALTA, MEDIA, BAJA, TODAS) y `n` muestra las novedades del diff. `r`
+recarga sin perder la selección; las pestañas conservan su foco al volver.
 
 El nivel inicial es ALTA y se configura con `--min-severity=<nivel>` o
 `TUI_MIN_SEVERITY` (el flag gana). Un valor inválido impide arrancar. Cada lista
 termina con una línea de ocultos por severidad; las CVEs en KEV, con noticia o
 alertadas por el CSIRT se muestran siempre y los hallazgos sin severidad solo
 aparecen en TODAS.
+
+Si una CVE no trae severidad y está en KEV o tiene EPSS, la cadena de metadatos
+la consulta antes de agotar el límite y completa la severidad desde CIRCL/NVD/
+EUVD registrando la procedencia; sin fuente se conserva `sin dato`. Con
+`--fixtures`, `CVE-2020-1472` obtiene `CRÍTICA` desde
+`demo/circl-fixtures.json` sin red.
+
+Solo las CVEs con estado `afecta` entran en Prioridad y en `priority` de
+`inventory --json`; las `no_afecta` no generan candidato y el detalle y el popup
+muestran el estado real del catálogo. En Solución, si la versión instalada es
+igual o posterior a la corregida, el plan indica que ya cubre el hallazgo y no
+recomienda actualizar a una versión anterior. En Inventario, relevantes incluye
+los servicios mapeados y los servicios con algún hallazgo en Prioridad
+(vinculados por nombre, producto, etiqueta o puerto escuchado); `a` sigue
+alternando con todas las unidades no internas.
+
+En Prioridad, la fila superior ocupa cerca del 65 % del cuerpo y la inferior
+cerca del 35 %, sin depender del contenido. `tab` recorre Hallazgos, Detalle,
+Solución y Contexto (y `esc` vuelve a Hallazgos); `j`/`k`, flechas y
+`pgup`/`pgdn` desplazan el panel enfocado y al cambiar de hallazgo los offsets
+vuelven al inicio. Las filas muestran el ID completo de la CVE aunque la
+terminal sea angosta: primero se acortan u omiten servicio o puerto, nunca el
+ID, la severidad ni las marcas. `pgdown`/`pgup` usan una página derivada del
+alto fijo y son reversibles. Al redimensionar se conserva la selección visible;
+si el alto no soporta la fila inferior, Solución y Contexto se ocultan con el
+aviso `Solución y Contexto ocultos: agrandá la terminal` y el foco pasa a un
+panel visible.
 
 `inventory --json` acepta el mismo flag y agrega `priority` y `hidden`, con los
 mismos conteos que la línea de ocultos de la TUI:
@@ -150,13 +188,14 @@ alias. Agente aparece con la marca `en trabajo` y solo muestra un placeholder.
 Tecnologías (`4`) usa la watchlist local de SQLite: cruza etiquetas y aliases
 con los productos del catálogo, muestra las CVEs que las afectan y distingue
 `producto fuera de catálogo` (ausente del snapshot) de `0 CVEs`. `enter` abre el popup
-de la CVE y `e` reabre la encuesta.
+de la CVE, o un aviso `Sin CVEs` si el producto no tiene ninguna; `e` reabre la encuesta.
 
-La encuesta aparece en cada arranque y muestra las tecnologías detectadas y los
-ítems ya seguidos. Permite añadir una etiqueta con aliases y borrar una seguida
-en un borrador. `alt+e` o `g` envían el borrador a SQLite; `esc` o `q` omiten y
-descartan el borrador. Después se muestra "Datos enviados" o "Encuesta omitida"
-según el caso. `--no-survey` la omite en arranques automatizados:
+La encuesta se titula `WATCHLIST` y aparece en cada arranque mostrando las
+tecnologías detectadas y los ítems ya seguidos. Permite añadir una etiqueta con
+aliases y borrar una seguida en un borrador. `alt+e` o `g` guardan el borrador
+en SQLite; `esc` o `q` descartan con confirmación si hay cambios pendientes y
+directo si no hay cambios. Después se muestra "Datos enviados" o "Sin cambios
+en la watchlist" según el caso. `--no-survey` la omite en arranques automatizados:
 
 ```bash
 go run ./cmd/tui --fixtures --no-survey
@@ -231,33 +270,63 @@ diff con `n`, incluidos los campos que cambiaron.
 
 ## Teclas
 
+El pie es contextual y solo muestra los botones que funcionan en la pestaña
+activa:
+
+| Pestaña | Botones del pie |
+| --- | --- |
+| Prioridad | `mover`, `panel`, `abrir`, `severidad`, `ayuda`, `salir` |
+| Inventario | `mover`, `panel`, `abrir`, `filtrar`, `ver todas`, `ayuda`, `salir` |
+| Cambios | `recargar`, `volver`, `ayuda`, `salir` |
+| Tecnologías | `mover`, `panel`, `abrir`, `editar`, `ayuda`, `salir` |
+| Agente | `ayuda`, `salir` |
+
 | Tecla | Acción |
 | --- | --- |
-| `j` / `k`, `↑` / `↓` | Mover en el panel activo. |
-| `pgup` / `pgdown` | Avanzar por páginas en la lista o el detalle. |
-| `home` / `end` | Ir al inicio o al final de la lista priorizada. |
-| `tab` | Cambiar entre lista y detalle. |
-| `enter` | Abrir el popup de la CVE seleccionada. |
-| `esc` | Cerrar popup, volver al panel o limpiar el filtro. |
-| `/` | Filtrar por nombre o producto (vista inventario). |
-| `a` | Alternar relevantes / todas las unidades (vista inventario). |
-| `s` | Rotar severidad mínima (CRÍTICA → ALTA → MEDIA → BAJA → TODAS). |
-| `v` | Alternar hallazgos priorizados e inventario por servicio. |
-| `n` | Ver las novedades del último diff. |
+| `j` / `k`, `↑` / `↓` | Mover en la lista o desplazar el panel de texto activo. |
+| `pgup` / `pgdown` | Avanzar por páginas en la lista o el panel de texto. |
+| `home` / `end` | Ir al inicio o al final de la lista o panel priorizado. |
+| `tab` | Recorrer lista, detalle, Solución y Contexto en Prioridad; en Inventario y Tecnologías alterna lista y detalle. |
+| `enter` | Abrir (`abrir`) el popup del panel enfocado: hallazgo/CVE, pasos completos de Solución o Noticias con enlaces; en Cambios y Agente no hace nada. |
+| `esc` | Cerrar popup, volver al panel o lista, limpiar el filtro o descartar la encuesta. |
+| `/` | Filtrar por nombre o producto (solo pestaña Inventario). |
+| `a` | Ver todas las unidades al alternar relevantes (solo pestaña Inventario). |
+| `s` | Rotar severidad mínima CRÍTICA → ALTA → MEDIA → BAJA → TODAS (solo Prioridad). |
+| `v` | Alternar hallazgos priorizados e inventario por servicio (alias, fuera del pie). |
+| `n` | Ver las novedades del último diff (alias, fuera del pie). |
 | `1`–`5` | Cambiar de pestaña: Prioridad, Inventario, Cambios, Tecnologías y Agente. |
-| `e` | Reabrir la encuesta de inicio desde Tecnologías. |
+| `e` | Editar la WATCHLIST y reabrir la encuesta desde Tecnologías. |
 | `r` | Volver a descubrir y recargar el catálogo. |
 | `?` | Mostrar u ocultar la ayuda. |
 | `q` | Salir. |
 
-En la encuesta de inicio, `alt+e` o `g` envían el borrador. `esc` o `q` omiten y
-descartan el borrador. Dentro de los campos Etiqueta o Aliases, `g` y `q` se
-escriben como texto. Al terminar se muestra la pantalla "Datos enviados" o
-"Encuesta omitida".
+En la encuesta de inicio (`WATCHLIST`), `alt+e` o `g` guardan el borrador; `esc`
+o `q` descartan con confirmación si hay cambios pendientes (o directo si no hay
+cambios). Dentro de los campos Etiqueta o Aliases, `g` y `q` se escriben como
+texto. Al terminar se muestra "Datos enviados" o "Sin cambios en la watchlist".
 
-En el popup, `j`/`k` y `pgup`/`pgdown` desplazan la descripción completa. El
-footer reparte las teclas en varias líneas cuando la terminal es angosta, en vez
-de truncar atajos.
+El popup de `enter`/`abrir` sirve para cualquier hallazgo: una CVE muestra su
+descripción, y Telnet, SSH sin uso o servicios expuestos muestran tipo, servicio
+o puerto, severidad, evidencia, fuente, acción y triage. Con el foco en Solución
+abre los pasos y comandos completos; con el foco en Noticias abre las menciones
+de Hacker News y referencias de NVD con sus enlaces. En todos, `j`/`k` y
+`pgup`/`pgdown` desplazan el contenido y `esc` cierra conservando selección,
+foco y desplazamiento.
+El footer reparte las teclas en varias líneas cuando la terminal es angosta, en
+vez de truncar atajos.
+
+La ayuda (`?`) envuelve las descripciones largas sin truncarlas, lista todas las
+pestañas y niveles de severidad y se desplaza con `j`/`k`, `pgup`/`pgdown`,
+`home`/`end` cuando no cabe; `esc`, `?` o `q` la cierran.
+
+Con el mouse habilitado (`MouseModeCellMotion`), el clic izquierdo cambia de
+pestaña en la barra, selecciona una fila visible de una lista (y enfoca su
+lista), enfoca Detalle, Solución o Noticias al hacer clic en su contenido y
+ejecuta el botón del pie donde se haga clic (`ayuda`, `abrir`, `severidad`,
+`salir`, `volver`, etc.). Un clic en un borde, un título o una zona vacía se
+ignora. Funciona en terminales con soporte de mouse y también en `ttyd`
+dentro del navegador; el teclado sigue igual y `--no-color` no cambia la
+respuesta al mouse.
 
 ## Lectura de los números
 

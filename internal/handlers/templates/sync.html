@@ -1,0 +1,19 @@
+{{define "head-extra"}}{{if .SyncRefreshURL}}<meta http-equiv="refresh" content="2;url={{.SyncRefreshURL}}">{{end}}{{end}}
+{{define "header-extra"}}
+<span class="sync-status">{{.Verdict}}</span>
+<div class="sync-box">
+  <form class="sync-form" method="post" action="/panel/sync" aria-busy="true">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <input type="hidden" name="return_to" value="{{.ReturnTo}}">
+    <button class="g" type="submit" disabled aria-describedby="sync-note">Sincronizando…</button>
+  </form>
+  <p class="nota sync-note" id="sync-note">Se recarga sola</p>
+</div>
+{{end}}
+{{define "content"}}
+<section class="resumen">
+  {{template "mascota" .Ping}}
+  <h1 class="display" role="status" aria-live="polite">Sincronizando CVEs…</h1>
+  <p class="totales-ayuda">Puede tardar unos minutos. Esta página se recarga sola.</p>
+</section>
+{{end}}

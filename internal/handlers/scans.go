@@ -71,7 +71,8 @@ func responderErrorIngesta(w http.ResponseWriter, err error) {
 		errors.Is(err, ingest.ErrHostInvalido),
 		errors.Is(err, ingest.ErrAgenteInvalido),
 		errors.Is(err, ingest.ErrFechaAusente),
-		errors.Is(err, ingest.ErrServicioInvalido):
+		errors.Is(err, ingest.ErrServicioInvalido),
+		errors.Is(err, ingest.ErrOSInvalido):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	default:
 		slog.Error("ingerir escaneo", "error", err)

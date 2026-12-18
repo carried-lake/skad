@@ -61,6 +61,29 @@ func TestParseOSV(t *testing.T) {
 	}
 }
 
+func TestParseOSVNoTruncaResumen(t *testing.T) {
+	long := strings.Repeat("detalle completo ", 30) + "final-del-resumen"
+	payload, err := json.Marshal(map[string]any{
+		"vulns": []map[string]any{{
+			"id":      "CVE-2026-9999",
+			"details": long,
+		}},
+	})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	vulns, err := ParseOSV(payload, "Debian:13", "apache2", "2.4.71")
+	if err != nil {
+		t.Fatalf("ParseOSV: %v", err)
+	}
+	if len(vulns) != 1 {
+		t.Fatalf("vulnerabilidades = %+v", vulns)
+	}
+	if strings.HasSuffix(vulns[0].Summary, "…") || !strings.Contains(vulns[0].Summary, "final-del-resumen") {
+		t.Fatalf("resumen truncado: %q", vulns[0].Summary)
+	}
+}
+
 func TestOSVClient(t *testing.T) {
 	fixture := readOSVFixture(t)
 	var method, path, packageName, ecosystem, version string
@@ -202,6 +225,30 @@ func TestOSVCache(t *testing.T) {
 	}
 	if len(result.Vulnerabilities) != 0 {
 		t.Fatalf("sin caché no debe inventar vulnerabilidades: %+v", result)
+	}
+}
+
+func TestOSVRefrescaCacheConResumenTruncado(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	old := []Vulnerability{{CVEID: "CVE-2026-1111", SourcePackage: "apache2", Summary: "resumen cortado…"}}
+	payload, _ := json.Marshal(old)
+	cache := newMemCache()
+	cache.entries["osv:Debian:13:apache2:2.4.71"] = store.Cache{
+		Name: "osv:Debian:13:apache2:2.4.71", UpdatedAt: now.Add(-time.Hour), Payload: payload,
+	}
+	full := []Vulnerability{{CVEID: "CVE-2026-1111", SourcePackage: "apache2", Summary: "resumen completo"}}
+	querier := &fakeOSVQuerier{vulns: full}
+	source := &OSVSource{Querier: querier, Cache: cache, Now: func() time.Time { return now }, TTL: 24 * time.Hour}
+
+	result, err := source.Fetch(context.Background(), "Debian:13", "apache2", "2.4.71")
+	if err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	if querier.calls != 1 {
+		t.Fatalf("consultas = %d, quiero 1 para regenerar el resumen truncado", querier.calls)
+	}
+	if len(result.Vulnerabilities) != 1 || result.Vulnerabilities[0].Summary != "resumen completo" {
+		t.Fatalf("resultado = %+v", result)
 	}
 }
 

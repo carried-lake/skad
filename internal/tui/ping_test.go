@@ -93,7 +93,7 @@ func TestPingSoloConEspacio(t *testing.T) {
 		t.Fatalf("%dx%d debería mostrar a Ping", pingMinWidth, pingMinHeight)
 	}
 	view := renderASCII(model.render())
-	if !strings.Contains(view, "[ .----. ]") || !strings.Contains(view, "INVENTARIO LOCAL") {
+	if !strings.Contains(view, "[ .----. ]") || !strings.Contains(view, "SKAD") {
 		t.Fatalf("header sin Ping o sin título:\n%s", view)
 	}
 }

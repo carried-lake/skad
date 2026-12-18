@@ -480,6 +480,114 @@ func TestDiscoverPropagaErrorDeSystemctl(t *testing.T) {
 	}
 }
 
+func TestDiscoverReintentaTimeoutDeDpkg(t *testing.T) {
+	mapping, err := LoadMapping("../../demo/mapping.json")
+	if err != nil {
+		t.Fatalf("LoadMapping: %v", err)
+	}
+	attempts := 0
+	runner := &fakeRunner{run: func(name string, args []string) ([]byte, error) {
+		switch {
+		case name == "systemctl" && args[0] == "list-units":
+			return []byte(`[{"unit":"fsidd.service","description":"NFS FSID Daemon"}]`), nil
+		case name == "systemctl" && args[0] == "show":
+			return []byte("Id=fsidd.service\nExecStart={ path=/usr/sbin/fsidd ; argv[]=/usr/sbin/fsidd ; }\n\n"), nil
+		case name == "dpkg-query" && args[0] == "-W":
+			attempts++
+			if attempts == 1 {
+				return nil, context.DeadlineExceeded
+			}
+			return []byte("nfs-kernel-server\tnfs-utils\t1:2.8.3-1\n"), nil
+		case name == "dpkg-query" && args[0] == "-S":
+			return []byte("nfs-kernel-server: /usr/sbin/fsidd\n"), nil
+		case name == "ss":
+			return []byte(""), nil
+		case name == "podman":
+			return []byte(`[]`), nil
+		}
+		return nil, nil
+	}}
+
+	inv, err := DiscoverWith(context.Background(), runner, mapping,
+		Selection{Family: FamilyDebian, Backend: DpkgBackend{}, Source: SourceOSRelease})
+	if err != nil {
+		t.Fatalf("DiscoverWith: %v", err)
+	}
+	if attempts != 2 {
+		t.Fatalf("intentos de dpkg-query = %d, quiero 2", attempts)
+	}
+	if len(inv.Warnings) != 0 {
+		t.Fatalf("warnings inesperados tras reintento: %v", inv.Warnings)
+	}
+	if len(inv.Services) != 1 || inv.Services[0].Name != "fsidd" ||
+		inv.Services[0].Product != "nfs-utils" || inv.Services[0].Version != "1:2.8.3-1" {
+		t.Fatalf("servicios = %+v", inv.Services)
+	}
+}
+
+func TestDiscoverRpcbindNoHeredaNfsUtils(t *testing.T) {
+	mapping, err := LoadMapping("../../demo/mapping.json")
+	if err != nil {
+		t.Fatalf("LoadMapping: %v", err)
+	}
+	if product, ok := mapping.ProductByUnit("rpcbind"); !ok || product.Key != "rpcbind" {
+		t.Fatalf("rpcbind = %+v, %v", product, ok)
+	}
+	runner := fixtureRunner(t,
+		`[{"unit":"rpcbind.service","description":"RPC bind portmap service"}]`,
+		"Id=rpcbind.service\nExecStart={ path=/usr/sbin/rpcbind ; argv[]=/usr/sbin/rpcbind -w ; }\n\n",
+		"rpcbind\trpcbind\t1.2.8-1\nnfs-kernel-server\tnfs-utils\t1:2.8.3-1\n",
+		"rpcbind: /usr/sbin/rpcbind\n",
+		"LISTEN 0 4096 0.0.0.0:111 0.0.0.0:*\n",
+		`[]`)
+	inv, err := DiscoverWith(context.Background(), runner, mapping,
+		Selection{Family: FamilyDebian, Backend: DpkgBackend{}, Source: SourceOSRelease})
+	if err != nil {
+		t.Fatalf("DiscoverWith: %v", err)
+	}
+	if len(inv.Services) != 1 {
+		t.Fatalf("relevantes = %+v", inv.Services)
+	}
+	rpcbind := inv.Services[0]
+	if rpcbind.Product != "rpcbind" || rpcbind.Version != "1.2.8-1" || rpcbind.Catalog {
+		t.Fatalf("rpcbind = %+v, no debe heredar nfs-utils", rpcbind)
+	}
+}
+
+func TestDiscoverMantieneFsiddSinPaquetes(t *testing.T) {
+	mapping, err := LoadMapping("../../demo/mapping.json")
+	if err != nil {
+		t.Fatalf("LoadMapping: %v", err)
+	}
+	runner := &fakeRunner{run: func(name string, args []string) ([]byte, error) {
+		switch {
+		case name == "systemctl" && args[0] == "list-units":
+			return []byte(`[{"unit":"fsidd.service","description":"NFS FSID Daemon"}]`), nil
+		case name == "systemctl" && args[0] == "show":
+			return []byte("Id=fsidd.service\nExecStart={ path=/usr/sbin/fsidd ; argv[]=/usr/sbin/fsidd ; }\n\n"), nil
+		case name == "dpkg-query" && args[0] == "-W":
+			return nil, context.DeadlineExceeded
+		case name == "ss":
+			return []byte(""), nil
+		case name == "podman":
+			return []byte(`[]`), nil
+		}
+		return nil, nil
+	}}
+
+	inv, err := DiscoverWith(context.Background(), runner, mapping,
+		Selection{Family: FamilyDebian, Backend: DpkgBackend{}, Source: SourceOSRelease})
+	if err != nil {
+		t.Fatalf("DiscoverWith: %v", err)
+	}
+	if len(inv.Services) != 1 || inv.Services[0].Name != "fsidd" || inv.Services[0].Product != "nfs-utils" {
+		t.Fatalf("sin versiones fsidd debe seguir siendo relevante: %+v", inv.Services)
+	}
+	if len(inv.Warnings) == 0 {
+		t.Fatal("debía conservar el aviso de versiones no disponibles")
+	}
+}
+
 func TestDiscoverSinPuertosAgregaWarning(t *testing.T) {
 	mapping, err := LoadMapping(writeMapping(t, testMapping))
 	if err != nil {

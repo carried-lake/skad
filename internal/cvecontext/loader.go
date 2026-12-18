@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -393,6 +394,30 @@ func tagWeight(tags []string) int {
 	return weight
 }
 
+var (
+	uuidSource  = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	sourceNames = map[string]string{
+		"af854a3a-2127-422b-91ae-364da2661108": "CVE Program",
+		"134c704f-9b21-4f2e-91b3-4a467353bcc0": "CISA-ADP",
+	}
+)
+
+// ReferenceSource traduce los orgId UUID de NVD a un nombre legible.
+func ReferenceSource(source, link string) string {
+	source = strings.TrimSpace(source)
+	if name, ok := sourceNames[strings.ToLower(source)]; ok {
+		return name
+	}
+	if !uuidSource.MatchString(source) {
+		return source
+	}
+	parsed, err := url.Parse(strings.TrimSpace(link))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimPrefix(strings.ToLower(parsed.Hostname()), "www.")
+}
+
 func normalizeReferences(refs []nvd.Reference) []Reference {
 	out := make([]Reference, 0, len(refs))
 	for _, ref := range refs {
@@ -403,7 +428,7 @@ func normalizeReferences(refs []nvd.Reference) []Reference {
 		}
 		out = append(out, Reference{
 			URL:    link,
-			Source: strings.TrimSpace(ref.Source),
+			Source: ReferenceSource(ref.Source, link),
 			Tags:   append([]string(nil), ref.Tags...),
 		})
 	}

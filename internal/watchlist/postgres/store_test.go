@@ -121,7 +121,7 @@ func TestMatchesUnaFilaPorCVE(t *testing.T) {
 		{"label":"php","mode":"alias","vendor":"php","product":"php-fpm","alias":"php-fpm"}
 	]`)
 	mock.ExpectQuery(regexp.QuoteMeta("WITH coincidencias")).
-		WithArgs(100).
+		WithArgs(25).
 		WillReturnRows(pgxmock.NewRows([]string{
 			"cve_id", "descripcion", "severidad", "fecha_publicacion",
 			"cvss_score", "matches", "total", "criticas", "altas", "medias", "bajas",
@@ -149,7 +149,7 @@ func TestMatchesOrdenYTotal(t *testing.T) {
 	fecha := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
 	cvss := 9.8
 	mock.ExpectQuery(regexp.QuoteMeta("WITH coincidencias")).
-		WithArgs(100).
+		WithArgs(25).
 		WillReturnRows(pgxmock.NewRows([]string{
 			"cve_id", "descripcion", "severidad", "fecha_publicacion",
 			"cvss_score", "matches", "total", "criticas", "altas", "medias", "bajas",
@@ -178,7 +178,7 @@ func TestMatchesOrdenYTotal(t *testing.T) {
 func TestMatchesSinResultados(t *testing.T) {
 	mock := nuevoMock(t)
 	mock.ExpectQuery(regexp.QuoteMeta("WITH coincidencias")).
-		WithArgs(100).
+		WithArgs(25).
 		WillReturnRows(pgxmock.NewRows([]string{
 			"cve_id", "descripcion", "severidad", "fecha_publicacion",
 			"cvss_score", "matches", "total", "criticas", "altas", "medias", "bajas",

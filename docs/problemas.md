@@ -23,13 +23,28 @@
 - **Metadatos sin registro base local.** CIRCL, NVD (con key) y EUVD cubren la
   consulta en línea; `cvelistV5` como catálogo de disco todavía no está
   implementado. Sin red y sin caché, severidad/CVSS quedan como no disponibles
-  (nunca se inventan).
+  (nunca se inventan). Las CVEs sin severidad (`sin dato`) que estén en KEV o
+  tengan EPSS se priorizan dentro del límite de metadatos para completarse y
+  registrar su procedencia; si ninguna fuente responde, conservan `sin dato`.
+- **Demo aislada de archivos reales.** Con `--fixtures` o `--demo`, la revisión
+  de exposición no lee `authorized_keys`, `lastlog`, `lastlog2` ni `wtmp` del
+  host y no emite avisos de permisos del host real; solo usa los hallazgos de
+  exposición derivados del inventario de fixtures.
 - **GET públicos.** No hay rate limit ni auth para lectura; si se expone fuera
   de loopback, conviene poner un reverse proxy.
 - **La detección nativa cuenta hallazgos.** `afectan/revisadas` cuenta las CVEs
   que la fuente reportó para el producto, no todos los paquetes auditados. OSV
   cubre Debian/Ubuntu; Arch usa su tracker; en contenedores solo se soportan
   familias con fuente nativa (RPM/Oracle Linux queda en `—`).
+- **Prioridad solo admite CVEs `afecta`.** Una CVE `no_afecta` no aparece en
+  Prioridad ni en `priority` de `inventory --json`; el detalle y el popup
+  muestran su estado real del catálogo. Solución no recomienda bajar de versión:
+  si la versión instalada es igual o posterior a la corregida, informa que ya
+  cubre el hallazgo.
+- **Relevantes incluye hallazgos priorizados.** En Inventario, la lista de
+  relevantes muestra los servicios mapeados y aquellos con al menos un hallazgo
+  en Prioridad (por nombre, producto, etiqueta o puerto escuchado); `a` sigue
+  mostrando todas las unidades no internas.
 - **Exposición local, no alcance desde internet.** `todas` significa que el
   socket escucha en `0.0.0.0`, `::` o `*`; no prueba que sea alcanzable desde
   fuera (firewall, NAT o IP pública). La revisión de SSH sin uso depende de

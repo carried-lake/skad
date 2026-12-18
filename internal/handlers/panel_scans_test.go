@@ -57,6 +57,40 @@ func TestPanelSinBajaScan(t *testing.T) {
 	}
 }
 
+func TestPanelEscaneosEnlazaHost(t *testing.T) {
+	escaneado := time.Now().Add(-2 * time.Hour)
+	store := &fakePanelStore{
+		matches: watchlist.MatchResult{Total: 0},
+		scans: []ingest.ScanSummary{{
+			Host: "ci-web-01", ScannedAt: escaneado, ReceivedAt: escaneado,
+			ContractVersion: 2, Services: 10, Mapped: 7, Unmapped: 3,
+		}},
+		sources: map[string][]ingest.Source{
+			"ci-web-01": {{Name: "osv", UpdatedAt: escaneado.Add(-time.Hour)}},
+		},
+	}
+	rec := httptest.NewRecorder()
+	nuevoPanelTest(store, &fakePanelSyncer{}).Home(rec,
+		httptest.NewRequest(http.MethodGet, "/", nil))
+	cuerpo := rec.Body.String()
+	for _, texto := range []string{
+		`href="/maquinas/ci-web-01"`, "ci-web-01", "hace 2 h",
+		"7 mapeados", "3 sin mapear", "osv",
+	} {
+		if !strings.Contains(cuerpo, texto) {
+			t.Fatalf("falta %q en el bloque de escaneos: %s", texto, cuerpo)
+		}
+	}
+
+	rec = httptest.NewRecorder()
+	nuevoPanelTest(&fakePanelStore{matches: watchlist.MatchResult{Total: 0}}, &fakePanelSyncer{}).
+		Home(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	cuerpo = rec.Body.String()
+	if !strings.Contains(cuerpo, "Sin escaneos") || strings.Contains(cuerpo, `href="/maquinas/`) {
+		t.Fatalf("estado sin escaneos incorrecto: %s", cuerpo)
+	}
+}
+
 func TestPanelFrescuraPorHost(t *testing.T) {
 	escaneado := time.Now().Add(-2 * time.Hour)
 	store := &fakePanelStore{

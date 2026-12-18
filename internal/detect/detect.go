@@ -4,6 +4,7 @@ package detect
 
 import (
 	"context"
+	"sort"
 	"strings"
 	"time"
 
@@ -122,6 +123,9 @@ func firstLine(value string, limit int) string {
 		value = value[:i]
 	}
 	value = strings.Join(strings.Fields(value), " ")
+	if limit <= 0 {
+		return value
+	}
 	runes := []rune(value)
 	if len(runes) > limit {
 		return string(runes[:limit]) + "…"
@@ -338,6 +342,24 @@ func (s *Store) Counts(ctx context.Context) (map[string]catalog.Count, error) {
 		out[product] = count
 	}
 	return out, nil
+}
+
+// Products cumple catalog.ProductLister con los productos escaneados.
+func (s *Store) Products(ctx context.Context) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if s == nil || !s.loaded {
+		return nil, catalog.ErrNotLoaded
+	}
+	products := make([]string, 0, len(s.counts))
+	for product := range s.counts {
+		if product != "" {
+			products = append(products, product)
+		}
+	}
+	sort.Strings(products)
+	return products, nil
 }
 
 // Reports devuelve los reportes originales para el enriquecimiento de C3.

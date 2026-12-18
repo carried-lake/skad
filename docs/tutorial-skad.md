@@ -87,6 +87,12 @@ skad demo --db "$SKAD_PRACTICA"
 
 La demo usa el host sintético de `demo/` y el catálogo de fixtures. No toca
 systemd, no ejecuta `dpkg` ni `pacman`, no consulta la red y no abre Postgres.
+Tampoco lee archivos reales del host en la revisión de exposición
+(`authorized_keys`, `lastlog`, `lastlog2`, `wtmp`): usa fuentes desactivadas y
+datos del fixture, sin avisos de permisos ajenos. Las CVEs sin severidad que
+están en KEV o tienen EPSS se priorizan en la cadena de metadatos; en fixtures
+`CVE-2020-1472` recibe severidad desde `demo/circl-fixtures.json` y registra su
+procedencia.
 La cabecera debería parecerse a esto:
 
 ```text
@@ -108,17 +114,28 @@ Teclas que vas a usar:
 | --- | --- |
 | `j` / `k` o flechas | moverte en el panel activo; con el foco en el detalle, desplazar el contenido |
 | `pgup` / `pgdown`, `home` / `end` | desplazar el detalle cuando tiene el foco |
-| `tab` | cambiar entre lista y detalle |
-| `enter` | abrir el popup de la CVE o el hallazgo |
-| `esc` | cerrar el popup, volver al panel o limpiar el filtro |
-| `/` | filtrar por nombre o producto (vista inventario) |
-| `a` | alternar relevantes / todas (vista inventario) |
-| `s` | rotar severidad mínima: crítica → alta → media → baja → todas |
-| `v` | alternar hallazgos priorizados e inventario por servicio |
-| `n` | ver las novedades del último diff |
+| `tab` | recorrer Hallazgos, Detalle, Solución y Contexto en Prioridad; en Inventario y Tecnologías alterna lista y detalle |
+| `enter` | abrir el popup del panel enfocado: hallazgo/CVE, pasos de Solución o Noticias con enlaces |
+| `esc` | cerrar el popup, volver al panel o limpiar el filtro; en la encuesta descarta |
+| `/` | filtrar por nombre o producto (solo Inventario) |
+| `a` | ver todas las unidades al alternar relevantes (solo Inventario) |
+| `s` | rotar severidad mínima CRÍTICA → ALTA → MEDIA → BAJA → TODAS (solo Prioridad) |
+| `v` | alternar hallazgos priorizados e inventario por servicio (alias) |
+| `n` | ver las novedades del último diff (alias) |
 | `r` | volver a descubrir, recargar el catálogo y refrescar el contexto |
 | `?` | ayuda |
 | `q` | salir |
+
+El pie contextual solo muestra los botones que funcionan en la pestaña activa:
+Prioridad (`mover`, `panel`, `abrir`, `severidad`, `ayuda`, `salir`), Inventario
+(`mover`, `panel`, `abrir`, `filtrar`, `ver todas`, `ayuda`, `salir`), Cambios
+(`recargar`, `volver`, `ayuda`, `salir`), Tecnologías (`mover`, `panel`,
+`abrir`, `editar`, `ayuda`, `salir`) y Agente (`ayuda`, `salir`). `v` y `n`
+siguen como alias de teclado, pero no se dibujan en el pie. `enter`/`abrir`
+abre el popup del panel enfocado: detalle para cualquier hallazgo (CVE o
+exposición sin CVE), pasos completos en Solución y noticias con sus enlaces en
+Noticias; si Inventario o Tecnologías no tienen CVE, muestra un aviso `Sin CVEs`,
+y en Cambios y Agentes no hace nada.
 
 La ayuda recuerda la leyenda importante: `0/N` significa «0 afectan de N
 revisadas en este catálogo», no «servicio seguro». Un `—` significa que no hay
@@ -127,8 +144,9 @@ catálogo o fuente para ese servicio.
 El detalle del hallazgo seleccionado muestra su resumen y, debajo de la lista y
 el detalle, dos paneles con el mismo alto: **Solución** a la izquierda con los
 pasos de remediación y comandos de referencia según la familia del host, y
-**Contexto** a la derecha con las menciones de Hacker News (puntos, comentarios y
-fecha) y las referencias de NVD (origen y etiquetas) de la CVE. Ambos están
+**Contexto** a la derecha con las menciones de Hacker News (título, enlace,
+puntos, comentarios y fecha) y las referencias de NVD (enlace, origen y
+etiquetas) de la CVE. Ambos están
 siempre visibles: no hace falta mover el foco ni desplazar nada. El contexto se
 carga en segundo plano y se guarda 24 horas en el SQLite local; si la red falla,
 la TUI muestra la copia guardada con su fecha y un aviso, o "no disponible" si no
@@ -141,12 +159,27 @@ con `tab` y usa `j`/`k` o `pgup`/`pgdown` para desplazarlo; el footer cambia a
 La cabecera de la vista de hallazgos muestra el entorno junto a la
 familia/backend (`fixtures/debian · host`, `debian/dpkg · contenedor podman`) y
 el detalle marca `(contenedor)` con el nombre o la imagen del servicio. La guía
-de Solución se adapta al entorno: en Windows la exposición usa PowerShell
-(`Get-NetTCPConnection`, `New-NetFirewallRule`), una CVE de contenedor propone
-actualizar o reconstruir la imagen y recrear el contenedor, y la exposición de
-un contenedor ajusta la publicación de puertos. Si skad corre dentro de un
+de Solución se adapta al entorno: en Debian incluye `sudo apt update`, la
+actualización del paquete y `sudo systemctl restart` con las unidades detectadas
+en el inventario (por ejemplo `smbd nmbd` para Samba, no el nombre del producto);
+en Windows la exposición usa PowerShell (`Get-NetTCPConnection`, `New-NetFirewallRule`), una
+CVE de contenedor propone actualizar o reconstruir la imagen y recrear el
+contenedor, y la exposición de un contenedor ajusta la publicación de puertos. Si skad corre dentro de un
 contenedor no propone `ufw` ni `systemd`: remite a la imagen o al despliegue.
 Los comandos siguen siendo de referencia y no se ejecutan automáticamente.
+
+Al arrancar sin `--no-survey` se muestra la encuesta `WATCHLIST` con las
+tecnologías detectadas y la watchlist local. Los cambios viven en un borrador:
+`alt+e`/`g` guardan ("Datos enviados") y `esc`/`q` descartan. Si hay altas o
+bajas pendientes, descartar pide confirmación (`enter descartar`, `esc volver`);
+sin cambios descarta directo y muestra "Sin cambios en la watchlist".
+
+La ayuda (`?`) envuelve el texto sin truncarlo, muestra todas las pestañas y
+severidades y se desplaza con `j`/`k` y `pgup`/`pgdown` si no cabe; `esc`, `?`
+o `q` la cierran. En los paneles y popups, `j`/`k` y `pgup`/`pgdown` desplazan
+el contenido enfocado. El mouse funciona con clic izquierdo sobre pestañas,
+filas visibles de listas y botones del pie, también en `ttyd` dentro del
+navegador; un clic en bordes, títulos o zonas vacías no cambia el estado.
 
 **Aprendido:** `skad demo` es la forma corta de abrir la TUI con fixtures
 (equivale a `skad tui --fixtures`); ya no hace falta preparar stubs ni
@@ -514,7 +547,7 @@ Bórralo solo si quieres perder también el diff y el triage de tu máquina.
 | `error: discovery: leer fixtures demo/host-fixtures.json: ...` | Ejecutá desde la raíz del repo o desde una carpeta con `demo/` |
 | `invalid go version '1.26.0'` | Hay un `go` viejo en el `PATH` (a veces `gccgo`); instala Go 1.26+ |
 | `error: bubbletea: ... /dev/tty` | No hay TTY; en CI usa `skad inventory --json` |
-| `aviso: SSH: no se pudo leer .../authorized_keys` | Corré como el usuario dueño o aceptá la revisión de SSH incompleta |
+| `aviso: SSH: no se pudo leer .../authorized_keys` | Solo en el host real (sin `--fixtures`): corré como el usuario dueño o aceptá la revisión de SSH incompleta. La demo con fixtures no lee `authorized_keys` reales. |
 | `exit status 1` después de un error de `skad` | El mensaje real está en la línea anterior; `./scripts/run` además propaga el código de `go run` |
 
 ## Siguiente lectura

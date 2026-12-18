@@ -123,6 +123,30 @@ func TestIngestHandlerCuerpoGrande(t *testing.T) {
 	}
 }
 
+func TestScansHandlerOSInvalido400(t *testing.T) {
+	store := &fakeScanStore{}
+	body := `{
+		"contract_version": 2,
+		"host": "ci-web-01",
+		"agent_id": "0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e",
+		"scanned_at": "2026-12-06T18:00:00Z",
+		"services": [],
+		"os_name": "` + strings.Repeat("a", 201) + `"
+	}`
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/scans", strings.NewReader(body))
+	(&ScansHandler{Store: store}).Ingest(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, quiero 400: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "os_name") {
+		t.Fatalf("body = %q, quiero que nombre os_name", rec.Body.String())
+	}
+	if store.calls != 0 {
+		t.Fatal("no debía llamar al store con SO inválido")
+	}
+}
+
 func TestIngestHandlerConflicto(t *testing.T) {
 	for _, err := range []error{ingest.ErrStale, ingest.ErrEtiquetaConflicto, ingest.ErrAgenteConflicto} {
 		store := &fakeScanStore{err: err}

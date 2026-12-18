@@ -174,14 +174,23 @@ func (m Model) hnLines(state contextState, width int) []string {
 		return emptySourceLines("sin menciones", state.hn.Warning, width)
 	}
 
-	lines := make([]string, 0, len(state.hn.Mentions)*2+1)
+	lines := make([]string, 0, len(state.hn.Mentions)*3+1)
 	for _, mention := range state.hn.Mentions {
 		lines = append(lines, wrapText(mentionLine(mention), width)...)
-		if mention.Domain != "" && width >= 32 {
-			lines = append(lines, styleMuted.Render(truncate(mention.Domain, width)))
+		if link := mentionLink(mention); link != "" {
+			for _, line := range wrapText("  "+link, width) {
+				lines = append(lines, styleMuted.Render(line))
+			}
 		}
 	}
 	return append(lines, warningLines(state.hn.Warning, width)...)
+}
+
+func mentionLink(mention cvecontext.Mention) string {
+	if link := strings.TrimSpace(mention.URL); link != "" {
+		return link
+	}
+	return strings.TrimSpace(mention.Domain)
 }
 
 func (m Model) nvdLines(state contextState, width int) []string {
@@ -232,13 +241,14 @@ func mentionLine(mention cvecontext.Mention) string {
 
 func referenceLabel(ref cvecontext.Reference) string {
 	tags := strings.Join(ref.Tags, ", ")
+	source := cvecontext.ReferenceSource(ref.Source, ref.URL)
 	switch {
-	case tags != "" && ref.Source != "":
-		return tags + " · " + ref.Source
+	case tags != "" && source != "":
+		return tags + " · " + source
 	case tags != "":
 		return tags
-	case ref.Source != "":
-		return ref.Source
+	case source != "":
+		return source
 	default:
 		return ref.URL
 	}
