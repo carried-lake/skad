@@ -173,6 +173,92 @@ func TestBuildPayloadV2(t *testing.T) {
 	}
 }
 
+func TestBuildPayloadIncluyeSO(t *testing.T) {
+	scanned := time.Date(2026, 12, 6, 18, 0, 0, 0, time.UTC)
+	output := inventory.Output{
+		Inventory: &discovery.Inventory{
+			Distro:         "debian",
+			OSName:         "Debian",
+			OSVersion:      "13",
+			OSBuild:        "build-1",
+			OSArchitecture: "amd64",
+			PackageBackend: "dpkg",
+			PackageSource:  "fixtures",
+			Services:       []discovery.Service{},
+			All:            []discovery.Service{},
+		},
+		ContractVersion: 2,
+		Host:            "ci-web-01",
+		AgentID:         "agent-1",
+		ScannedAt:       scanned,
+	}
+	payload := BuildPayload(output)
+	if payload.Distro != "debian" || payload.OSName != "Debian" ||
+		payload.OSVersion != "13" || payload.OSBuild != "build-1" ||
+		payload.OSArchitecture != "amd64" || payload.PackageBackend != "dpkg" ||
+		payload.PackageSource != "fixtures" {
+		t.Fatalf("payload sin SO: %+v", payload)
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	for _, campo := range []string{`"distro":"debian"`, `"os_name":"Debian"`,
+		`"os_version":"13"`, `"os_build":"build-1"`, `"os_architecture":"amd64"`,
+		`"package_backend":"dpkg"`, `"package_source":"fixtures"`} {
+		if !strings.Contains(string(raw), campo) {
+			t.Fatalf("falta %s en %s", campo, raw)
+		}
+	}
+}
+
+func TestBuildPayloadIncluyeServiciosSinCPE(t *testing.T) {
+	scanned := time.Date(2026, 12, 6, 18, 0, 0, 0, time.UTC)
+	output := inventory.Output{
+		Inventory: &discovery.Inventory{
+			Services: []discovery.Service{
+				{Name: "apache2", Kind: "systemd", Version: "2.4.66", Product: "apache",
+					CPE: &discovery.CPE{Vendor: "apache", Product: "http_server"}},
+			},
+			All: []discovery.Service{
+				{Name: "apache2", Kind: "systemd", Version: "2.4.66", Product: "apache",
+					CPE: &discovery.CPE{Vendor: "apache", Product: "http_server"}},
+				{Name: "cron", Kind: "systemd", Version: "3.0", Product: "cron"},
+				{Name: "systemd-journald", Kind: "systemd", Version: "257"},
+				{Name: "dbus.service", Kind: "systemd", Version: "1.14"},
+			},
+		},
+		ContractVersion: 2,
+		Host:            "ci-web-01",
+		AgentID:         "agent-1",
+		ScannedAt:       scanned,
+	}
+	payload := BuildPayload(output)
+	porNombre := make(map[string]ingest.Service)
+	for _, service := range payload.Services {
+		porNombre[service.Name] = service
+	}
+	if len(porNombre) != 2 {
+		t.Fatalf("servicios = %+v, quiero apache2 y cron sin internos", payload.Services)
+	}
+	if _, ok := porNombre["systemd-journald"]; ok {
+		t.Fatal("no debe incluir systemd-journald")
+	}
+	if _, ok := porNombre["dbus"]; ok {
+		t.Fatal("no debe incluir dbus")
+	}
+	apache, ok := porNombre["apache2"]
+	if !ok || apache.CPE == nil || apache.CPE.Product != "http_server" ||
+		apache.Kind != "systemd" || apache.Version != "2.4.66" || apache.Product != "apache" {
+		t.Fatalf("apache2 = %+v/%v", apache, ok)
+	}
+	cron, ok := porNombre["cron"]
+	if !ok || cron.CPE != nil || cron.Kind != "systemd" || cron.Version != "3.0" ||
+		cron.Product != "cron" {
+		t.Fatalf("cron = %+v/%v", cron, ok)
+	}
+}
+
 func TestClientPush(t *testing.T) {
 	var calls int
 	var gotMethod, gotPath, gotCT, gotAuth string

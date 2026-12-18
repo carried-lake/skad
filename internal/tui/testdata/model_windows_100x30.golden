@@ -1,30 +1,30 @@
-INVENTARIO LOCAL  ·  win-lab                                                                        
+SKAD  ·  win-lab                                                                                    
 0 actuar · 1 revisar · severidad ≥ ALTA · 1 exposición                                              
 snapshot 2026-12-06 (msrc) · fixtures/windows · host                                                
 Fuentes: MSRC 2026-12-06                                                                            
 [1 Prioridad]  2 Inventario  3 Cambios  4 Tecnologías  5 Agente (en trabajo)                        
 ╭──────────────────────────────────────────────────────╮╭──────────────────────────────────────────╮
 │  HALLAZGOS · ≥ ALTA                                  ││  CVE-2026-0001                           │
-│ ACTUAR AHORA (0)                                     ││ CVE-2026-0001  ·  CRÍTICA                │
-│ Nada urgente: ningún hallazgo cumple la regla de Ac… ││ Acción: Revisar después                  │
+│ ACTUAR (0)                                           ││ CVE-2026-0001  ·  CRÍTICA                │
+│ Nada urgente: ningún hallazgo cumple la regla de Ac… ││ Acción: Revisar                          │
 │                                                      ││ Triage: NUEVO                            │
-│ REVISAR DESPUÉS (1)                                  ││ Servicio: windows · 22/todas             │
-│ ▸ CRÍTICA windows   22/todas  CVE-2026-0001          ││ Estado: afecta                           │
+│ REVISAR (1)                                          ││ Servicio: windows · 22/todas             │
+│ ▸ CRÍTICA windows 22/todas CVE-2026-0001             ││ Estado: afecta                           │
 │ 1 media oculta (s para cambiar)                      ││ Versión corregida: KB5000001 (26100.200… │
 │                                                      ││ Fuentes                                  │
 │                                                      ││ msrc: CRÍTICA                            │
 │                                                      ││ Catálogo (msrc): CRÍTICA                 │
 │                                                      ││ KEV: sin datos                           │
 │                                                      ││ EPSS: sin datos                          │
+│                                                      ││ CSIRT Chile: sin datos                   │
+│                                                      ││                                          │
 ╰──────────────────────────────────────────────────────╯╰──────────────────────────────────────────╯
 ╭──────────────────────────────────────────────────────╮╭──────────────────────────────────────────╮
-│  Solución · windows/registry · host                  ││  Contexto                                │
+│  Solución · windows/registry · host                  ││  Noticias                                │
 │ Aplicar la actualización KB5000001 en windows.       ││ contexto externo no configurado          │
 │ 1. Instala la actualización acumulativa KB5000001    ││                                          │
 │    desde Windows Update.                             ││                                          │
 │ 2. Confirma el build instalado y reinicia el equipo. ││                                          │
 │ 3. Volvé a escanear con r para confirmar que la CVE  ││                                          │
-│    ya no aparece.                                    ││                                          │
 ╰──────────────────────────────────────────────────────╯╰──────────────────────────────────────────╯
-[j/k] mover  [tab] panel  [enter] CVE  [pgup/pgdn] página  [/] filtrar  [a] todas  [s] severidad    
-[v] vista  [n] novedades  [1-5] pestañas  [r] recargar  [?] ayuda  [q] salir                        
+[j/k] mover  [tab] panel  [enter] abrir  [s] severidad  [?] ayuda  [q] salir                        

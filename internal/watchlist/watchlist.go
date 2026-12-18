@@ -101,7 +101,7 @@ func DerivarModo(vendor, product string, aliases []string) (string, error) {
 	case vendor == "" && product == "" && len(aliases) > 0:
 		return ModoAlias, nil
 	default:
-		return "", fmt.Errorf("%w: se requiere vendor y product, solo vendor o aliases",
+		return "", fmt.Errorf("%w: se requiere proveedor y producto, o solo proveedor, o al menos un alias",
 			ErrValidacion)
 	}
 }

@@ -94,14 +94,14 @@ func TestPanelFiltrosInvalidosConservanStack(t *testing.T) {
 			if !strings.Contains(cuerpo, "Tu stack") || !strings.Contains(cuerpo, "php") {
 				t.Fatalf("no muestra el stack existente: %s", cuerpo)
 			}
-			if strings.Contains(cuerpo, "Agregá PHP, Apache o PostgreSQL") {
+			if strings.Contains(cuerpo, "Agrega PHP, Apache o PostgreSQL") {
 				t.Fatalf("presenta el stack como vacío: %s", cuerpo)
 			}
 			if store.matchesHits != 1 || !filtroPanelSinRestricciones(store.lastFilter) {
 				t.Fatalf("solo debe consultar totales sin filtro: hits=%d filtro=%+v",
 					store.matchesHits, store.lastFilter)
 			}
-			if !strings.Contains(cuerpo, "Corregí el filtro para ver la lista.") {
+			if !strings.Contains(cuerpo, "Corrige el filtro para ver la lista.") {
 				t.Fatalf("falta el aviso de filtro inválido: %s", cuerpo)
 			}
 		})
@@ -116,8 +116,13 @@ func TestPanelRangoFechasInvertido(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "rango de fechas inválido") {
-		t.Fatalf("body = %s", rec.Body.String())
+	cuerpo := rec.Body.String()
+	for _, want := range []string{
+		"Rango de fechas inválido", `value="2026-12-10"`, `value="2026-12-09"`,
+	} {
+		if !strings.Contains(cuerpo, want) {
+			t.Fatalf("falta %q en el HTML: %s", want, cuerpo)
+		}
 	}
 	if store.matchesHits != 1 || !filtroPanelSinRestricciones(store.lastFilter) {
 		t.Fatalf("solo debe consultar totales sin filtro: hits=%d filtro=%+v",
@@ -175,6 +180,12 @@ func TestPanelDetalleInexistenteHTML(t *testing.T) {
 	if strings.Contains(cuerpo, "404 page not found") {
 		t.Fatalf("no debe ser texto plano de http.NotFound: %s", cuerpo)
 	}
+	if strings.Contains(cuerpo, `class="banner"`) || strings.Contains(cuerpo, "CVE no encontrado</p>") {
+		t.Fatalf("el detalle inexistente no debe repetir el mensaje en un banner: %s", cuerpo)
+	}
+	if !strings.Contains(cuerpo, `href="/#cves"`) {
+		t.Fatalf("el enlace de vuelta debe bajar a la lista: %s", cuerpo)
+	}
 }
 
 func TestPanelSyncMuestraResultado(t *testing.T) {
@@ -184,8 +195,18 @@ func TestPanelSyncMuestraResultado(t *testing.T) {
 	form := url.Values{"return_to": {"/?severidad=HIGH"}}
 	rec := httptest.NewRecorder()
 	panel.Sync(rec, formRequest(http.MethodPost, "/panel/sync", form))
-	if rec.Code != http.StatusSeeOther || syncer.calls != 1 {
-		t.Fatalf("status = %d, calls = %d", rec.Code, syncer.calls)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	esperarSyncPanel(t, panel)
+	if syncer.calls != 1 {
+		t.Fatalf("calls = %d", syncer.calls)
+	}
+	estado := rec.Header().Get("Location")
+	rec = httptest.NewRecorder()
+	panel.SyncStatus(rec, httptest.NewRequest(http.MethodGet, estado, nil))
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("status tras sync = %d: %s", rec.Code, rec.Body.String())
 	}
 	loc := rec.Header().Get("Location")
 	u, err := url.Parse(loc)
@@ -193,7 +214,8 @@ func TestPanelSyncMuestraResultado(t *testing.T) {
 		t.Fatalf("Location inválida %q: %v", loc, err)
 	}
 	q := u.Query()
-	if q.Get("severidad") != "HIGH" || q.Get("aviso") != "sync-ok" || q.Get("sync") != "1" {
+	if q.Get("severidad") != "HIGH" || q.Get("aviso") != "sync-ok" ||
+		q.Get("nuevos") != "0" || q.Get("stack") != "0" {
 		t.Fatalf("Location = %q", loc)
 	}
 
@@ -204,11 +226,16 @@ func TestPanelSyncMuestraResultado(t *testing.T) {
 	}
 	cuerpo := rec.Body.String()
 	for _, want := range []string{
-		"Sincronización de CVEs completada: 1 CVEs",
-		"puede tardar varios minutos",
+		"Sincronización de CVEs completada: 0 nuevos · 0 nuevos en tu stack",
+		`aria-describedby="sync-note"`,
+		`id="sync-note"`,
+		"Puede tardar unos minutos",
 	} {
 		if !strings.Contains(cuerpo, want) {
 			t.Fatalf("falta %q en el HTML: %s", want, cuerpo)
 		}
+	}
+	if strings.Index(cuerpo, `id="sync-note"`) > strings.Index(cuerpo, `<main>`) {
+		t.Fatalf("la nota de sync debe estar junto al botón en la cabecera: %s", cuerpo)
 	}
 }

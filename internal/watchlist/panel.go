@@ -9,7 +9,10 @@ import (
 	"time"
 )
 
-const LimitePanel = 100
+const (
+	LimitePanel      = 25
+	SeveridadSinDato = "SIN_DATO"
+)
 
 var ErrCursorPanel = errors.New("panel: cursor inválido")
 
@@ -17,6 +20,7 @@ var ErrCursorPanel = errors.New("panel: cursor inválido")
 // convertidos a UTC por el handler; el cursor es opaco para el llamador.
 type PanelFilter struct {
 	Severidad string
+	Host      string
 	Desde     *time.Time
 	Hasta     *time.Time
 	Cursor    *PanelCursor
@@ -51,6 +55,12 @@ type CVEDetalle struct {
 	Matches     []Match    `json:"matches"`
 }
 
+type Cobertura struct {
+	Total       int
+	SinProducto int
+	SinCPE      int
+}
+
 type SyncRun struct {
 	StartedAt  time.Time  `json:"started_at"`
 	FinishedAt *time.Time `json:"finished_at"`
@@ -63,6 +73,7 @@ type SyncRun struct {
 // fechas: eso queda en la capa HTTP, que conoce la zona del panel.
 func PrepararPanelFilter(filter PanelFilter) PanelFilter {
 	filter.Severidad = strings.ToUpper(strings.TrimSpace(filter.Severidad))
+	filter.Host = strings.ToLower(strings.TrimSpace(filter.Host))
 	if filter.Limite <= 0 || filter.Limite > LimitePanel {
 		filter.Limite = LimitePanel
 	}
@@ -81,6 +92,15 @@ func RangoSeveridad(severidad string) int {
 		return 1
 	default:
 		return 0
+	}
+}
+
+func EsSeveridadSinDato(severidad string) bool {
+	switch strings.ToUpper(strings.TrimSpace(severidad)) {
+	case SeveridadSinDato, "SIN DATO", "SIN DATOS", "SIN SEVERIDAD", "UNKNOWN", "NONE":
+		return true
+	default:
+		return false
 	}
 }
 

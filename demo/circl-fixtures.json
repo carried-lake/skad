@@ -28,5 +28,20 @@
     "products": [
       {"vendor": "apache", "product": "http_server"}
     ]
+  },
+  "CVE-2020-1472": {
+    "cve_id": "CVE-2020-1472",
+    "description": "Vulnerabilidad de demostración en Netlogon (Zerologon).",
+    "severity": "CRITICAL",
+    "cvss_score": 10.0,
+    "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+    "provenance": {
+      "description": "circl",
+      "severity": "circl",
+      "cvss": "circl"
+    },
+    "products": [
+      {"vendor": "microsoft", "product": "netlogon"}
+    ]
   }
 }

@@ -29,7 +29,7 @@ func parseFecha(s string) (time.Time, error) {
 			return t.UTC(), nil
 		}
 	}
-	return time.Time{}, errors.New("formato no reconocido, usa YYYY-MM-DD o RFC3339")
+	return time.Time{}, errors.New("Formato no reconocido: usa YYYY-MM-DD o RFC3339")
 }
 
 // parseFechaParam convierte un parámetro de query en puntero, donde vacío es

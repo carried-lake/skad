@@ -324,6 +324,22 @@ func TestOrdenaReferencias(t *testing.T) {
 	}
 }
 
+func TestReferenceSourceResuelveUUID(t *testing.T) {
+	cases := []struct {
+		source, url, want string
+	}{
+		{"af854a3a-2127-422b-91ae-364da2661108", "https://github.com/foo/bar", "CVE Program"},
+		{"134c704f-9b21-4f2e-91b3-4a467353bcc0", "https://sshhole.com", "CISA-ADP"},
+		{"11111111-2222-3333-4444-555555555555", "https://www.example.com/a", "example.com"},
+		{"security@apache.org", "https://httpd.apache.org/x", "security@apache.org"},
+	}
+	for _, tc := range cases {
+		if got := ReferenceSource(tc.source, tc.url); got != tc.want {
+			t.Fatalf("ReferenceSource(%q) = %q, quiero %q", tc.source, got, tc.want)
+		}
+	}
+}
+
 func TestCacheCorruptaSeIgnora(t *testing.T) {
 	cache := newFakeCache()
 	cache.entries["hn:CVE-2026-1234"] = store.Cache{

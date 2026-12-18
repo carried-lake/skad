@@ -51,7 +51,7 @@ FROM watchlist_items i
 LEFT JOIN watchlist_aliases a ON a.watchlist_item_id = i.id
 WHERE i.deleted_at IS NULL
 GROUP BY i.id
-ORDER BY i.label`
+ORDER BY i.created_at DESC, i.label`
 
 const coincidenciasSQL = `
 WITH coincidencias AS (
@@ -77,7 +77,7 @@ WITH coincidencias AS (
            END AS alias
     FROM cves c
     JOIN cve_products cp ON cp.cve_id = c.cve_id
-    JOIN watchlist_items w ON w.deleted_at IS NULL AND (
+    JOIN watchlist_items w ON w.deleted_at IS NULL%s AND (
         (w.match_mode = 'exact' AND cp.vendor = w.vendor
             AND cp.product = w.product)
         OR (w.match_mode = 'vendor' AND cp.vendor = w.vendor)
@@ -282,17 +282,22 @@ func (s *Store) ContarMatchesEtiqueta(ctx context.Context, id string) (int, erro
 	return total, nil
 }
 
-func (s *Store) ContarCVEsSinProducto(ctx context.Context) (int, error) {
-	var total int
+func (s *Store) CoberturaCVEs(ctx context.Context) (watchlist.Cobertura, error) {
+	var cobertura watchlist.Cobertura
 	err := s.db.QueryRow(ctx, `
-		SELECT count(*) FROM cves c
-		WHERE NOT EXISTS (
-			SELECT 1 FROM cve_products cp WHERE cp.cve_id = c.cve_id
-		)`).Scan(&total)
+		SELECT count(*),
+		       count(*) FILTER (WHERE p.cve_id IS NULL),
+		       count(*) FILTER (WHERE p.con_cpe IS NOT TRUE)
+		FROM cves c
+		LEFT JOIN (
+			SELECT cve_id, bool_or(cpe IS NOT NULL AND btrim(cpe) <> '') AS con_cpe
+			FROM cve_products GROUP BY cve_id
+		) p ON p.cve_id = c.cve_id`).
+		Scan(&cobertura.Total, &cobertura.SinProducto, &cobertura.SinCPE)
 	if err != nil {
-		return 0, fmt.Errorf("watchlist: contar cves sin producto: %w", err)
+		return watchlist.Cobertura{}, fmt.Errorf("watchlist: cobertura de cves: %w", err)
 	}
-	return total, nil
+	return cobertura, nil
 }
 
 func (s *Store) UltimaSync(ctx context.Context) (*watchlist.SyncRun, error) {
@@ -338,12 +343,22 @@ func (s *Store) Matches(ctx context.Context) (watchlist.MatchResult, error) {
 func (s *Store) MatchesPanel(ctx context.Context, filter watchlist.PanelFilter) (watchlist.MatchResult, error) {
 	filter = watchlist.PrepararPanelFilter(filter)
 
-	args := make([]any, 0, 8)
+	args := make([]any, 0, 9)
 	filtros := []string{"1 = 1"}
+	filtroJoin := ""
+	if filter.Host != "" {
+		args = append(args, filter.Host)
+		filtroJoin = fmt.Sprintf(" AND w.origin = 'scan' AND w.host = $%d", len(args))
+	}
 	if filter.Severidad != "" {
-		args = append(args, filter.Severidad)
-		filtros = append(filtros,
-			fmt.Sprintf("UPPER(COALESCE(severidad, '')) = $%d", len(args)))
+		if watchlist.EsSeveridadSinDato(filter.Severidad) {
+			filtros = append(filtros,
+				"UPPER(COALESCE(severidad, '')) NOT IN ('CRITICAL', 'HIGH', 'MEDIUM', 'LOW')")
+		} else {
+			args = append(args, filter.Severidad)
+			filtros = append(filtros,
+				fmt.Sprintf("UPPER(COALESCE(severidad, '')) = $%d", len(args)))
+		}
 	}
 	if filter.Desde != nil {
 		args = append(args, *filter.Desde)
@@ -379,6 +394,7 @@ func (s *Store) MatchesPanel(ctx context.Context, filter watchlist.PanelFilter) 
 
 	args = append(args, filter.Limite)
 	query := fmt.Sprintf(coincidenciasSQL,
+		filtroJoin,
 		"WHERE "+strings.Join(filtros, " AND "),
 		pagina,
 		rankingSeveridadSQL,

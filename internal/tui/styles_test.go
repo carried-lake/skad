@@ -3,7 +3,12 @@ package tui
 import (
 	"fmt"
 	"image/color"
+	"strings"
 	"testing"
+
+	"github.com/charmbracelet/colorprofile"
+
+	"github.com/fabian/skad/internal/catalog"
 )
 
 func colorHex(c color.Color) string {
@@ -51,14 +56,43 @@ func TestPanelActivoVerdeEInactivoGris(t *testing.T) {
 
 func TestSeveridadTieneColorPropio(t *testing.T) {
 	cases := map[string]string{
-		"ALTA":  paletteDanger,
-		"MEDIA": paletteWarning,
-		"BAJA":  paletteInfo,
-		"S/D":   paletteMuted,
+		"CRÍTICA": paletteDanger,
+		"ALTA":    paletteDanger,
+		"MEDIA":   paletteWarning,
+		"BAJA":    paletteInfo,
+		"S/D":     paletteMuted,
 	}
 	for severity, want := range cases {
 		if got := colorHex(severityStyle(severity).GetForeground()); got != want {
 			t.Errorf("%s: color = %s, quiero %s", severity, got, want)
 		}
+	}
+}
+
+func renderTrueColor(value string) string {
+	var builder strings.Builder
+	writer := &colorprofile.Writer{Forward: &builder, Profile: colorprofile.TrueColor}
+	_, _ = writer.WriteString(value)
+	return builder.String()
+}
+
+func TestFilaInventarioUsaColorDeSeveridad(t *testing.T) {
+	model := testModel()
+	row := func(severity string) string {
+		return renderTrueColor(model.renderCVERow(catalog.CVE{
+			CVEID: "CVE-2026-0002", Product: "apache2", Severity: severity,
+			Status: "afecta", Summary: "resumen", FixedVersion: "2.4.67-1",
+		}, false, 80))
+	}
+	baja := row("BAJA")
+	critica := row("CRÍTICA")
+	if baja == critica {
+		t.Fatalf("BAJA y CRÍTICA comparten color:\n%s\n%s", baja, critica)
+	}
+	if !strings.Contains(baja, "125;207;255") {
+		t.Fatalf("BAJA no usa paletteInfo:\n%q", baja)
+	}
+	if !strings.Contains(critica, "247;118;142") {
+		t.Fatalf("CRÍTICA no usa paletteDanger:\n%q", critica)
 	}
 }

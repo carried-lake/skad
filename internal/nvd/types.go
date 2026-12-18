@@ -229,12 +229,35 @@ func parseProducts(configs []configuration, affectedRows []affected) []Product {
 	if len(products) == 0 {
 		for _, a := range affectedRows {
 			for _, d := range a.AffectedData {
-				add(Product{Vendor: d.Vendor, Product: d.Product})
+				vendor, product := CanonicalizarProducto(d.Vendor, d.Product)
+				add(Product{Vendor: vendor, Product: product})
 			}
 		}
 	}
 
 	return products
+}
+
+// CanonicalizarProducto lleva vendor/product de un CNA (affected sin CPE) a
+// los nombres canónicos de CPE que usa la watchlist del panel.
+func CanonicalizarProducto(vendor, product string) (string, string) {
+	vendor = normalizarComponente(vendor)
+	product = normalizarComponente(product)
+	switch vendor {
+	case "php group":
+		vendor = "php"
+	case "apache software foundation":
+		vendor = "apache"
+	}
+	switch {
+	case vendor == "apache" && product == "apache http server":
+		product = "http_server"
+	case vendor == "linux" && product == "linux":
+		product = "linux_kernel"
+	case vendor == "postgresql" && product == "postgresql server":
+		product = "postgresql"
+	}
+	return vendor, product
 }
 
 // parseCPE separa un CPE 2.3 y devuelve vendor y product. Los separadores

@@ -228,9 +228,9 @@ func TestPanelContextoAlLadoDeSolucion(t *testing.T) {
 	view := renderASCII(model.render())
 
 	solucion := strings.Index(view, "Solución")
-	contexto := strings.Index(view, "Contexto")
+	contexto := strings.Index(view, "Noticias")
 	if solucion < 0 || contexto < 0 {
-		t.Fatalf("faltan los paneles Solución y Contexto:\n%s", view)
+		t.Fatalf("faltan los paneles Solución y Noticias:\n%s", view)
 	}
 	if solucion > contexto {
 		t.Fatalf("Contexto debe estar a la derecha de Solución:\n%s", view)
@@ -246,6 +246,25 @@ func TestContextoMuestraCarga(t *testing.T) {
 	view := renderASCII(model.render())
 	if !strings.Contains(view, "consultando") {
 		t.Fatalf("falta el estado de carga:\n%s", view)
+	}
+}
+
+func TestContextoTapaUUIDDeFuenteNVD(t *testing.T) {
+	model := contextTestModel(&fakeContextLoader{})
+	model.contexts = map[string]contextState{
+		"CVE-2026-0002": {
+			nvd: cvecontext.NVDResult{References: []cvecontext.Reference{{
+				URL: "https://sshhole.com", Source: "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+				Tags: []string{"Third Party Advisory"},
+			}}},
+		},
+	}
+	view := renderASCII(model.render())
+	if strings.Contains(view, "134c704f-9b21-4f2e-91b3-4a467353bcc0") {
+		t.Fatalf("Noticias mostró el UUID como fuente:\n%s", view)
+	}
+	if !strings.Contains(view, "CISA-ADP") {
+		t.Fatalf("Noticias no resolvió la fuente a CISA-ADP:\n%s", view)
 	}
 }
 
@@ -295,6 +314,7 @@ func TestContextoSinLoader(t *testing.T) {
 
 func TestContextoMuestraMencionesYReferencias(t *testing.T) {
 	model := contextTestModel(&fakeContextLoader{})
+	model.width, model.height = 140, 40
 	model.contexts = map[string]contextState{
 		"CVE-2026-0002": {
 			hn: cvecontext.HNResult{Mentions: []cvecontext.Mention{{

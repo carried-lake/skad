@@ -123,6 +123,34 @@ func TestSolucionMuestraContextoYEntorno(t *testing.T) {
 	}
 }
 
+func TestSolucionCVEReiniciaUnidadesDelProducto(t *testing.T) {
+	model := priorityTestModel()
+	model.distro = discovery.FamilyDebian
+	model.packageBackend = "dpkg"
+	model.packageSource = discovery.SourceOSRelease
+	model.runtime = runtimeenv.Environment{Kind: runtimeenv.KindHost}
+	model.candidates = []priority.Candidate{{
+		Key: "cve:CVE-2020-1472:samba", Kind: priority.KindCVE, Service: "samba",
+		CVEID: "CVE-2020-1472", Severity: "CRÍTICA",
+		FixedVersion: "2:4.22.12+dfsg-0+deb13u1", Status: "afecta",
+		Source: "samba", Units: []string{"nmbd", "smbd"},
+	}}
+	model.priorityCursor = 0
+	model = model.classify()
+	model.width, model.height = 160, 50
+
+	view := renderASCII(model.render())
+	solution := view[strings.Index(view, "Solución"):]
+	for _, needle := range []string{"sudo systemctl restart nmbd smbd"} {
+		if !contains(solution, needle) {
+			t.Fatalf("la Solución no usa las unidades detectadas (%q):\n%s", needle, solution)
+		}
+	}
+	if contains(solution, "restart samba") {
+		t.Fatalf("la Solución no debe reiniciar el nombre del producto:\n%s", solution)
+	}
+}
+
 func TestDetalleServicioContenedor(t *testing.T) {
 	model := priorityTestModel()
 	model.candidates = []priority.Candidate{{

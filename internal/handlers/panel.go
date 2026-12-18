@@ -12,7 +12,9 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"unicode"
 
 	"github.com/fabian/skad/internal/ingest"
 	"github.com/fabian/skad/internal/watchlist"
@@ -43,10 +45,11 @@ type PanelStore interface {
 	MatchesPanel(ctx context.Context, filter watchlist.PanelFilter) (watchlist.MatchResult, error)
 	DetalleCVE(ctx context.Context, cveID string) (watchlist.CVEDetalle, error)
 	ContarMatchesEtiqueta(ctx context.Context, id string) (int, error)
-	ContarCVEsSinProducto(ctx context.Context) (int, error)
+	CoberturaCVEs(ctx context.Context) (watchlist.Cobertura, error)
 	UltimaSync(ctx context.Context) (*watchlist.SyncRun, error)
 	UltimosEscaneos(ctx context.Context) ([]ingest.ScanSummary, error)
 	FuentesHost(ctx context.Context, host string) ([]ingest.Source, error)
+	DetalleMaquina(ctx context.Context, host string) (ingest.ScanDetail, error)
 }
 
 // PanelSyncer dispara una ingesta manual desde el panel.
@@ -60,9 +63,20 @@ type PanelHandler struct {
 	Timezone   *time.Location
 	PanelSince *time.Time
 
-	home    *template.Template
-	detail  *template.Template
-	confirm *template.Template
+	home     *template.Template
+	detail   *template.Template
+	confirm  *template.Template
+	notFound *template.Template
+	syncPage *template.Template
+	maquinas *template.Template
+	maquina  *template.Template
+
+	syncMu          sync.Mutex
+	syncRunning     bool
+	syncDone        bool
+	syncErr         error
+	syncNuevos      int
+	syncNuevosStack int
 }
 
 type panelFiltros struct {
@@ -72,12 +86,13 @@ type panelFiltros struct {
 }
 
 type panelForm struct {
-	Label     string
-	Vendor    string
-	Product   string
-	Aliases   string
-	ReturnTo  string
-	ErrorForm bool
+	Label      string
+	Vendor     string
+	Product    string
+	Aliases    string
+	ReturnTo   string
+	FocusField string
+	ErrorForm  bool
 }
 
 type panelItemView struct {
@@ -120,43 +135,63 @@ type panelRow struct {
 }
 
 type panelHomeView struct {
-	Title           string
-	Verdict         string
-	CSRF            string
-	EsLogin         bool
-	Total           int
-	Criticas        int
-	Altas           int
-	Medias          int
-	Bajas           int
-	SinSeveridad    int
-	PctCriticas     int
-	PctAltas        int
-	PctMedias       int
-	PctBajas        int
-	Ocultos         int
-	Rows            []panelRow
-	Filtros         panelFiltros
-	FiltrosActivos  bool
-	FiltroInvalido  bool
-	TotalesError    bool
-	ResultadosCount string
-	NextCursor      string
-	NextURL         string
-	PreviousURL     string
-	SinceLabel      string
-	DivisorEn       int
-	Watchlist       []panelItemView
-	Scans           []panelScanView
-	Form            panelForm
-	FormErrors      map[string]string
-	Error           string
-	ErrorDetail     string
-	ErrorFormLink   string
-	Aviso           string
-	ReturnTo        string
-	PingArchivo     string
-	PingAlt         string
+	Title             string
+	NavActual         string
+	Verdict           string
+	CSRF              string
+	EsLogin           bool
+	Total             int
+	Criticas          int
+	Altas             int
+	Medias            int
+	Bajas             int
+	SinSeveridad      int
+	PctCriticas       int
+	PctAltas          int
+	PctMedias         int
+	PctBajas          int
+	PctSinSeveridad   int
+	Ocultos           int
+	CVEsSincronizados int
+	CruceParcial      bool
+	SinCruce          bool
+	MensajeCruce      string
+	Rows              []panelRow
+	Filtros           panelFiltros
+	FiltrosActivos    bool
+	FiltroInvalido    bool
+	TotalesError      bool
+	ResultadosCount   string
+	NextCursor        string
+	NextURL           string
+	PreviousURL       string
+	SinceLabel        string
+	DivisorEn         int
+	Watchlist         []panelItemView
+	Scans             []panelScanView
+	Form              panelForm
+	FormErrors        map[string]string
+	Error             string
+	ErrorDetail       string
+	ErrorFormLink     string
+	Aviso             string
+	ReturnTo          string
+	Ping              MascotaView
+	SyncEnCurso       bool
+}
+
+type panelSyncView struct {
+	Title          string
+	NavActual      string
+	Verdict        string
+	CSRF           string
+	EsLogin        bool
+	Error          string
+	ErrorDetail    string
+	Aviso          string
+	ReturnTo       string
+	SyncRefreshURL string
+	Ping           MascotaView
 }
 
 type panelMatchView struct {
@@ -173,6 +208,7 @@ type panelMetricaView struct {
 
 type panelDetalleView struct {
 	Title          string
+	NavActual      string
 	Error          string
 	ErrorDetail    string
 	Aviso          string
@@ -196,6 +232,7 @@ type panelDetalleView struct {
 
 type panelBajaView struct {
 	Title       string
+	NavActual   string
 	Error       string
 	ErrorDetail string
 	Aviso       string
@@ -211,7 +248,26 @@ type panelBajaView struct {
 func PanelDesactivado(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusNotFound)
-	fmt.Fprint(w, `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Panel desactivado</title></head><body><h1>El panel está desactivado</h1><p>Poné <code>PANEL_ENABLED=true</code> en tu .env y reiniciá.</p></body></html>`)
+	fmt.Fprint(w, `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Panel desactivado</title></head><body><h1>El panel está desactivado</h1><p>Pon <code>PANEL_ENABLED=true</code> en tu .env y reinicia.</p></body></html>`)
+}
+
+// NoEncontrado responde una página HTML en español para rutas inexistentes.
+func (h *PanelHandler) NoEncontrado(w http.ResponseWriter, r *http.Request) {
+	h.render(w, h.notFound, "layout", panelNoEncontradoView{
+		Title: "Página no encontrada", NavActual: "panel", EsLogin: false,
+		Ruta: r.URL.Path, CSRF: csrfDe(r),
+	}, http.StatusNotFound)
+}
+
+type panelNoEncontradoView struct {
+	Title       string
+	NavActual   string
+	EsLogin     bool
+	Ruta        string
+	CSRF        string
+	Error       string
+	ErrorDetail string
+	Aviso       string
 }
 
 func NewPanelHandler(store PanelStore, syncer PanelSyncer, tz *time.Location, since *time.Time) *PanelHandler {
@@ -221,9 +277,13 @@ func NewPanelHandler(store PanelStore, syncer PanelSyncer, tz *time.Location, si
 	funcs := template.FuncMap{"add": func(a, b int) int { return a + b }}
 	return &PanelHandler{
 		Store: store, Syncer: syncer, Timezone: tz, PanelSince: since,
-		home:    template.Must(template.New("panel").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/panel.html")),
-		detail:  template.Must(template.New("cve").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/cve.html")),
-		confirm: template.Must(template.New("baja").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/delete.html")),
+		home:     template.Must(template.New("panel").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/mascota.html", "templates/panel.html")),
+		detail:   template.Must(template.New("cve").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/cve.html")),
+		confirm:  template.Must(template.New("baja").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/delete.html")),
+		notFound: template.Must(template.New("404").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/noencontrado.html")),
+		syncPage: template.Must(template.New("sync").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/mascota.html", "templates/sync.html")),
+		maquinas: template.Must(template.New("maquinas").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/maquinas.html")),
+		maquina:  template.Must(template.New("maquina").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/maquina.html")),
 	}
 }
 
@@ -273,21 +333,18 @@ func (h *PanelHandler) CrearWatchlist(w http.ResponseWriter, r *http.Request) {
 		ReturnTo: returnTo,
 	}
 
-	_, err := h.Store.Create(r.Context(), watchlist.ItemInput{
+	item, err := h.Store.Create(r.Context(), watchlist.ItemInput{
 		Label: form.Label, Vendor: form.Vendor, Product: form.Product, Aliases: form.Aliases,
 	})
 	switch {
 	case err == nil:
-		http.Redirect(w, r, returnTo, http.StatusSeeOther)
+		coincidencias, _ := h.Store.ContarMatchesEtiqueta(r.Context(), item.ID)
+		http.Redirect(w, r, urlConAvisoEtiqueta(returnTo, item.Label, coincidencias), http.StatusSeeOther)
 	case errors.Is(err, watchlist.ErrValidacion), errors.Is(err, watchlist.ErrEtiquetaDuplicada):
-		errores := map[string]string{"label": "Revisá la etiqueta y los datos del ítem"}
-		if errors.Is(err, watchlist.ErrEtiquetaDuplicada) {
-			errores["label"] = "Ya tenés una etiqueta con ese nombre"
-		} else if detalle := detalleValidacion(err); detalle != "" {
-			errores["label"] = detalle
-		}
+		errores := erroresAlta(err)
 		form.ErrorForm = true
-		mensaje := "No se pudo agregar la etiqueta: " + errores["label"]
+		form.FocusField = campoEnfocarAlta(errores)
+		mensaje := "No se pudo agregar la etiqueta: " + primerErrorAlta(errores)
 		h.renderHome(w, r, nil, form, errores, mensaje, err.Error(), "", http.StatusUnprocessableEntity, nil)
 	default:
 		form.ErrorForm = true
@@ -320,7 +377,7 @@ func (h *PanelHandler) ConfirmarBaja(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	vista := panelBajaView{
-		Title: "Quitar " + label, Label: label, ID: id, Matches: matches,
+		Title: "Quitar " + label, NavActual: "panel", Label: label, ID: id, Matches: matches,
 		CSRF:     csrfDe(r),
 		ReturnTo: rutaRetorno(r.URL.Query().Get("return_to")),
 	}
@@ -348,18 +405,20 @@ func (h *PanelHandler) Detalle(w http.ResponseWriter, r *http.Request) {
 	detalle, err := h.Store.DetalleCVE(r.Context(), r.PathValue("cve_id"))
 	if errors.Is(err, watchlist.ErrNoEncontrado) {
 		vista := panelDetalleView{
-			Title: "CVE no encontrado", CVEID: strings.ToUpper(strings.TrimSpace(r.PathValue("cve_id"))),
-			Error: "CVE no encontrado", NoEncontrado: true, CSRF: csrfDe(r),
-			VolverURL: rutaRetorno(r.URL.Query().Get("return_to")),
+			Title: "CVE no encontrado", NavActual: "panel",
+			CVEID:        strings.ToUpper(strings.TrimSpace(r.PathValue("cve_id"))),
+			NoEncontrado: true, CSRF: csrfDe(r),
+			VolverURL: rutaRetornoCves(r.URL.Query().Get("return_to")),
 		}
 		h.render(w, h.detail, "layout", vista, http.StatusNotFound)
 		return
 	}
 	if err != nil {
 		vista := panelDetalleView{
-			Title: "Error", Error: "No se pudo leer el CVE", ErrorDetail: err.Error(),
+			Title: "Error", NavActual: "panel",
+			Error: "No se pudo leer el CVE", ErrorDetail: err.Error(),
 			CSRF:      csrfDe(r),
-			VolverURL: rutaRetorno(r.URL.Query().Get("return_to")),
+			VolverURL: rutaRetornoCves(r.URL.Query().Get("return_to")),
 		}
 		h.render(w, h.detail, "layout", vista, http.StatusInternalServerError)
 		return
@@ -381,17 +440,25 @@ func (h *PanelHandler) Detalle(w http.ResponseWriter, r *http.Request) {
 	}
 	cveID := strings.ToUpper(detalle.CVEID)
 	vista := panelDetalleView{
-		Title: cveID, CVEID: cveID, Descripcion: detalle.Descripcion,
+		Title: cveID, NavActual: "panel", CVEID: cveID, Descripcion: detalle.Descripcion,
 		CSRF:           csrfDe(r),
 		SeveridadTexto: severidadTexto(detalle.Severidad), SeveridadClase: severidadClase(detalle.Severidad),
 		CVSS: formatoCVSS(detalle.CVSS), CVSSVector: detalle.CVSSVector,
 		Fecha:     h.formatoFecha(detalle.Fecha),
 		NVDURL:    "https://nvd.nist.gov/vuln/detail/" + url.PathEscape(cveID),
-		VolverURL: rutaRetorno(r.URL.Query().Get("return_to")),
+		VolverURL: rutaRetornoCves(r.URL.Query().Get("return_to")),
 		Productos: productos, ProductosExtra: extra, Matches: matches,
 		Metricas: metricasCVSS(detalle.CVSSVector),
 	}
 	h.render(w, h.detail, "layout", vista, http.StatusOK)
+}
+
+type panelSyncEstado struct {
+	running bool
+	done    bool
+	err     error
+	nuevos  int
+	stack   int
 }
 
 func (h *PanelHandler) Sync(w http.ResponseWriter, r *http.Request) {
@@ -403,15 +470,125 @@ func (h *PanelHandler) Sync(w http.ResponseWriter, r *http.Request) {
 		h.renderHome(w, r, nil, panelForm{ReturnTo: returnTo}, map[string]string{}, "La sync no está disponible", "", "", http.StatusServiceUnavailable, nil)
 		return
 	}
-	resultado, err := h.Syncer.Run(r.Context())
-	switch {
-	case err == nil:
-		http.Redirect(w, r, urlConAvisoSync(returnTo, resultado), http.StatusSeeOther)
-	case errors.Is(err, ErrSyncEnCurso):
-		h.renderHome(w, r, nil, panelForm{ReturnTo: returnTo}, map[string]string{}, "", "", "Ya hay una sincronización de CVEs en curso", http.StatusConflict, nil)
-	default:
-		h.renderHome(w, r, nil, panelForm{ReturnTo: returnTo}, map[string]string{}, "La sync falló", err.Error(), "", http.StatusBadGateway, nil)
+	if !h.iniciarSyncPanel() {
+		http.Redirect(w, r, urlSyncEstado(returnTo), http.StatusSeeOther)
+		return
 	}
+	ctx := context.WithoutCancel(r.Context())
+	go h.ejecutarSyncPanel(ctx)
+	http.Redirect(w, r, urlSyncEstado(returnTo), http.StatusSeeOther)
+}
+
+func (h *PanelHandler) SyncStatus(w http.ResponseWriter, r *http.Request) {
+	returnTo := rutaRetorno(r.URL.Query().Get("return_to"))
+	estado := h.tomarEstadoSyncPanel()
+	switch {
+	case estado.running:
+		vista := panelSyncView{
+			Title: "Sincronizando CVEs", NavActual: "panel", Verdict: "Sync en curso", CSRF: csrfDe(r),
+			ReturnTo: returnTo, SyncRefreshURL: urlSyncEstado(returnTo),
+			Ping: mascotaSync(),
+		}
+		h.render(w, h.syncPage, "layout", vista, http.StatusOK)
+	case estado.done && estado.err != nil:
+		if errors.Is(estado.err, ErrSyncEnCurso) {
+			h.renderHome(w, r, nil, panelForm{ReturnTo: returnTo}, map[string]string{}, "", "", "Ya hay una sincronización de CVEs en curso", http.StatusConflict, nil)
+			return
+		}
+		h.renderHome(w, r, nil, panelForm{ReturnTo: returnTo}, map[string]string{}, "La sync falló", estado.err.Error(), "", http.StatusBadGateway, nil)
+	case estado.done:
+		http.Redirect(w, r, urlConAvisoSync(returnTo, estado.nuevos, estado.stack), http.StatusSeeOther)
+	default:
+		http.Redirect(w, r, returnTo, http.StatusSeeOther)
+	}
+}
+
+func (h *PanelHandler) iniciarSyncPanel() bool {
+	h.syncMu.Lock()
+	defer h.syncMu.Unlock()
+	if h.syncRunning {
+		return false
+	}
+	h.syncRunning = true
+	h.syncDone = false
+	h.syncErr = nil
+	h.syncNuevos = 0
+	h.syncNuevosStack = 0
+	return true
+}
+
+func (h *PanelHandler) finalizarSyncPanel(err error, nuevos, stack int) {
+	h.syncMu.Lock()
+	defer h.syncMu.Unlock()
+	h.syncRunning = false
+	h.syncDone = true
+	h.syncErr = err
+	h.syncNuevos = nuevos
+	h.syncNuevosStack = stack
+}
+
+func (h *PanelHandler) tomarEstadoSyncPanel() panelSyncEstado {
+	h.syncMu.Lock()
+	defer h.syncMu.Unlock()
+	estado := panelSyncEstado{
+		running: h.syncRunning,
+		done:    h.syncDone,
+		err:     h.syncErr,
+		nuevos:  h.syncNuevos,
+		stack:   h.syncNuevosStack,
+	}
+	if h.syncDone {
+		h.syncDone = false
+		h.syncErr = nil
+		h.syncNuevos = 0
+		h.syncNuevosStack = 0
+	}
+	return estado
+}
+
+func (h *PanelHandler) syncEnCurso() bool {
+	h.syncMu.Lock()
+	defer h.syncMu.Unlock()
+	return h.syncRunning
+}
+
+func (h *PanelHandler) ejecutarSyncPanel(ctx context.Context) {
+	defer func() {
+		if recuperado := recover(); recuperado != nil {
+			slog.Error("panel: pánico en sync", "panic", recuperado)
+			h.finalizarSyncPanel(errors.New("error interno de la sincronización"), 0, 0)
+		}
+	}()
+	totalAntes, matchesAntes, okAntes := h.medirPanelSync(ctx)
+	_, err := h.Syncer.Run(ctx)
+	nuevos, stack := 0, 0
+	if err == nil {
+		totalDespues, matchesDespues, okDespues := h.medirPanelSync(ctx)
+		if okAntes && okDespues {
+			if totalDespues > totalAntes {
+				nuevos = totalDespues - totalAntes
+			}
+			if matchesDespues > matchesAntes {
+				stack = matchesDespues - matchesAntes
+			}
+		}
+	}
+	h.finalizarSyncPanel(err, nuevos, stack)
+}
+
+func (h *PanelHandler) medirPanelSync(ctx context.Context) (int, int, bool) {
+	if h.Store == nil {
+		return 0, 0, false
+	}
+	cobertura, err := h.Store.CoberturaCVEs(ctx)
+	if err != nil {
+		return 0, 0, false
+	}
+	matches, err := h.Store.MatchesPanel(ctx, watchlist.PanelFilter{})
+	if err != nil {
+		return 0, 0, false
+	}
+	return cobertura.Total, matches.Total, true
 }
 
 // RedirigirWatchlist evita un 405 si el navegador queda en GET /watchlist
@@ -433,7 +610,7 @@ func (h *PanelHandler) renderHome(w http.ResponseWriter, r *http.Request, filtro
 	if filtroErr != nil {
 		vista, err := h.construirHome(r.Context(), watchlist.PanelFilter{}, form.ReturnTo, form, formErrors)
 		if err != nil {
-			errorMsg, errorDetail, status = "No pude leer la base de datos. Revisá que Postgres esté arriba y recargá.", err.Error(), http.StatusInternalServerError
+			errorMsg, errorDetail, status = "No se pudo leer la base de datos. Revisa que Postgres esté arriba y recarga.", err.Error(), http.StatusInternalServerError
 			if vista.Title == "" {
 				vista = panelHomeView{
 					Title: "Panel de CVEs", Form: form, FormErrors: formErrors,
@@ -441,6 +618,13 @@ func (h *PanelHandler) renderHome(w http.ResponseWriter, r *http.Request, filtro
 				}
 			}
 		} else {
+			q := r.URL.Query()
+			vista.Filtros = panelFiltros{
+				Severidad: strings.ToUpper(strings.TrimSpace(q.Get("severidad"))),
+				Desde:     strings.TrimSpace(q.Get("desde")),
+				Hasta:     strings.TrimSpace(q.Get("hasta")),
+			}
+			vista.FiltrosActivos = filtrosPanelActivos(vista.Filtros)
 			vista.FiltroInvalido = true
 			vista.ResultadosCount = ""
 			vista.NextCursor = ""
@@ -449,13 +633,14 @@ func (h *PanelHandler) renderHome(w http.ResponseWriter, r *http.Request, filtro
 			errorMsg, errorDetail = filtroErr.Error(), ""
 		}
 		vista.CSRF = csrfDe(r)
+		vista.NavActual = "panel"
 		vista.Error, vista.ErrorDetail, vista.Aviso = errorMsg, errorDetail, aviso
 		h.render(w, h.home, "layout", vista, status)
 		return
 	}
 	vista, err := h.construirHome(r.Context(), *filtro, form.ReturnTo, form, formErrors)
 	if err != nil {
-		errorMsg, errorDetail, status = "No pude leer la base de datos. Revisá que Postgres esté arriba y recargá.", err.Error(), http.StatusInternalServerError
+		errorMsg, errorDetail, status = "No se pudo leer la base de datos. Revisa que Postgres esté arriba y recarga.", err.Error(), http.StatusInternalServerError
 		if vista.Title == "" {
 			vista = panelHomeView{
 				Title: "Panel de CVEs", Form: form, FormErrors: formErrors,
@@ -467,6 +652,7 @@ func (h *PanelHandler) renderHome(w http.ResponseWriter, r *http.Request, filtro
 		vista.ErrorFormLink = "#alta"
 	}
 	vista.CSRF = csrfDe(r)
+	vista.NavActual = "panel"
 	vista.Error, vista.ErrorDetail, vista.Aviso = errorMsg, errorDetail, aviso
 	h.render(w, h.home, "layout", vista, status)
 }
@@ -479,7 +665,7 @@ func (h *PanelHandler) construirHomeBase(ctx context.Context, filtro watchlist.P
 	if err != nil {
 		return panelHomeView{}, nil, err
 	}
-	ocultos, err := h.Store.ContarCVEsSinProducto(ctx)
+	cobertura, err := h.Store.CoberturaCVEs(ctx)
 	if err != nil {
 		return panelHomeView{}, nil, err
 	}
@@ -518,7 +704,8 @@ func (h *PanelHandler) construirHomeBase(ctx context.Context, filtro watchlist.P
 	}
 
 	vista := panelHomeView{
-		Title: "Panel de CVEs", Ocultos: ocultos,
+		Title: "Panel de CVEs", Ocultos: cobertura.SinProducto,
+		CVEsSincronizados: cobertura.Total,
 		Filtros: panelFiltros{
 			Severidad: filtro.Severidad,
 			Desde:     h.formatoParamFecha(filtro.Desde),
@@ -531,6 +718,7 @@ func (h *PanelHandler) construirHomeBase(ctx context.Context, filtro watchlist.P
 	if h.PanelSince != nil {
 		vista.SinceLabel = h.PanelSince.In(h.Timezone).Format("2006-01-02")
 	}
+	vista.SyncEnCurso = h.syncEnCurso()
 	return vista, ultima, nil
 }
 
@@ -542,6 +730,9 @@ func (h *PanelHandler) construirHome(ctx context.Context, filtro watchlist.Panel
 		return panelHomeView{}, err
 	}
 	vista.Verdict = estadoSync(ultima, h.Timezone)
+	if vista.SyncEnCurso {
+		vista.Verdict = "Sync en curso"
+	}
 	totales, err := h.Store.MatchesPanel(ctx, watchlist.PanelFilter{})
 	if err != nil {
 		vista.TotalesError = true
@@ -569,31 +760,35 @@ func (h *PanelHandler) construirHome(ctx context.Context, filtro watchlist.Panel
 
 	rows := make([]panelRow, 0, len(matches.Items))
 	for i, item := range matches.Items {
-		etiquetas := item.Labels
-		extra := 0
-		if len(etiquetas) > 3 {
-			extra = len(etiquetas) - 3
-			etiquetas = etiquetas[:3]
-		}
 		if vista.SinceLabel != "" && vista.DivisorEn == 0 &&
 			(item.Fecha == nil || item.Fecha.Before(*h.PanelSince)) {
 			vista.DivisorEn = i + 1
 		}
-		rows = append(rows, panelRow{
-			CVEID: strings.ToUpper(item.CVEID), Descripcion: item.Descripcion,
-			Etiquetas: etiquetas, EtiquetasTitle: strings.Join(item.Labels, ", "),
-			EtiquetasExtra: extra,
-			SeveridadTexto: severidadTexto(item.Severidad), SeveridadClase: severidadClase(item.Severidad),
-			CVSS: formatoCVSS(item.CVSS), CVSSValor: valorCVSS(item.CVSS),
-			Fecha: h.formatoFecha(item.Fecha),
-			DetalleURL: "/cves/" + url.PathEscape(item.CVEID) +
-				"?return_to=" + url.QueryEscape(returnTo),
-		})
+		rows = append(rows, h.filaCVE(item, returnTo))
 	}
 	vista.Rows = rows
 	vista.FiltrosActivos = filtrosPanelActivos(vista.Filtros)
 	vista.ResultadosCount = textoResultados(len(rows), matches.Total, inicioPaginaPanel(filtro), vista.Filtros)
 	return vista, nil
+}
+
+func (h *PanelHandler) filaCVE(item watchlist.CVEMatch, returnTo string) panelRow {
+	etiquetas := item.Labels
+	extra := 0
+	if len(etiquetas) > 3 {
+		extra = len(etiquetas) - 3
+		etiquetas = etiquetas[:3]
+	}
+	return panelRow{
+		CVEID: strings.ToUpper(item.CVEID), Descripcion: item.Descripcion,
+		Etiquetas: etiquetas, EtiquetasTitle: strings.Join(item.Labels, ", "),
+		EtiquetasExtra: extra,
+		SeveridadTexto: severidadTexto(item.Severidad), SeveridadClase: severidadClase(item.Severidad),
+		CVSS: formatoCVSS(item.CVSS), CVSSValor: valorCVSS(item.CVSS),
+		Fecha: h.formatoFecha(item.Fecha),
+		DetalleURL: "/cves/" + url.PathEscape(item.CVEID) +
+			"?return_to=" + url.QueryEscape(returnTo),
+	}
 }
 
 func aplicarTotales(vista *panelHomeView, totales watchlist.MatchResult) {
@@ -603,22 +798,28 @@ func aplicarTotales(vista *panelHomeView, totales watchlist.MatchResult) {
 	vista.Medias = totales.Medias
 	vista.Bajas = totales.Bajas
 	vista.SinSeveridad = totales.SinSeveridad
-	vista.PctCriticas, vista.PctAltas, vista.PctMedias, vista.PctBajas =
+	vista.PctCriticas, vista.PctAltas, vista.PctMedias, vista.PctBajas, vista.PctSinSeveridad =
 		porcentajesSeveridad(totales)
-	asignarAnimoPing(vista)
+	vista.CruceParcial = vista.CVEsSincronizados > 0 && vista.Ocultos > 0
+	vista.SinCruce = totales.Total == 0 && (len(vista.Watchlist) == 0 ||
+		vista.CVEsSincronizados == 0 || vista.Ocultos > 0)
+	vista.MensajeCruce = mensajeSinCruce(vista)
+	vista.Ping = mascotaResumen(*vista)
 }
 
-func asignarAnimoPing(vista *panelHomeView) {
+func mensajeSinCruce(vista *panelHomeView) string {
 	switch {
-	case vista.Total == 0:
-		vista.PingArchivo = "ping-al-dia.svg"
-		vista.PingAlt = "Ping al día"
-	case vista.Criticas > 0 || vista.Altas > 0:
-		vista.PingArchivo = "ping-alerta.svg"
-		vista.PingAlt = "Ping en alerta"
+	case vista.CVEsSincronizados == 0 && len(vista.Watchlist) == 0:
+		return "Todavía no hay CVEs sincronizados ni etiquetas en tu stack."
+	case len(vista.Watchlist) == 0:
+		return fmt.Sprintf("Agrega una etiqueta para cruzar tu stack con los %d CVEs sincronizados.",
+			vista.CVEsSincronizados)
+	case vista.CVEsSincronizados == 0:
+		return "Todavía no hay CVEs sincronizados. Prueba «Sincronizar ahora»."
 	default:
-		vista.PingArchivo = "ping-tranquilo.svg"
-		vista.PingAlt = "Ping tranquilo"
+		return fmt.Sprintf(
+			"Ninguno de los %d CVEs sincronizados coincidió con tus etiquetas. Revisa proveedor, producto y aliases.",
+			vista.CVEsSincronizados)
 	}
 }
 
@@ -696,6 +897,9 @@ func descripcionFiltros(filtros panelFiltros) []string {
 }
 
 func severidadFiltroTexto(severidad string) string {
+	if watchlist.EsSeveridadSinDato(severidad) {
+		return "sin severidad"
+	}
 	switch strings.ToUpper(strings.TrimSpace(severidad)) {
 	case "CRITICAL":
 		return "críticas"
@@ -743,26 +947,27 @@ func (h *PanelHandler) parseFiltros(r *http.Request) (watchlist.PanelFilter, pan
 		Desde:     strings.TrimSpace(q.Get("desde")),
 		Hasta:     strings.TrimSpace(q.Get("hasta")),
 	}
-	if vista.Severidad != "" && watchlist.RangoSeveridad(vista.Severidad) == 0 {
+	if vista.Severidad != "" && watchlist.RangoSeveridad(vista.Severidad) == 0 &&
+		!watchlist.EsSeveridadSinDato(vista.Severidad) {
 		return watchlist.PanelFilter{}, vista,
-			fmt.Errorf("severidad inválida (%q): usa CRITICAL, HIGH, MEDIUM o LOW", vista.Severidad)
+			fmt.Errorf("Severidad inválida (%q): usa CRITICAL, HIGH, MEDIUM, LOW o SIN_DATO", vista.Severidad)
 	}
 
 	desde, err := h.parseFechaPanel(vista.Desde, false)
 	if err != nil {
-		return watchlist.PanelFilter{}, vista, fmt.Errorf("desde inválido (%q): %w", vista.Desde, err)
+		return watchlist.PanelFilter{}, vista, fmt.Errorf("Desde inválido (%q): %w", vista.Desde, err)
 	}
 	hasta, err := h.parseFechaPanel(vista.Hasta, true)
 	if err != nil {
-		return watchlist.PanelFilter{}, vista, fmt.Errorf("hasta inválido (%q): %w", vista.Hasta, err)
+		return watchlist.PanelFilter{}, vista, fmt.Errorf("Hasta inválido (%q): %w", vista.Hasta, err)
 	}
 	if desde != nil && hasta != nil && desde.After(*hasta) {
 		return watchlist.PanelFilter{}, vista,
-			fmt.Errorf("rango de fechas inválido: desde no puede ser posterior a hasta")
+			fmt.Errorf("Rango de fechas inválido: desde no puede ser posterior a hasta")
 	}
 	cursor, err := watchlist.DecodificarCursorPanel(q.Get("cursor"))
 	if err != nil {
-		return watchlist.PanelFilter{}, vista, fmt.Errorf("cursor inválido: %w", err)
+		return watchlist.PanelFilter{}, vista, fmt.Errorf("Cursor inválido: %w", err)
 	}
 	return watchlist.PanelFilter{
 		Severidad: vista.Severidad, Desde: desde, Hasta: hasta, Cursor: cursor,
@@ -780,7 +985,7 @@ func (h *PanelHandler) parseFechaPanel(raw string, hasta bool) (*time.Time, erro
 	if len(raw) == len("2006-01-02") {
 		local, err := time.ParseInLocation("2006-01-02", raw, h.Timezone)
 		if err != nil {
-			return nil, errors.New("formato no reconocido, usa YYYY-MM-DD o RFC3339")
+			return nil, errors.New("Formato no reconocido: usa YYYY-MM-DD o RFC3339")
 		}
 		anio, mes, dia := local.Date()
 		if hasta {
@@ -846,6 +1051,9 @@ func siguienteCursorPanel(items []watchlist.CVEMatch, total, limite int, actual 
 			offset = limite
 		}
 	}
+	if offset+len(items) >= total {
+		return ""
+	}
 	siguiente := watchlist.PanelCursor{
 		Rank: watchlist.RangoSeveridad(ultima.Severidad), Fecha: ultima.Fecha,
 		FechaNula: ultima.Fecha == nil, CVEID: ultima.CVEID,
@@ -868,7 +1076,7 @@ func estadoSync(ultima *watchlist.SyncRun, tz *time.Location) string {
 	case ultima.FinishedAt == nil:
 		return "La última sync quedó incompleta " + edadRelativa(ahora.Sub(ultima.StartedAt), tz)
 	case ultima.Status == "ok":
-		return fmt.Sprintf("Última sync %s · %d CVEs",
+		return fmt.Sprintf("Última sync %s (%d)",
 			edadRelativa(ahora.Sub(ultima.StartedAt), tz), ultima.Items)
 	default:
 		return "La última sync falló " + edadRelativa(ahora.Sub(ultima.StartedAt), tz)
@@ -899,7 +1107,7 @@ func severidadTexto(severidad string) string {
 	case "LOW":
 		return "Baja"
 	default:
-		return "Sin datos"
+		return "Sin severidad"
 	}
 }
 
@@ -923,7 +1131,7 @@ func modoMatchTexto(modo string) string {
 	case watchlist.ModoExact:
 		return "coincidencia exacta"
 	case watchlist.ModoVendor:
-		return "todo el vendor"
+		return "todo el proveedor"
 	case watchlist.ModoAlias:
 		return "por alias"
 	default:
@@ -951,18 +1159,19 @@ func valorCVSS(score *float64) float64 {
 	return *score
 }
 
-func porcentajesSeveridad(matches watchlist.MatchResult) (int, int, int, int) {
+func porcentajesSeveridad(matches watchlist.MatchResult) (int, int, int, int, int) {
 	total := matches.Total
 	if total <= 0 {
 		total = matches.Criticas + matches.Altas + matches.Medias + matches.Bajas + matches.SinSeveridad
 	}
 	if total <= 0 {
-		return 0, 0, 0, 0
+		return 0, 0, 0, 0, 0
 	}
 	return porcentajeParte(matches.Criticas, total),
 		porcentajeParte(matches.Altas, total),
 		porcentajeParte(matches.Medias, total),
-		porcentajeParte(matches.Bajas, total)
+		porcentajeParte(matches.Bajas, total),
+		porcentajeParte(matches.SinSeveridad, total)
 }
 
 func porcentajeParte(parte, total int) int {
@@ -981,7 +1190,7 @@ func explicacionMatch(match watchlist.Match, cpe string) string {
 	case watchlist.ModoExact:
 		return fmt.Sprintf("Tu etiqueta %s tiene coincidencia exacta con %s.", match.Label, cpe)
 	case watchlist.ModoVendor:
-		return fmt.Sprintf("Tu etiqueta %s coincide con todo el vendor %s.", match.Label, cpe)
+		return fmt.Sprintf("Tu etiqueta %s coincide con todo el proveedor %s.", match.Label, cpe)
 	case watchlist.ModoAlias:
 		if match.Alias != "" {
 			return fmt.Sprintf("Tu etiqueta %s coincide por alias %s con %s.",
@@ -1048,30 +1257,132 @@ func rutaRetorno(raw string) string {
 	return u.RequestURI()
 }
 
+func rutaRetornoCves(raw string) string {
+	base := rutaRetorno(raw)
+	if i := strings.Index(base, "#"); i >= 0 {
+		base = base[:i]
+	}
+	return base + "#cves"
+}
+
 func detalleValidacion(err error) string {
 	raw := strings.TrimSpace(err.Error())
 	prefijo := watchlist.ErrValidacion.Error() + ": "
-	return strings.TrimPrefix(raw, prefijo)
+	return mayusculaInicial(strings.TrimPrefix(raw, prefijo))
 }
 
-func urlConAvisoSync(returnTo string, resultado int) string {
+func erroresAlta(err error) map[string]string {
+	if errors.Is(err, watchlist.ErrEtiquetaDuplicada) {
+		return map[string]string{"label": "Ya tienes una etiqueta con ese nombre"}
+	}
+	detalle := detalleValidacion(err)
+	if detalle == "" {
+		return map[string]string{"label": "Revisa la etiqueta y los datos del ítem"}
+	}
+	minuscula := strings.ToLower(detalle)
+	switch {
+	case strings.Contains(minuscula, "se requiere proveedor"):
+		return map[string]string{"campos": detalle}
+	case strings.Contains(minuscula, "aliases"):
+		return map[string]string{"aliases": detalle}
+	default:
+		return map[string]string{"label": detalle}
+	}
+}
+
+func campoEnfocarAlta(errores map[string]string) string {
+	for _, campo := range []string{"label", "campos", "vendor", "product", "aliases"} {
+		if errores[campo] != "" {
+			if campo == "campos" {
+				return "vendor"
+			}
+			return campo
+		}
+	}
+	return "label"
+}
+
+func primerErrorAlta(errores map[string]string) string {
+	for _, campo := range []string{"label", "campos", "vendor", "product", "aliases"} {
+		if mensaje := errores[campo]; mensaje != "" {
+			return mensaje
+		}
+	}
+	return "Revisa la etiqueta y los datos del ítem"
+}
+
+func plural(n int, singular, plural string) string {
+	if n == 1 {
+		return singular
+	}
+	return plural
+}
+
+func mayusculaInicial(value string) string {
+	if value == "" {
+		return value
+	}
+	runes := []rune(value)
+	runes[0] = unicode.ToUpper(runes[0])
+	return string(runes)
+}
+
+func urlConAvisoSync(returnTo string, nuevos, stack int) string {
 	u, err := url.Parse(returnTo)
 	if err != nil {
-		return fmt.Sprintf("/?aviso=sync-ok&sync=%d", resultado)
+		return fmt.Sprintf("/?aviso=sync-ok&nuevos=%d&stack=%d", nuevos, stack)
 	}
 	q := u.Query()
 	q.Set("aviso", "sync-ok")
-	q.Set("sync", strconv.Itoa(resultado))
+	q.Set("nuevos", strconv.Itoa(nuevos))
+	q.Set("stack", strconv.Itoa(stack))
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+func urlSyncEstado(returnTo string) string {
+	q := url.Values{}
+	q.Set("return_to", returnTo)
+	return "/panel/sync?" + q.Encode()
+}
+
+func urlConAvisoEtiqueta(returnTo, etiqueta string, coincidencias int) string {
+	u, err := url.Parse(returnTo)
+	if err != nil {
+		return "/?aviso=etiqueta-agregada"
+	}
+	q := u.Query()
+	q.Set("aviso", "etiqueta-agregada")
+	q.Set("etiqueta", watchlist.Normalizar(etiqueta))
+	q.Set("matches", strconv.Itoa(coincidencias))
 	u.RawQuery = q.Encode()
 	return u.String()
 }
 
 func avisoDePanel(q url.Values) string {
-	if q.Get("aviso") != "sync-ok" {
+	switch q.Get("aviso") {
+	case "sync-ok":
+		nuevos, errNuevos := strconv.Atoi(q.Get("nuevos"))
+		stack, errStack := strconv.Atoi(q.Get("stack"))
+		if errNuevos == nil && errStack == nil && nuevos >= 0 && stack >= 0 {
+			return fmt.Sprintf("Sincronización de CVEs completada: %d %s · %d %s en tu stack",
+				nuevos, plural(nuevos, "nuevo", "nuevos"),
+				stack, plural(stack, "nuevo", "nuevos"))
+		}
+		return "Sincronización de CVEs completada"
+	case "etiqueta-agregada":
+		etiqueta := strings.TrimSpace(q.Get("etiqueta"))
+		if etiqueta == "" {
+			return "Etiqueta agregada"
+		}
+		if n, err := strconv.Atoi(q.Get("matches")); err == nil && n > 0 {
+			if n == 1 {
+				return fmt.Sprintf("Agregaste %s · 1 CVE coincide", etiqueta)
+			}
+			return fmt.Sprintf("Agregaste %s · %d CVEs coinciden", etiqueta, n)
+		}
+		return fmt.Sprintf("Agregaste %s · todavía no hay CVEs para ese producto", etiqueta)
+	default:
 		return ""
 	}
-	if n, err := strconv.Atoi(q.Get("sync")); err == nil && n >= 0 {
-		return fmt.Sprintf("Sincronización de CVEs completada: %d CVEs", n)
-	}
-	return "Sincronización de CVEs completada"
 }

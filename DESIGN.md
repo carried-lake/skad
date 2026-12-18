@@ -622,8 +622,11 @@ botones, inputs, badges y barras; los contenedores no son tarjetas anidadas. La
 | Resumen | panel | titular + barra de severidades proporcional (celdas `colspan` sobre track de 34px) + nav de 4 enlaces con número 30px, punto y label |
 | Watchlist | panel | lista con borde superior, label y conteo alineados, modo/origen muted, `Quitar` solo manual |
 | Alta colapsable | panel | `<details>` con summary pill `Agregar etiqueta`; campos con label visible y error `role=alert`/`aria-invalid` |
-| Escaneos | panel | host, edad relativa, mapeados/sin mapear y fuentes en muted |
-| Tabla de CVEs | panel | header 13px muted, filas hover `#111110`, severidad en badge pill, CVSS con score + `<progress>` de 72px, etiquetas en texto y fecha muted |
+| Escaneos | panel | host enlazado a `/maquinas/{host}`, edad relativa, mapeados/sin mapear y fuentes en muted |
+| Navegación de cabecera | `.nav` | enlaces `Panel` (`/`) y `Máquinas` (`/maquinas`) de 44px con `aria-current="page"` en la sección activa y foco visible |
+| Listado de máquinas | `GET /maquinas` | tabla `.tabla-maquinas` con caption y `th scope`, host enlazado al detalle, SO resumido (`SO no informado` si falta), frescura, servicios y conteo de CVEs; estado vacío con explicación |
+| Detalle de máquina | `GET /maquinas/{host}` | `← Volver a máquinas`, identidad en `<dl class="maquina-identidad">` (SO, familia/backend, build, arquitectura, último escaneo), frescura/fuentes, tabla `Tecnologías` y tabla de CVEs paginada con `return_to` |
+| Tabla de CVEs | panel y máquina | header 13px muted, filas hover `#111110`, severidad en badge pill, CVSS con score + `<progress>` de 72px, etiquetas en texto y fecha muted |
 | Detalle | `GET /cves/{id}` | titular serif enorme, meta inline, descripción y matches en prosa, métricas `<dl>` con borde superior y vector mono muted |
 | Banner de error | todas | borde y fondo de peligro, `<details>` técnico, link Recargar |
 | Login | `GET /login` | shell full-height con grilla de puntos radial + degradado, titular animado `.rise`, formulario centrado abajo |

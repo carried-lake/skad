@@ -120,13 +120,25 @@ marcada como incompleta con un aviso; nunca se presenta como “sin hallazgos”
 - Pantalla principal: **Actuar ahora** y **Revisar después**.
 - Actuar ahora: expuesto en `todas`/`red`, severidad alta o crítica y
   explotación activa (KEV, noticia de explotación, alerta del CSIRT o EPSS sobre
-  0.5); una exposición alta por configuración también entra.
+  0.5); una exposición alta por configuración también entra. Una CVE limitada
+  explícitamente a musl libc no se acciona en hosts Debian/Arch (glibc), queda
+  en Revisar y el detalle/popup explican el motivo; las CVEs aplicables
+  explotadas siguen la regla normal.
 - Nivel mínimo ALTA por defecto, configurable con `--min-severity` o
   `TUI_MIN_SEVERITY`; la tecla `s` rota el nivel en caliente.
 - KEV, EPSS y alertas del CSIRT se muestran por separado; las CVEs explotadas se
   muestran aunque estén bajo el umbral.
 - Teclas principales: `v` inventario, `n` diff, `r` recargar, `/` filtrar, `?`
   ayuda.
+- Solo las CVEs `afecta` entran en Prioridad (y en `priority` de
+  `inventory --json`); las `no_afecta` quedan fuera y conservan su estado real
+  en detalle y popup.
+- Solución no propone actualizar a una versión anterior: si la versión
+  instalada es igual o posterior a la corregida, indica que ya cubre el
+  hallazgo.
+- En Inventario, relevantes incluye los servicios mapeados y los que tienen
+  algún hallazgo en Prioridad (por nombre, producto, etiqueta o puerto); `a`
+  alterna con todas las unidades no internas.
 - La vista priorizada reparte la fila inferior en dos paneles siempre visibles:
   **Solución** a la izquierda y **Contexto** a la derecha, sin mover el foco. Los
   comandos de Solución son de referencia: la TUI no ejecuta nada ni edita
@@ -136,17 +148,19 @@ marcada como incompleta con un aviso; nunca se presenta como “sin hallazgos”
   `debian/dpkg · contenedor podman`. En modo fixtures el entorno se fuerza a
   `host` y el detalle marca `(contenedor)` cuando el servicio vive en un
   contenedor, con su nombre o imagen.
-- El panel **Contexto** combina hasta tres titulares de **Hacker News** (puntos,
-  comentarios y fecha) y hasta tres referencias de **NVD** (origen y etiquetas)
-  del CVE seleccionado. Se carga en segundo plano, ignora respuestas de una
+- El panel **Contexto** combina hasta tres titulares de **Hacker News** (enlace,
+  puntos, comentarios y fecha) y hasta tres referencias de **NVD** (enlace,
+  origen y etiquetas) del CVE seleccionado. Con el foco en Solución o Noticias,
+  `enter` abre sus pasos o noticias completas en un popup desplazable. Se carga en segundo plano, ignora respuestas de una
   selección anterior y reutiliza la caché. Si una fuente falla y hay una
   respuesta guardada, la muestra con su fecha y un aviso; si no hay caché, dice
   "no disponible" en vez de fingir que no hay menciones. Los hallazgos sin CVE
   indican "sin contexto externo", y los resultados se pueden refrescar con `r`.
-- La guía cubre CVEs con versión corregida en Debian/Ubuntu (`apt`), Arch
-  (`pacman -Syu`, actualización completa) y Windows/MSRC (KB o build y Windows
-  Update), CVEs sin versión publicada (aviso del proveedor y mitigación) y los
-  hallazgos de Telnet, SSH sin uso y servicios en todas las interfaces.
+- La guía cubre CVEs con versión corregida en Debian/Ubuntu (`apt update`,
+  actualización del paquete y reinicio de las unidades detectadas del producto),
+  Arch (`pacman -Syu`, actualización completa) y Windows/MSRC (KB o build y Windows Update), CVEs sin
+  versión publicada (aviso del proveedor y mitigación) y los hallazgos de
+  Telnet, SSH sin uso y servicios en todas las interfaces.
 - Los planes dependen del entorno: en Windows la exposición usa PowerShell
   (`Get-NetTCPConnection`, `New-NetFirewallRule`, `Disable-LocalUser`); para un
   servicio contenedor la CVE propone actualizar o reconstruir la imagen y

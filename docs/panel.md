@@ -61,14 +61,60 @@ de una fila borrada puede reutilizarse en una fila activa nueva; la unicidad de
 El bloque **Escaneos** de la barra lateral muestra la frescura por host: el
 último escaneo aceptado, hace cuánto fue, cuántos servicios quedaron mapeados y
 sin mapear, y la fecha de cada fuente informada por el escáner (`osv`,
-`kev`, `epss`, `csirt`, y las fuentes de metadatos cuando corresponda). Si
-todavía no se ingirió ningún escaneo, el bloque dice **Sin escaneos**.
+`kev`, `epss`, `csirt`, y las fuentes de metadatos cuando corresponda). Cada
+host enlaza a su detalle en `/maquinas/{host}`. Si todavía no se ingirió ningún
+escaneo, el bloque dice **Sin escaneos**.
+
+## Máquinas
+
+La cabecera del panel autenticado navega entre **Panel** (`/`) y **Máquinas**
+(`/maquinas`); la sección activa se marca con `aria-current="page"`.
+
+- `GET /maquinas` lista una fila por host con al menos un escaneo aceptado
+  (ordenados por escaneo más reciente y host ascendente): SO, último escaneo,
+  servicios mapeados/sin mapear y CVEs de esa máquina, con enlace al detalle.
+  Sin escaneos muestra un estado vacío que explica cómo enviar uno y no dibuja
+  una tabla vacía.
+- `GET /maquinas/{host}` muestra el detalle de una sola máquina: `← Volver a
+  máquinas`, identidad del host con SO, familia/backend, build, arquitectura y
+  último escaneo; frescura, servicios mapeados/sin mapear y fuentes; tabla de
+  tecnologías con nombre, tipo, versión, producto y CPE (`Sin mapear` si el
+  servicio no tiene CPE); y tabla paginada de CVEs que coinciden solo con las
+  entradas `scan` de ese host, con `return_to` hacia la máquina. El host se
+  normaliza a minúsculas y un host inválido o inexistente responde `404` en
+  español con enlace a `/maquinas`.
+
+Los escaneos antiguos sin metadatos de SO siguen siendo válidos y muestran
+**SO no informado**, conservando sus tecnologías, fuentes y CVEs. Las entradas
+manuales de la watchlist y los escaneos de otros hosts no suman en los conteos
+ni en la tabla de una máquina. Las vistas reutilizan los componentes y tokens
+de `DESIGN.md`, sin JavaScript ni estilos inline.
 
 La frescura por host es distinta de la sync global de CVEs del veredicto
 principal: la primera describe cuándo se escaneó cada máquina y qué fuentes
 trajo ese escaneo; la segunda describe la última corrida de NVD registrada en
 `sync_runs`. Un host puede tener un escaneo reciente y una sync de CVEs vieja, o
 al revés; el panel muestra ambos datos por separado.
+
+## Sync manual
+
+`Sincronizar ahora` arranca la ingesta en segundo plano y redirige a
+`GET /panel/sync`, una página propia sin formularios ni JavaScript que
+deshabilita el botón con `Sincronizando…`, anuncia el inicio con
+`role="status"` y se recarga sola cada 2 segundos. Mientras tanto, el panel
+principal muestra el botón deshabilitado y `Sync en curso` sin recargarse, para
+no borrar etiquetas o fechas que se estén escribiendo. Un segundo envío durante
+la sync reutiliza la misma espera y no lanza otra ingesta. Al terminar, el panel
+vuelve a `return_to` con el resumen `Sincronización de CVEs completada: N nuevos
+· M nuevos en tu stack`, calculado contra los totales previos al inicio. Si la
+sync falla, se muestra el banner de error con el detalle y el botón vuelve a
+quedar disponible.
+
+Las CVEs nuevas y las existentes sin datos de producto se completan con los
+productos `affected` de su registro CVE 5.x (CIRCL/cve.org) aunque NVD todavía
+no publique CPE; así pueden cruzar contra la watchlist sin esperar el análisis
+de NVD. Las CVEs ya guardadas conservan sus productos CNA cuando una re-sync de
+NVD no trae productos.
 
 ## Rutas
 
@@ -84,22 +130,38 @@ Solo con el panel activo:
 | `GET` | `/watchlist/{id}/delete` | sesión | Confirmación con el conteo de CVEs afectadas. |
 | `POST` | `/watchlist/{id}/delete` | sesión + CSRF | Baja y `303` a `return_to`. |
 | `GET` | `/cves/{cve_id}` | sesión | Detalle con CVSS, productos y explicación del match. |
-| `POST` | `/panel/sync` | sesión + CSRF | Sync manual de CVEs; hereda el `409` si ya hay una en curso. |
+| `GET` | `/maquinas` | sesión | Listado de máquinas escaneadas con SO, frescura, servicios y CVEs por host. |
+| `GET` | `/maquinas/{host}` | sesión | Detalle de una máquina: SO, tecnologías, frescura y CVEs acotadas al host; `404` si no existe o el host es inválido. |
+| `POST` | `/panel/sync` | sesión + CSRF | Inicia la sync manual en segundo plano y `303` a la página de progreso. |
+| `GET` | `/panel/sync` | sesión | Progreso con recarga automática; al terminar redirige a `return_to` con el resultado. |
 | `GET` | `/static/panel.css` | pública | Hoja de estilos embebida (`no-store`). |
+| `GET` | `/static/mascota.css` | pública | Animaciones de la mascota Ping (`no-store`). |
 
 Sin sesión, un `GET` responde `303` a `/login?return_to=...` y un `POST`
 responde `303` a `/login` sin ejecutar la acción. `/login` y el CSS son públicos
 para poder autenticarse.
 
-Filtros de `GET /`: `?severidad=CRITICAL|HIGH|MEDIUM|LOW`, `?desde=YYYY-MM-DD`
-y `?hasta=YYYY-MM-DD`. Se combinan con `AND` y se aplican al veredicto y a la
-tabla. Una fecha sin hora cubre el día completo en `TZ`.
+La mascota Ping del panel se renderiza como SVG inline reutilizable
+(`templates/mascota.html`): `idle` en el login y el resumen tranquilo,
+`loading` durante la sincronización, `success` cuando no hay CVEs que afecten
+el stack y `error` cuando hay críticas o altas. Las animaciones viven en
+`static/mascota.css`, no usan JavaScript y se desactivan con
+`prefers-reduced-motion`.
 
-La tabla muestra como máximo **100 filas** con `Mostrando N de M`. Cuando hay
-más, `Ver más` usa un cursor propio con el ranking de severidad, la fecha y el
+Filtros de `GET /`: `?severidad=CRITICAL|HIGH|MEDIUM|LOW|SIN_DATO`,
+`?desde=YYYY-MM-DD` y `?hasta=YYYY-MM-DD`. Se combinan con `AND` y se aplican
+al veredicto y a la tabla. Una fecha sin hora cubre el día completo en `TZ`.
+`SIN_DATO` filtra las CVEs sin severidad; la barra del resumen incluye esa
+categoría y los totales distinguen coincidencias del stack de CVEs sincronizados
+en total. Cuando faltan datos de producto se muestra un aviso de cruce parcial
+junto al título; la ausencia de CPE de NVD no lo marca si la CVE tiene productos
+CNA o `affected`, porque el cruce también usa esos nombres de producto.
+
+La tabla muestra como máximo **25 filas** con `Mostrando N de M`. Cuando hay
+más, `Siguiente` usa un cursor propio con el ranking de severidad, la fecha y el
 `cve_id`: no usa `hasta`, para no omitir CVEs de severidad menor publicadas
-después. La frescura sale de `sync_runs` (`Nunca se sincronizó`, última sync
-correcta o última fallida). Con `PANEL_SINCE` aparece una fila divisoria de
+después. La frescura sale de `sync_runs` (`Nunca se sincronizó`, `Última sync
+hace 3 h (4458)` o última fallida). Con `PANEL_SINCE` aparece una fila divisoria de
 novedades; el estado de lectura no se guarda.
 
 Con el panel apagado, `/` y cualquier ruta no-API responden `404` con la página

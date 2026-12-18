@@ -226,6 +226,56 @@ func TestIntegracionMatchesConDatosReales(t *testing.T) {
 	}
 }
 
+func TestPanelHost(t *testing.T) {
+	pool := integrationPool(t)
+	ctx := context.Background()
+	store := New(pool)
+
+	ids := []string{"cve-2099-8301", "cve-2099-8302", "cve-2099-8303"}
+	limpiar := func() {
+		pool.Exec(ctx, `DELETE FROM cves WHERE cve_id = ANY($1)`, ids)
+		pool.Exec(ctx, `DELETE FROM watchlist_items WHERE label LIKE 'panel-host-%'`)
+	}
+	limpiar()
+	t.Cleanup(limpiar)
+
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO cves (cve_id, descripcion, severidad, producto,
+		                  fecha_publicacion, vendor, product, cvss_score)
+		VALUES
+			($1, 'host a', 'CRITICAL', 'nginx', now(), 'nginx', 'nginx', 9.8),
+			($2, 'manual', 'HIGH', 'php', now(), 'php', 'php', 7.5),
+			($3, 'host b', 'MEDIUM', 'samba', now(), 'samba', 'samba', 5.0)`, ids[0], ids[1], ids[2]); err != nil {
+		t.Fatalf("insertar CVEs: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO cve_products (cve_id, vendor, product, cpe) VALUES
+			($1, 'nginx', 'nginx', 'cpe:2.3:a:nginx:nginx:1'),
+			($2, 'php', 'php', 'cpe:2.3:a:php:php:1'),
+			($3, 'samba', 'samba', 'cpe:2.3:a:samba:samba:1')`, ids[0], ids[1], ids[2]); err != nil {
+		t.Fatalf("insertar productos: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO watchlist_items (label, vendor, product, match_mode, origin, host) VALUES
+			('panel-host-ci-web-01', 'nginx', 'nginx', 'exact', 'scan', 'ci-web-01'),
+			('panel-host-manual', 'php', 'php', 'exact', 'manual', NULL),
+			('panel-host-ci-db-01', 'samba', 'samba', 'exact', 'scan', 'ci-db-01')`); err != nil {
+		t.Fatalf("insertar watchlist: %v", err)
+	}
+
+	res, err := store.MatchesPanel(ctx, watchlist.PanelFilter{Host: "ci-web-01"})
+	if err != nil {
+		t.Fatalf("MatchesPanel host: %v", err)
+	}
+	if res.Total != 1 || res.Criticas != 1 || res.Altas != 0 || len(res.Items) != 1 ||
+		res.Items[0].CVEID != "cve-2099-8301" {
+		t.Fatalf("matches ci-web-01 = %+v", res)
+	}
+	if len(res.Items[0].Labels) != 1 || res.Items[0].Labels[0] != "panel-host-ci-web-01" {
+		t.Fatalf("labels contaminadas = %+v", res.Items[0].Labels)
+	}
+}
+
 // TestIntegracionPanelPaginacionSinOmitir cubre el caso que rompía el paginado
 // por "hasta": la página 1 termina en CRITICAL y la 2 trae HIGH posteriores.
 func TestIntegracionPanelPaginacionSinOmitir(t *testing.T) {
@@ -281,39 +331,44 @@ func TestIntegracionPanelPaginacionSinOmitir(t *testing.T) {
 	if err != nil {
 		t.Fatalf("página 1: %v", err)
 	}
-	if len(pagina1.Items) != 100 || pagina1.Total != 150 {
-		t.Fatalf("página 1 = %d filas, total %d; esperado 100/150",
-			len(pagina1.Items), pagina1.Total)
+	if len(pagina1.Items) != watchlist.LimitePanel || pagina1.Total != 150 {
+		t.Fatalf("página 1 = %d filas, total %d; esperado %d/150",
+			len(pagina1.Items), pagina1.Total, watchlist.LimitePanel)
+	}
+	vistos := make(map[string]bool)
+	for _, item := range pagina1.Items {
+		vistos[item.CVEID] = true
 	}
 	ultima := pagina1.Items[len(pagina1.Items)-1]
 	cursor := &watchlist.PanelCursor{
 		Rank:  watchlist.RangoSeveridad(ultima.Severidad),
 		Fecha: ultima.Fecha, FechaNula: ultima.Fecha == nil, CVEID: ultima.CVEID,
 	}
-
-	pagina2, err := store.MatchesPanel(ctx, watchlist.PanelFilter{Cursor: cursor})
-	if err != nil {
-		t.Fatalf("página 2: %v", err)
-	}
-	if len(pagina2.Items) != 50 || pagina2.Total != 150 {
-		t.Fatalf("página 2 = %d filas, total %d; esperado 50/150",
-			len(pagina2.Items), pagina2.Total)
-	}
-
-	vistos := make(map[string]bool)
-	for _, item := range append(pagina1.Items, pagina2.Items...) {
-		if vistos[item.CVEID] {
-			t.Fatalf("CVE repetida entre páginas: %s", item.CVEID)
+	offset := len(pagina1.Items)
+	for len(vistos) < 150 {
+		pagina, err := store.MatchesPanel(ctx, watchlist.PanelFilter{Cursor: cursor})
+		if err != nil {
+			t.Fatalf("página siguiente: %v", err)
 		}
-		vistos[item.CVEID] = true
+		if len(pagina.Items) == 0 || pagina.Total != 150 {
+			t.Fatalf("página siguiente = %d filas, total %d", len(pagina.Items), pagina.Total)
+		}
+		for _, item := range pagina.Items {
+			if vistos[item.CVEID] {
+				t.Fatalf("CVE repetida entre páginas: %s", item.CVEID)
+			}
+			vistos[item.CVEID] = true
+		}
+		offset += len(pagina.Items)
+		ultima = pagina.Items[len(pagina.Items)-1]
+		cursor = &watchlist.PanelCursor{
+			Rank:  watchlist.RangoSeveridad(ultima.Severidad),
+			Fecha: ultima.Fecha, FechaNula: ultima.Fecha == nil,
+			CVEID: ultima.CVEID, Offset: offset,
+		}
 	}
 	if len(vistos) != 150 {
 		t.Fatalf("CVEs distintas = %d, esperado 150", len(vistos))
-	}
-	for _, item := range pagina2.Items {
-		if item.Severidad != "HIGH" {
-			t.Fatalf("página 2 incluyó %s (%s)", item.CVEID, item.Severidad)
-		}
 	}
 
 	filtrado, err := store.MatchesPanel(ctx, watchlist.PanelFilter{Severidad: "high"})
@@ -334,5 +389,55 @@ func TestIntegracionPanelPaginacionSinOmitir(t *testing.T) {
 	}
 	if len(detalle.Matches) != 1 || detalle.Matches[0].Label != etiqueta {
 		t.Fatalf("matches = %+v", detalle.Matches)
+	}
+}
+
+func TestIntegracionMigracionNormalizaProductosCNA(t *testing.T) {
+	pool := integrationPool(t)
+	ctx := context.Background()
+	const id = "cve-2099-9100"
+	limpiar := func() {
+		pool.Exec(context.Background(), `DELETE FROM cves WHERE cve_id = $1`, id)
+	}
+	limpiar()
+	t.Cleanup(limpiar)
+
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO cves (cve_id, descripcion, severidad, producto, fecha_publicacion)
+		VALUES ($1, 'cna', 'HIGH', 'php', now())`, id); err != nil {
+		t.Fatalf("insertar CVE: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO cve_products (cve_id, vendor, product, cpe) VALUES
+			($1, 'php group', 'php', ''),
+			($1, 'apache software foundation', 'apache http server', ''),
+			($1, 'linux', 'linux', '')`, id); err != nil {
+		t.Fatalf("insertar productos CNA: %v", err)
+	}
+	raw, err := os.ReadFile("../../../migrations/000009_normalize_cna_products.up.sql")
+	if err != nil {
+		t.Fatalf("leer migración: %v", err)
+	}
+	if _, err := pool.Exec(ctx, string(raw)); err != nil {
+		t.Fatalf("aplicar migración: %v", err)
+	}
+
+	rows, err := pool.Query(ctx,
+		`SELECT vendor, product FROM cve_products WHERE cve_id = $1 ORDER BY vendor, product`, id)
+	if err != nil {
+		t.Fatalf("leer productos: %v", err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var vendor, product string
+		if err := rows.Scan(&vendor, &product); err != nil {
+			t.Fatalf("scan: %v", err)
+		}
+		got = append(got, vendor+"/"+product)
+	}
+	want := []string{"apache/http_server", "linux/linux_kernel", "php/php"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("productos normalizados = %v, esperado %v", got, want)
 	}
 }

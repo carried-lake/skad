@@ -36,6 +36,29 @@ skad watch --once --webhook http://127.0.0.1:9000/hook
 
 Tutorial completo: [docs/tutorial-skad.md](docs/tutorial-skad.md).
 
+## Teclas de la TUI
+
+El pie es contextual y solo muestra los botones que funcionan en la pestaña
+activa:
+
+| Pestaña | Botones del pie |
+| --- | --- |
+| Prioridad | `mover`, `panel`, `abrir`, `severidad`, `ayuda`, `salir` |
+| Inventario | `mover`, `panel`, `abrir`, `filtrar`, `ver todas`, `ayuda`, `salir` |
+| Cambios | `recargar`, `volver`, `ayuda`, `salir` |
+| Tecnologías | `mover`, `panel`, `abrir`, `editar`, `ayuda`, `salir` |
+| Agente | `ayuda`, `salir` |
+
+`/` y `a` (ver todas) solo actúan en Inventario; `s` rota la severidad solo en
+Prioridad. `v` alterna Prioridad e Inventario y `n` abre Cambios como alias de
+teclado, pero no se dibujan en el pie. `enter`/`abrir` abre el popup del panel
+enfocado: detalle para cualquier hallazgo (CVE o exposición sin CVE), pasos
+completos en Solución y noticias con enlaces en Noticias; en Cambios y Agentes
+no hace nada. En la encuesta `WATCHLIST`, `alt+e`/`g` guardan y
+`esc`/`q` descartan (con confirmación si hay cambios) y muestran "Sin cambios en
+la watchlist". El detalle completo de paneles, atajos y encuesta está en
+[docs/demo/README.md](docs/demo/README.md).
+
 ## Fuentes de CVEs
 
 La detección por versión exacta usa OSV.dev en Debian/Ubuntu, el tracker de Arch

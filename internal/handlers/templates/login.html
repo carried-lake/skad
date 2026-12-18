@@ -1,15 +1,16 @@
 {{define "content"}}
 <section class="login">
-  <img class="login-mascot" src="/static/ping/ping-isotipo.svg" alt="Ping" width="200" height="210">
+  {{template "mascota" .Ping}}
   <h1 class="display login-title"><span class="rise rise-1">Entrar</span> <span class="rise rise-2">al</span> <span class="rise rise-3">panel</span></h1>
-  <p class="login-lead rise rise-4">Usá la API key configurada en el servidor.</p>
+  <p class="login-lead rise rise-4">Usa la API key configurada en el servidor.</p>
   <form class="login-form rise rise-5" method="post" action="/login">
     <input type="hidden" name="return_to" value="{{.ReturnTo}}">
     <label for="clave">Clave</label>
     <div class="login-row">
-      <input id="clave" name="clave" type="password" autocomplete="current-password" required autofocus>
+      <input id="clave" name="clave" type="password" autocomplete="current-password" required autofocus aria-invalid="{{if .Error}}true{{else}}false{{end}}"{{if .Error}} aria-describedby="error-clave"{{end}}>
       <button class="p" type="submit">Entrar</button>
     </div>
+    {{if .Error}}<p class="campo-error" id="error-clave" role="alert">{{.Error}}</p>{{end}}
   </form>
 </section>
 {{end}}

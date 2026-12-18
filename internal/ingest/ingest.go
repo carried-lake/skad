@@ -17,7 +17,9 @@ var (
 	ErrAgenteConflicto    = errors.New("ingest: conflicto de identidad host/agent_id")
 	ErrFechaAusente       = errors.New("ingest: scanned_at inválido")
 	ErrServicioInvalido   = errors.New("ingest: servicio inválido")
+	ErrOSInvalido         = errors.New("ingest: metadato de SO inválido")
 	ErrStale              = errors.New("ingest: escaneo más antiguo que el último")
+	ErrHostNoEncontrado   = errors.New("ingest: host sin escaneos")
 	ErrEtiquetaConflicto  = errors.New("ingest: etiqueta en conflicto con un ítem manual")
 	ErrScanItemReadOnly   = errors.New("ingest: los ítems de escaneo no se borran a mano")
 )
@@ -51,6 +53,13 @@ type Payload struct {
 	ScannedAt       time.Time `json:"scanned_at"`
 	Services        []Service `json:"services"`
 	Sources         []Source  `json:"sources,omitempty"`
+	Distro          string    `json:"distro,omitempty"`
+	OSName          string    `json:"os_name,omitempty"`
+	OSVersion       string    `json:"os_version,omitempty"`
+	OSBuild         string    `json:"os_build,omitempty"`
+	OSArchitecture  string    `json:"os_architecture,omitempty"`
+	PackageBackend  string    `json:"package_backend,omitempty"`
+	PackageSource   string    `json:"package_source,omitempty"`
 }
 
 // Result resume la ingesta para el operador.
@@ -73,4 +82,17 @@ type ScanSummary struct {
 	Services        int       `json:"services"`
 	Mapped          int       `json:"mapped"`
 	Unmapped        int       `json:"unmapped"`
+	Distro          string    `json:"distro,omitempty"`
+	OSName          string    `json:"os_name,omitempty"`
+	OSVersion       string    `json:"os_version,omitempty"`
+	OSBuild         string    `json:"os_build,omitempty"`
+	OSArchitecture  string    `json:"os_architecture,omitempty"`
+	PackageBackend  string    `json:"package_backend,omitempty"`
+	PackageSource   string    `json:"package_source,omitempty"`
+}
+
+// ScanDetail suma los servicios del payload al último escaneo de un host.
+type ScanDetail struct {
+	ScanSummary
+	Services []Service `json:"services"`
 }

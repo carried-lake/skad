@@ -1,10 +1,21 @@
 {{define "header-extra"}}
 <span class="sync-status">{{.Verdict}}</span>
-<form class="sync-form" method="post" action="/panel/sync">
-  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-  <input type="hidden" name="return_to" value="{{.ReturnTo}}">
-  <button class="g" type="submit" title="La sincronización de CVEs puede tardar varios minutos; al terminar volvés al panel con el resultado.">Sincronizar ahora</button>
-</form>
+<div class="sync-box">
+  <form class="sync-form" method="post" action="/panel/sync"{{if .SyncEnCurso}} aria-busy="true"{{end}}>
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <input type="hidden" name="return_to" value="{{.ReturnTo}}">
+    {{if .SyncEnCurso}}
+    <button class="g" type="submit" disabled aria-describedby="sync-note">Sincronizando…</button>
+    {{else}}
+    <button class="g" type="submit" aria-describedby="sync-note">Sincronizar ahora</button>
+    {{end}}
+  </form>
+  {{if .SyncEnCurso}}
+  <p class="nota sync-note" id="sync-note" role="status" aria-live="polite">Sincronizando CVEs…</p>
+  {{else}}
+  <p class="nota sync-note" id="sync-note">Puede tardar unos minutos.</p>
+  {{end}}
+</div>
 {{end}}
 {{define "error-extra"}}
 {{if .ErrorFormLink}}<p><a href="{{.ErrorFormLink}}">Ir al formulario</a></p>{{end}}
@@ -12,19 +23,36 @@
 {{define "content"}}
 <section class="resumen">
   <div class="resumen-head">
-    <h1 class="display">{{if .TotalesError}}No se pudieron cargar los CVEs{{else}}{{.Total}} {{if eq .Total 1}}CVE afecta{{else}}CVEs afectan{{end}} tu stack{{end}}</h1>
-    {{if .PingArchivo}}<img class="resumen-ping" src="/static/ping/{{.PingArchivo}}" alt="{{.PingAlt}}" width="96" height="101">{{end}}
+    <div class="resumen-titulo">
+      <h1 class="display">{{if .TotalesError}}No se pudieron cargar los CVEs{{else if .SinCruce}}No pudimos cruzar tu stack{{else}}{{.Total}} {{if eq .Total 1}}CVE podría afectar{{else}}CVEs podrían afectar{{end}} tu stack{{end}}</h1>
+      {{if not .TotalesError}}
+      {{if .CVEsSincronizados}}
+      <p class="totales-ayuda">{{.Total}} {{if eq .Total 1}}coincidencia{{else}}coincidencias{{end}} con tus etiquetas · {{.CVEsSincronizados}} en total.</p>
+      {{else}}
+      <p class="totales-ayuda">{{.Total}} {{if eq .Total 1}}coincidencia{{else}}coincidencias{{end}} con tus etiquetas.</p>
+      {{end}}
+      {{end}}
+    </div>
+    {{if .Ping.Estado}}{{template "mascota" .Ping}}{{end}}
   </div>
+  {{if and (not .TotalesError) .CruceParcial}}
+  <div class="cruce-aviso" role="note">
+    {{if .Ocultos}}<p><strong>Cruce parcial:</strong> {{.Ocultos}} de {{.CVEsSincronizados}} CVEs no tienen datos de producto y no pueden coincidir.</p>{{end}}
+  </div>
+  {{end}}
   {{if not .TotalesError}}
   <div class="resumen-barra">
+    {{if .Total}}
     <div class="barra" aria-hidden="true">
       <table class="barra-track"><tr>
         {{if .PctCriticas}}<td colspan="{{.PctCriticas}}" class="barra-critical"></td>{{end}}
         {{if .PctAltas}}<td colspan="{{.PctAltas}}" class="barra-high"></td>{{end}}
         {{if .PctMedias}}<td colspan="{{.PctMedias}}" class="barra-medium"></td>{{end}}
         {{if .PctBajas}}<td colspan="{{.PctBajas}}" class="barra-low"></td>{{end}}
+        {{if .PctSinSeveridad}}<td colspan="{{.PctSinSeveridad}}" class="barra-none"></td>{{end}}
       </tr></table>
     </div>
+    {{end}}
     <nav class="severidades" aria-label="Filtrar por severidad">
       <a class="severidad-link{{if eq .Filtros.Severidad ""}} activo{{end}}" href="/{{if or .Filtros.Desde .Filtros.Hasta}}?{{if .Filtros.Desde}}desde={{.Filtros.Desde | urlquery}}{{if .Filtros.Hasta}}&amp;{{end}}{{end}}{{if .Filtros.Hasta}}hasta={{.Filtros.Hasta | urlquery}}{{end}}{{end}}#cves"{{if eq .Filtros.Severidad ""}} aria-current="true"{{end}}>
         <span class="severidad-num">{{.Total}}</span>
@@ -47,10 +75,10 @@
         <span class="severidad-label"><span class="punto punto-low" aria-hidden="true"></span>bajas</span>
       </a>
       {{if .SinSeveridad}}
-      <span class="severidad-link">
+      <a class="severidad-link{{if eq .Filtros.Severidad "SIN_DATO"}} activo{{end}}" href="/?severidad=SIN_DATO{{if .Filtros.Desde}}&amp;desde={{.Filtros.Desde | urlquery}}{{end}}{{if .Filtros.Hasta}}&amp;hasta={{.Filtros.Hasta | urlquery}}{{end}}#cves"{{if eq .Filtros.Severidad "SIN_DATO"}} aria-current="true"{{end}}>
         <span class="severidad-num">{{.SinSeveridad}}</span>
         <span class="severidad-label"><span class="punto punto-none" aria-hidden="true"></span>sin severidad</span>
-      </span>
+      </a>
       {{end}}
     </nav>
   </div>
@@ -65,15 +93,15 @@
       {{range .Watchlist}}
       <li class="watchlist-item">
         <span class="watchlist-label">{{.Label}}</span>
-        <span class="watchlist-count">{{.Matches}} CVEs</span>
-        <span class="watchlist-mode">{{.ModeTexto}}</span>
+        <span class="watchlist-count">{{.Matches}} {{if eq .Matches 1}}CVE{{else}}CVEs{{end}}</span>
+        <span class="watchlist-mode">{{.ModeTexto}}{{if and (eq .Matches 0) $.CruceParcial}} · cruce parcial{{end}}</span>
         <span class="watchlist-origin {{if .EsScan}}scan{{else}}manual{{end}}">{{.OriginTexto}}</span>
         {{if not .EsScan}}<a class="watchlist-remove" href="{{.BajaURL}}" aria-label="Quitar {{.Label}}">Quitar</a>{{end}}
       </li>
       {{end}}
     </ul>
     {{else}}
-    <p class="vacio">Agregá PHP, Apache o PostgreSQL para empezar.</p>
+    <p class="vacio">Agrega PHP, Apache o PostgreSQL para empezar.</p>
     {{end}}
 
     <details id="alta" class="alta"{{if .FormErrors}} open{{end}}>
@@ -81,19 +109,32 @@
       <form class="alta-form" method="post" action="/watchlist">
         <input type="hidden" name="csrf_token" value="{{.CSRF}}">
         <input type="hidden" name="return_to" value="{{.ReturnTo}}">
+        <p class="ayuda" id="ayuda-alta">Completa la etiqueta y además proveedor y producto, o solo proveedor, o al menos un alias. Proveedor y producto usan el nombre canónico del CPE, por ejemplo <code>apache</code> y <code>http_server</code>.</p>
         <div class="campo">
           <label for="label">Etiqueta</label>
-          <input id="label" name="label" value="{{.Form.Label}}" required aria-invalid="{{if .FormErrors.label}}true{{else}}false{{end}}" {{if .FormErrors.label}}aria-describedby="error-label"{{end}}>
-          {{if .FormErrors.label}}<p class="campo-error" id="error-label">{{.FormErrors.label}}</p>{{end}}
+          <input id="label" name="label" value="{{.Form.Label}}" required aria-invalid="{{if .FormErrors.label}}true{{else}}false{{end}}" aria-describedby="ayuda-alta{{if .FormErrors.label}} error-label{{end}}"{{if eq .Form.FocusField "label"}} autofocus{{end}}>
+          {{if .FormErrors.label}}<p class="campo-error" id="error-label" role="alert">{{.FormErrors.label}}</p>{{end}}
         </div>
-        <div class="campo"><label for="vendor">Vendor</label><input id="vendor" name="vendor" value="{{.Form.Vendor}}"></div>
-        <div class="campo"><label for="product">Product</label><input id="product" name="product" value="{{.Form.Product}}"></div>
-        <div class="campo"><label for="aliases">Aliases (separados por coma)</label><input id="aliases" name="aliases" value="{{.Form.Aliases}}"></div>
+        <div class="campo">
+          <label for="vendor">Proveedor</label>
+          <input id="vendor" name="vendor" value="{{.Form.Vendor}}" aria-invalid="{{if or .FormErrors.vendor .FormErrors.campos}}true{{else}}false{{end}}" aria-describedby="ayuda-alta{{if .FormErrors.vendor}} error-vendor{{else if .FormErrors.campos}} error-campos{{end}}"{{if eq .Form.FocusField "vendor"}} autofocus{{end}}>
+          {{if .FormErrors.vendor}}<p class="campo-error" id="error-vendor" role="alert">{{.FormErrors.vendor}}</p>{{end}}
+        </div>
+        <div class="campo">
+          <label for="product">Producto</label>
+          <input id="product" name="product" value="{{.Form.Product}}" aria-invalid="{{if or .FormErrors.product .FormErrors.campos}}true{{else}}false{{end}}" aria-describedby="ayuda-alta{{if .FormErrors.product}} error-product{{else if .FormErrors.campos}} error-campos{{end}}"{{if eq .Form.FocusField "product"}} autofocus{{end}}>
+          {{if .FormErrors.product}}<p class="campo-error" id="error-product" role="alert">{{.FormErrors.product}}</p>{{end}}
+        </div>
+        <div class="campo">
+          <label for="aliases">Aliases (separados por coma)</label>
+          <input id="aliases" name="aliases" value="{{.Form.Aliases}}" aria-invalid="{{if or .FormErrors.aliases .FormErrors.campos}}true{{else}}false{{end}}" aria-describedby="ayuda-alta{{if .FormErrors.aliases}} error-aliases{{else if .FormErrors.campos}} error-campos{{end}}"{{if eq .Form.FocusField "aliases"}} autofocus{{end}}>
+          {{if .FormErrors.aliases}}<p class="campo-error" id="error-aliases" role="alert">{{.FormErrors.aliases}}</p>{{end}}
+        </div>
+        {{if .FormErrors.campos}}<p class="campo-error" id="error-campos" role="alert">{{.FormErrors.campos}}</p>{{end}}
         <button class="p" type="submit">Agregar</button>
       </form>
     </details>
 
-    <p class="nota sync-note">La sincronización de CVEs puede tardar varios minutos; al terminar volvés al panel con el resultado.</p>
 
     <section class="escaneos">
       <h2 class="section-title">Escaneos</h2>
@@ -101,7 +142,7 @@
       <ul class="hosts">
         {{range .Scans}}
         <li>
-          <strong>{{.Host}}</strong>
+          <a class="host-link" href="/maquinas/{{.Host}}"><strong>{{.Host}}</strong></a>
           <span class="edad">{{.Edad}}</span>
           <span class="conteo">{{.Mapped}} mapeados · {{.Unmapped}} sin mapear</span>
           {{if .Sources}}
@@ -121,8 +162,9 @@
   <section id="cves" class="resultados">
     <div class="resultados-head">
       <div>
-        <h2 class="section-title">CVEs que te afectan</h2>
+        <h2 class="section-title">CVEs que podrían afectar tu stack</h2>
         {{if .ResultadosCount}}<p class="resultados-count">{{.ResultadosCount}}</p>{{end}}
+        <p class="resultados-nota">Cruce por producto/CPE (incluye productos CNA sin CPE); no compara versiones instaladas.</p>
         <a class="quitar-filtros ir-stack" href="#tu-stack">Ir a tu stack</a>
         {{if .FiltrosActivos}}<a class="quitar-filtros" href="/#cves">Quitar filtros</a>{{end}}
       </div>
@@ -134,11 +176,11 @@
       </form>
     </div>
     {{if .FiltroInvalido}}
-    <p class="vacio">Corregí el filtro para ver la lista.</p>
+    <p class="vacio">Corrige el filtro para ver la lista.</p>
     {{else if .Rows}}
     <div class="tabla-wrap">
       <table class="tabla-cves">
-        <caption class="sr-only">CVEs que te afectan</caption>
+        <caption class="sr-only">CVEs que podrían afectar tu stack</caption>
         <thead>
           <tr>
             <th scope="col">CVE</th>
@@ -173,13 +215,14 @@
     </div>
     {{else if .Total}}
     <p class="vacio">Ningún CVE coincide con el filtro.</p>
+    {{else if .SinCruce}}
+    <p class="vacio">{{.MensajeCruce}}</p>
     {{else}}
-    <p class="vacio">No hay CVEs que matcheen tu stack. Revisá tus etiquetas.</p>
+    <p class="vacio">No hay CVEs que coincidan con tu stack.</p>
     {{end}}
     <div class="resultados-foot">
       {{if .PreviousURL}}<a class="g" href="{{.PreviousURL}}">Anterior</a>{{end}}
-      {{if .NextURL}}<a class="g" href="{{.NextURL}}">Ver más</a>{{end}}
-      {{if .Ocultos}}<p class="nota">{{.Ocultos}} CVEs no tienen datos de producto y no pueden matchear.</p>{{end}}
+      {{if .NextURL}}<a class="g" href="{{.NextURL}}">Siguiente</a>{{end}}
     </div>
   </section>
 </div>

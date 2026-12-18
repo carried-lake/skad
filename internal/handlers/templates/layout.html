@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.Title}} · Panel CVEs</title>
   <link rel="stylesheet" href="/static/panel.css">
+  <link rel="stylesheet" href="/static/mascota.css">
+  {{block "head-extra" .}}{{end}}
 </head>
 <body>
 <div class="shell{{if .EsLogin}} shell-login{{end}}">
@@ -13,6 +15,12 @@
       <img class="brand-mark" src="/static/ping/ping-isotipo.svg" alt="" width="28" height="29">
       <span>Panel de CVEs</span>
     </a>
+    {{if not .EsLogin}}
+    <nav class="nav" aria-label="Secciones">
+      <a class="nav-link" href="/"{{if eq .NavActual "panel"}} aria-current="page"{{end}}>Panel</a>
+      <a class="nav-link" href="/maquinas"{{if eq .NavActual "maquinas"}} aria-current="page"{{end}}>Máquinas</a>
+    </nav>
+    {{end}}
     {{block "header-extra" .}}{{end}}
     {{if .CSRF}}
     <form class="logout" method="post" action="/logout">
@@ -22,12 +30,11 @@
     {{end}}
   </header>
   <main>
-    {{if .Error}}
+    {{if and .Error (not .EsLogin)}}
     <div class="banner" role="alert">
       <p>{{.Error}}</p>
       {{if .ErrorDetail}}<details><summary>Detalle técnico</summary><pre>{{.ErrorDetail}}</pre></details>{{end}}
       {{block "error-extra" .}}{{end}}
-      <p><a href="/">Recargar</a></p>
     </div>
     {{end}}
     {{if .Aviso}}<p class="aviso" role="status">{{.Aviso}}</p>{{end}}

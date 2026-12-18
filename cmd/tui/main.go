@@ -94,6 +94,8 @@ func usage() {
 
 Alias: --run, --demo, --inventory, --watch, --triage, --version, -h/--help.
 --distro acepta auto, debian, arch o windows (--distro=windows --fixtures corre la demo Windows).
-Encuesta: alt+e/g envía los cambios · esc/q omite.
+TUI: ? abre/cierra la ayuda; j/k, flechas y pgup/pgdn la desplazan y también desplazan el panel enfocado (Detalle, Solución, Contexto/Noticias).
+Mouse: clic izquierdo en pestañas, filas visibles y botones del pie; funciona en terminal y en ttyd dentro del navegador.
+Encuesta WATCHLIST: alt+e/g guarda · esc/q descarta (confirma si hay cambios pendientes).
 `)
 }

@@ -255,9 +255,14 @@ func registrarPanel(mux *http.ServeMux, enabled bool, panel *handlers.PanelHandl
 	mux.HandleFunc("GET /watchlist/{id}/delete", auth.Protect(panel.ConfirmarBaja))
 	mux.HandleFunc("POST /watchlist/{id}/delete", auth.Protect(panel.BorrarWatchlist))
 	mux.HandleFunc("GET /cves/{cve_id}", auth.Protect(panel.Detalle))
+	mux.HandleFunc("GET /maquinas", auth.Protect(panel.Maquinas))
+	mux.HandleFunc("GET /maquinas/{host}", auth.Protect(panel.Maquina))
 	mux.HandleFunc("POST /panel/sync", auth.Protect(panel.Sync))
+	mux.HandleFunc("GET /panel/sync", auth.Protect(panel.SyncStatus))
 	mux.HandleFunc("GET /static/panel.css", auth.Headers(panel.CSS))
+	mux.HandleFunc("GET /static/mascota.css", auth.Headers(panel.MascotaCSS))
 	mux.HandleFunc("GET /static/ping/{archivo}", auth.Headers(panel.PingAsset))
+	mux.HandleFunc("/", auth.Protect(panel.NoEncontrado))
 }
 
 // parseDrainTimeout valida SHUTDOWN_TIMEOUT. Un valor vacío usa el default;

@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/fabian/skad/internal/watchlist"
 )
@@ -25,6 +26,7 @@ const (
 type surveyState struct {
 	open           bool
 	skipped        bool
+	returnView     viewMode
 	focus          surveyFocus
 	detectedCursor int
 	followedCursor int
@@ -36,13 +38,15 @@ type surveyState struct {
 	pendingAdds    []watchlist.LocalItem
 	pendingDeletes []int64
 	nextTempID     int64
+	confirmDiscard bool
 }
 
 type surveyResultState struct {
-	open    bool
-	sent    bool
-	added   int
-	deleted int
+	open      bool
+	sent      bool
+	added     int
+	deleted   int
+	discarded bool
 }
 
 type surveyResultMsg struct {
@@ -83,6 +87,7 @@ func (m Model) maybeOpenSurvey() Model {
 func (m Model) openSurvey() Model {
 	m.survey.open = true
 	m.survey.skipped = false
+	m.survey.returnView = m.view
 	m.survey.focus = surveyFocusDetected
 	m.survey.err = m.watchlistErr
 	m.survey.detectedCursor = 0
@@ -93,14 +98,25 @@ func (m Model) openSurvey() Model {
 	m.survey.pendingAdds = nil
 	m.survey.pendingDeletes = nil
 	m.survey.nextTempID = 0
+	m.survey.confirmDiscard = false
 	return m
 }
 
 func (m Model) handleSurveyKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
+	if m.survey.confirmDiscard {
+		switch key {
+		case "enter":
+			m.survey.confirmDiscard = false
+			return m.skipSurvey(), nil
+		case "esc", "q":
+			m.survey.confirmDiscard = false
+		}
+		return m, nil
+	}
 	switch key {
 	case "esc":
-		return m.skipSurvey(), nil
+		return m.requestSurveyDiscard()
 	case "alt+e":
 		return m.sendSurvey()
 	case "tab":
@@ -141,9 +157,17 @@ func (m Model) handleSurveyKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "g":
 		return m.sendSurvey()
 	case "q":
-		return m.skipSurvey(), nil
+		return m.requestSurveyDiscard()
 	}
 	return m, nil
+}
+
+func (m Model) requestSurveyDiscard() (tea.Model, tea.Cmd) {
+	if len(m.survey.pendingAdds) > 0 || len(m.survey.pendingDeletes) > 0 {
+		m.survey.confirmDiscard = true
+		return m, nil
+	}
+	return m.skipSurvey(), nil
 }
 
 func (m Model) handleSurveyResultKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -151,12 +175,11 @@ func (m Model) handleSurveyResultKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch key {
 	case "enter", "esc", "q":
 		m.surveyResult.open = false
-		m.focus = focusServices
-		if m.surveyResult.sent {
-			m.view = viewTechnologies
+		if m.surveyResult.sent || m.survey.returnView == viewTechnologies {
+			m = m.switchView(viewTechnologies)
 			return m.clampWatchlist(), nil
 		}
-		m.view = viewPriority
+		m = m.switchView(viewPriority)
 		return m.clamp(), nil
 	}
 	return m, nil
@@ -170,13 +193,15 @@ func (m Model) closeSurvey() Model {
 	m.survey.pendingDeletes = nil
 	m.survey.label = ""
 	m.survey.aliases = ""
+	m.survey.confirmDiscard = false
 	return m
 }
 
 // skipSurvey descarta el borrador y muestra el aviso de omisión.
 func (m Model) skipSurvey() Model {
+	discarded := len(m.survey.pendingAdds) > 0 || len(m.survey.pendingDeletes) > 0
 	m = m.closeSurvey()
-	m.surveyResult = surveyResultState{open: true}
+	m.surveyResult = surveyResultState{open: true, discarded: discarded}
 	return m
 }
 
@@ -415,23 +440,53 @@ func surveyWindow(count, cursor, rows int) (int, int) {
 	return start, start + rows
 }
 
-func (m Model) renderSurvey() string {
-	width := clamp(m.width-8, 44, 88)
-	contentW := max(width-4, 1)
-	lines := []string{
-		styleTitle.Render("ENCUESTA DE INICIO"),
-		"",
-		styleMuted.Render("Elegí qué tecnologías seguir en la watchlist local."),
-		styleMuted.Render("Los cambios quedan en un borrador hasta que los envíes con alt+e o g."),
-		"",
+func (m Model) surveyFooterLines(width int) []string {
+	items := []struct{ key, label string }{
+		{"↑/↓", "mover"},
+		{"tab", "sección"},
+		{"i", "escribir"},
+		{"enter", "añadir"},
+		{"d", "borrar"},
+		{"alt+e / g", "guardar"},
+		{"esc / q", "descartar"},
+	}
+	lines := make([]string, 0, 2)
+	current := ""
+	separator := styleFooterText.Render(" · ")
+	for _, item := range items {
+		piece := key(item.key) + styleFooterText.Render(" "+item.label)
+		candidate := piece
+		if current != "" {
+			candidate = current + separator + piece
+		}
+		if current != "" && ansi.StringWidth(candidate) > width {
+			lines = append(lines, current)
+			current = piece
+			continue
+		}
+		current = candidate
+	}
+	if current != "" {
+		lines = append(lines, current)
+	}
+	return lines
+}
+
+func (m Model) surveyBodyLines(contentW int, detected []string, rows int, intro bool) []string {
+	lines := []string{styleTitle.Render(titleWatchlist), ""}
+	if intro {
+		text := "Elegí qué tecnologías seguir en la watchlist local. " +
+			"Los cambios quedan en un borrador hasta que los envíes con alt+e o g."
+		for _, line := range wrapText(text, contentW) {
+			lines = append(lines, styleMuted.Render(line))
+		}
+		lines = append(lines, "")
 	}
 
-	detected := m.detectedTechnologies()
 	lines = append(lines, styleTitle.Render(fmt.Sprintf("Detectadas (%d)", len(detected))))
 	if len(detected) == 0 {
 		lines = append(lines, styleMuted.Render("sin tecnologías detectadas"))
 	}
-	rows := m.surveyListRows()
 	start, end := surveyWindow(len(detected), m.survey.detectedCursor, rows)
 	for i := start; i < end; i++ {
 		lines = append(lines, m.surveyRow("  ", detected[i], i == m.survey.detectedCursor && m.survey.focus == surveyFocusDetected))
@@ -463,34 +518,76 @@ func (m Model) renderSurvey() string {
 	if m.survey.err != nil {
 		lines = append(lines, truncate(styleDanger.Render("⚠ "+m.survey.err.Error()), contentW))
 	}
-	lines = append(lines, "", styleFooterText.Render(
-		"↑/↓ mover · tab sección · i escribir · enter añadir · d borrar"))
-	lines = append(lines, styleFooterText.Render(
-		"alt+e enviar · g enviar (fuera de campos) · esc / q omitir"))
+	lines = append(lines, "")
+	lines = append(lines, m.surveyFooterLines(contentW)...)
+	return lines
+}
 
-	height := min(len(lines), max(m.height-2, 6))
+func (m Model) renderSurvey() string {
+	width := clamp(m.width-8, 44, 88)
+	contentW := max(width-4, 1)
+	maxLines := max(m.height-2, 6)
+	detected := m.detectedTechnologies()
+	rows := m.surveyListRows()
+	lines := m.surveyBodyLines(contentW, detected, rows, true)
+	for len(lines) > maxLines && rows > 1 {
+		rows--
+		lines = m.surveyBodyLines(contentW, detected, rows, true)
+	}
+	if len(lines) > maxLines {
+		lines = m.surveyBodyLines(contentW, detected, rows, false)
+	}
+	for len(lines) > maxLines && rows > 1 {
+		rows--
+		lines = m.surveyBodyLines(contentW, detected, rows, false)
+	}
+	if len(lines) > maxLines {
+		lines = lines[:maxLines]
+	}
 	box := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(colorFocus).
 		Padding(0, 1).
 		Width(width).
-		Render(strings.Join(lines[:height], "\n"))
+		Render(strings.Join(lines, "\n"))
+	return lipgloss.Place(max(m.width, 1), max(m.height, 1), lipgloss.Center, lipgloss.Center, box)
+}
+
+func (m Model) renderDiscardConfirmation() string {
+	width := clamp(m.width-8, 40, 64)
+	contentW := max(width-4, 1)
+	lines := []string{
+		styleTitle.Render("Descartar cambios"),
+		"",
+	}
+	lines = append(lines, wrapText("Hay cambios sin guardar en el borrador de WATCHLIST.", contentW)...)
+	lines = append(lines, "",
+		key("enter")+styleFooterText.Render(" descartar  ·  ")+
+			key("esc")+styleFooterText.Render(" volver"))
+	box := lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(colorWarning).
+		Padding(0, 1).
+		Width(width).
+		Render(strings.Join(lines, "\n"))
 	return lipgloss.Place(max(m.width, 1), max(m.height, 1), lipgloss.Center, lipgloss.Center, box)
 }
 
 func (m Model) renderSurveyResult() string {
 	width := clamp(m.width-8, 44, 82)
 	contentW := max(width-4, 1)
-	title := "Encuesta omitida"
-	message := "¡Se ha omitido la encuesta, tus datos son los default encontrados por el software!"
+	title := "Sin cambios en la watchlist"
+	message := "No había cambios pendientes en el borrador."
+	if m.surveyResult.discarded {
+		message = "Se descartaron los cambios del borrador sin escribir la watchlist local."
+	}
 	extra := "No se modificó la watchlist local."
-	action := "enter continuar a Prioridad"
+	action := key("enter") + styleFooterText.Render(" continuar")
 	style := styleWarning
 	if m.surveyResult.sent {
 		title = "Datos enviados"
 		message = "¡Tus datos han actualizado la base de datos!"
 		extra = fmt.Sprintf("%d altas · %d bajas", m.surveyResult.added, m.surveyResult.deleted)
-		action = "enter ver Tecnologías"
 		style = styleOK
 	}
 
@@ -500,8 +597,7 @@ func (m Model) renderSurveyResult() string {
 	}
 	lines := []string{styleTitle.Render(title), ""}
 	lines = append(lines, messageLines...)
-	lines = append(lines, "", styleMuted.Render(extra), "",
-		styleFooterText.Render(action))
+	lines = append(lines, "", styleMuted.Render(extra), "", action)
 	box := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(colorFocus).

@@ -194,8 +194,35 @@ func TestParseProductsSinCPEUsaAffected(t *testing.T) {
 	if len(got.Products) != 1 {
 		t.Fatalf("productos = %d, esperado 1 desde affected", len(got.Products))
 	}
-	if got.Vendor != "postgresql" || got.Product != "postgresql server" {
-		t.Fatalf("vendor/product = %q/%q, esperado normalizado", got.Vendor, got.Product)
+	if got.Vendor != "postgresql" || got.Product != "postgresql" {
+		t.Fatalf("vendor/product = %q/%q, esperado postgresql/postgresql", got.Vendor, got.Product)
+	}
+}
+
+func TestParseProductsAffectedCanonicalizaCNA(t *testing.T) {
+	casos := []struct {
+		vendor, product         string
+		wantVendor, wantProduct string
+	}{
+		{"PHP Group", "PHP", "php", "php"},
+		{"Apache Software Foundation", "Apache HTTP Server", "apache", "http_server"},
+		{"Apache Software Foundation", "Apache Tomcat", "apache", "apache tomcat"},
+		{"Linux", "Linux", "linux", "linux_kernel"},
+		{"PostgreSQL", "PostgreSQL Server", "postgresql", "postgresql"},
+	}
+	for _, caso := range casos {
+		c := cve{
+			ID: "CVE-2026-9999",
+			Affected: []affected{{AffectedData: []affectedData{{
+				Vendor: caso.vendor, Product: caso.product,
+			}}}},
+		}
+		got := mapCVE(c)
+		if len(got.Products) != 1 || got.Vendor != caso.wantVendor ||
+			got.Product != caso.wantProduct {
+			t.Fatalf("%s/%s = %+v, esperado %s/%s",
+				caso.vendor, caso.product, got.Products, caso.wantVendor, caso.wantProduct)
+		}
 	}
 }
 

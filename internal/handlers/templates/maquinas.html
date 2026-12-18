@@ -1,0 +1,36 @@
+{{define "content"}}
+<section class="maquinas">
+  <h1 class="display">Máquinas</h1>
+  {{if .Error}}
+  <p class="vacio">No se pudo cargar el listado de máquinas.</p>
+  {{else if .Maquinas}}
+  <div class="tabla-wrap">
+    <table class="tabla-maquinas">
+      <caption class="sr-only">Máquinas escaneadas</caption>
+      <thead>
+        <tr>
+          <th scope="col">Máquina</th>
+          <th scope="col">Sistema operativo</th>
+          <th scope="col">Último escaneo</th>
+          <th scope="col">Servicios</th>
+          <th scope="col">CVEs</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Maquinas}}
+        <tr>
+          <th scope="row"><a class="maquina-link" href="{{.URL}}">{{.Host}}</a></th>
+          <td>{{.SO}}</td>
+          <td>{{.UltimoEscaneo}}</td>
+          <td>{{.Mapped}} mapeados · {{.Unmapped}} sin mapear</td>
+          <td>{{.CVEsTexto}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <p class="vacio">Todavía no hay máquinas escaneadas. Enviá un escaneo con POST /api/scans o inventory --push --host &lt;host&gt;.</p>
+  {{end}}
+</section>
+{{end}}

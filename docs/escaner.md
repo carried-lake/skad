@@ -28,16 +28,20 @@ Antes de leer paquetes, el inventario detecta la familia en este orden:
 5. Si nada responde, la familia queda `unknown`: el inventario sigue con
    systemd, puertos y contenedores, sin versiones y con un aviso.
 
-Debian se lee con `dpkg-query -W`/`-S`. Arch se lee con `pacman -Q`; los dueños
+Debian se lee con `dpkg-query -W`/`-S`. Cada comando del descubrimiento que
+agota su timeout (5 s) se reintenta una vez antes de degradar el escaneo, para
+no perder servicios en arranques fríos. Arch se lee con `pacman -Q`; los dueños
 de cada `ExecStart` se resuelven en una sola llamada a `pacman -Qo`, tolerando
 rutas sin dueño. `demo/mapping.json` agrega los nombres reales de Arch
 (`apache`, `httpd`, `sshd`, `smbd`, `cupsd`, `mariadbd`, etc.) sin duplicar
 productos ni CVEs.
 
-`inventory --json` agrega `distro`, `package_backend` y `package_source`
-(`os-release`, `goos`, `override`, `probe` o `fixtures`) sin quitar campos. La
-cabecera de la TUI muestra `arch/pacman`, `debian/dpkg`, `windows/registry` o
-sus variantes de fixtures.
+`inventory --json` agrega `distro`, `os_name`, `os_version`, `package_backend`
+y `package_source` (`os-release`, `goos`, `override`, `probe` o `fixtures`) sin
+quitar campos. Los metadatos de SO salen de `/etc/os-release` (`NAME` y
+`VERSION_ID`, con respaldo en `ID` y el codename); en Windows se agregan además
+`os_build` y `os_architecture` desde el registro. La cabecera de la TUI muestra
+`arch/pacman`, `debian/dpkg`, `windows/registry` o sus variantes de fixtures.
 
 El contrato de salida es `contract_version=2` e incluye `agent_id`, un UUID v4
 persistente guardado en SQLite local (`agent_identity`) que identifica al
@@ -48,8 +52,9 @@ identidad del escaneo en `POST /api/scans`.
 
 Con `--fixtures` el inventario es determinista: usa el host Debian sintético de
 `demo/host-fixtures.json` (unidades, sistema, paquetes, dueños, sockets y
-contenedores) y no ejecuta comandos del host real. `skad --demo` es la única vía
-que fuerza fixtures; `skad --run` usa siempre el backend nativo.
+contenedores), informa `os_name=Debian` y `os_version=13`, y no ejecuta
+comandos del host real. `skad --demo` es la única vía que fuerza fixtures;
+`skad --run` usa siempre el backend nativo.
 
 ## Windows nativo
 
@@ -94,8 +99,9 @@ Demo determinista en Linux/CI, sin comandos del host ni red:
 ```
 
 Usa `demo/windows-fixtures.json` y `demo/msrc-fixtures.json` con un host Windows
-11 24H2, OpenSSH y un listener en `todas`. El ámbito `todas` es una señal de
-exposición, no una prueba de firewall/NAT.
+11 24H2, OpenSSH y un listener en `todas`. El fixture expone `os_name=Windows 11
+Pro`, `os_version=24H2`, `os_build=26100.1500` y `os_architecture=x64`. El
+ámbito `todas` es una señal de exposición, no una prueba de firewall/NAT.
 
 ## Detección nativa de CVEs
 
@@ -117,7 +123,9 @@ Las respuestas se cachean en el SQLite local (`source_cache`) con refresco
 máximo diario. Sin red se usa el caché y la cabecera muestra su fecha; sin caché
 los conteos quedan en `—`, nunca en `0`. Un formato inesperado es un error
 explícito. La fuente de cada hallazgo se conserva por separado (`osv`,
-`arch-asa`, `msrc`, KEV, EPSS y CSIRT).
+`arch-asa`, `msrc`, KEV, EPSS y CSIRT). Los resúmenes de OSV y metadatos se
+conservan completos; la TUI los envuelve en detalle y ficha en vez de truncarlos
+al detectar.
 
 `--fixtures` sigue usando `demo/host-fixtures.json` y `demo/catalog.json`, y
 `demo/catalog.json` se mantiene como respaldo offline generado por
@@ -149,6 +157,13 @@ El registro base local (`cvelistV5`) todavía no está implementado: el
 decodificador CVE 5.x queda listo para sumarlo como fuente de disco en un
 change posterior. Con `--fixtures` se usan `demo/circl-fixtures.json` y
 `demo/euvd-fixtures.json`, sin red.
+
+Si una CVE llega sin severidad (vacía o `sin dato`) pero está en KEV o tiene
+EPSS, la selección de metadatos la prioriza antes de agotar el límite de 200
+para que la fuente configurada la complete y registre la procedencia en
+`severity_by_source`; si ninguna fuente la aporta, se conserva `sin dato` y no
+se deduce desde KEV o EPSS. Con `--fixtures`, `CVE-2020-1472` recibe severidad
+`CRÍTICA` desde `demo/circl-fixtures.json` de forma determinista.
 
 ## KEV y EPSS
 
@@ -197,7 +212,12 @@ La pantalla principal de la TUI no es el inventario: muestra **Actuar ahora** y
 a Actuar ahora si el servicio escucha en `todas` o `red`, la severidad es alta o
 crítica y hay explotación activa (KEV, noticia de explotación, alerta del CSIRT
 o EPSS sobre 0.5); una exposición alta por configuración (Telnet en `todas`)
-también entra. Todo lo demás va a Revisar después.
+también entra. Todo lo demás va a Revisar después. Una CVE cuyo resumen la limite
+explícitamente a musl libc queda en Revisar en las distros soportadas (Debian y
+Arch usan glibc), y el detalle y la ficha muestran el campo `Motivo` con esa
+explicación. La regla solo aplica a resúmenes que restringen la CVE a musl; una
+CVE explotada y aplicable con severidad alta o crítica sigue yendo a Actuar. La
+tecla `r` recarga sin perder la fila seleccionada.
 
 El nivel mínimo es ALTA por defecto. Se cambia con `--min-severity=<nivel>` en
 `tui` e `inventory`, o con `TUI_MIN_SEVERITY`; el flag gana. Niveles válidos:
@@ -214,6 +234,16 @@ listas `actuar`/`revisar` y `hidden_actuar`/`hidden_revisar`) y un `hidden` tota
 La línea de ocultos de la TUI y esos conteos salen de la misma función
 `internal/priority`, así que coinciden.
 
+Solo las CVEs con estado `afecta` entran en Prioridad y en `priority` de
+`inventory --json`; una CVE `no_afecta` no genera candidato y el detalle y el
+popup muestran el estado real del catálogo. En Solución, si la versión instalada
+es igual o posterior a la versión corregida, o la CVE no afecta, el plan indica
+que la versión instalada ya cubre el hallazgo y no propone actualizar a una
+versión anterior. En la pestaña Inventario, la lista de relevantes incluye los
+servicios mapeados y los servicios con algún hallazgo en Prioridad, vinculados
+por nombre, producto, etiqueta o puerto escuchado; `a` sigue alternando con
+todas las unidades no internas.
+
 ## Exposición sin CVE
 
 `internal/exposure` revisa tres brechas sin CVE y las agrega a `inventory --json`
@@ -226,7 +256,10 @@ como `findings` y al detalle de la TUI junto a los CVEs:
 
 Si no hay permisos para leer un `authorized_keys` o ninguna fuente de últimos
 accesos, la revisión queda marcada como incompleta con un aviso; nunca se
-reporta como "sin hallazgos".
+reporta como "sin hallazgos". Con `--fixtures` o `--demo`, la revisión usa solo
+datos de ejemplo y fuentes desactivadas: no lee `authorized_keys`, `lastlog`,
+`lastlog2` ni `wtmp` reales del host y no emite avisos de permisos ajenos; los
+hallazgos de Telnet y de servicios en todas las interfaces salen del fixture.
 
 ## Push al servidor central
 
