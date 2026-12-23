@@ -3,11 +3,12 @@ schema: spec-driven
 # Contexto del proyecto: lo que un agente no puede inferir leyendo el código.
 context: |
   Proyecto en español: propuestas, specs, diseño, tareas y código se escriben en
-  español. SDD obligatorio: cada cambio nace como change de OpenSpec con
+  español. SDD obligatorio (no TDD): cada cambio nace como change de OpenSpec con
   proposal, specs delta, design y tasks. Un cambio de OpenSpec = un MR; no se
   mezclan cambios independientes en el mismo MR.
-  TDD: un test que falla antes de cada paso; no se marca una tarea sin evidencia
-  (test rojo, test verde o comando con su salida).
+  Testing: los cambios incluyen o actualizan tests cuando corresponda; no se exige
+  test rojo previo. No se marca una tarea sin evidencia (test o comando con su
+  salida).
   Go 1.26, un módulo, binarios en `cmd/` (`tui`, `server`) y lógica compartida en
   `internal/`. Postgres para el servidor; SQLite para la TUI. Migraciones
   aditivas e idempotentes.
@@ -16,7 +17,7 @@ rules:
   proposal:
     - Declarar explícitamente el fuera de alcance.
   tasks:
-    - Cada tarea debe nombrar el test que falla antes y el comando que lo prueba.
+    - Cada tarea debe indicar cómo se verifica con un comando.
 
 operations:
   archive:
