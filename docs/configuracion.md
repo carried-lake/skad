@@ -102,14 +102,28 @@ Notas:
   `watchlist_items.deleted_at` con unicidad parcial de etiquetas activas.
   `scans.agent_id` queda nulo solo en escaneos históricos.
 
-## Contrato de inventario v2
+## Contrato de inventario v2 y push v3
 
-El JSON de `inventory --json` y el payload de `POST /api/scans` usan
-`contract_version=2` e incluyen `agent_id` (UUID v4 persistido en SQLite local)
-además de `host`, `scanned_at`, `services` y `sources`. El servidor rechaza con
-`400` cualquier payload `contract_version=1` o de otra versión: servidor y
-agentes deben actualizarse juntos. Cada base local distinta genera su propio
-`agent_id`; no clones el archivo SQLite entre máquinas.
+El JSON de `inventory --json` mantiene `contract_version=2`, con su bloque
+`findings` de exposición, y no cambia para la TUI. El payload que arma
+`internal/scanpush` y se envía a `POST /api/scans` usa `contract_version=3` e
+incluye `agent_id` (UUID v4 persistido en SQLite local), `host`, `scanned_at`,
+servicios, fuentes y el bloque `findings` de CVEs con `key`, `cve_id`,
+`service`, `version`, `fixed_version` opcional, `severity`, `evidence` y
+`source` opcional. El servidor acepta v2 y v3 para no romper agentes antiguos;
+los campos del hallazgo v3 se detallan en [docs/api.md](api.md). Cada base local
+distinta genera su propio `agent_id`; no clones el archivo SQLite entre máquinas.
+
+| Campo de hallazgo v3 | Obligatorio | Descripción |
+| --- | --- | --- |
+| `key` | sí | Identidad estable del hallazgo en el host. |
+| `cve_id` | sí | Identificador de la CVE. |
+| `service` | sí | Servicio o producto afectado. |
+| `version` | sí | Versión instalada detectada. |
+| `fixed_version` | no | Versión corregida; ausente si no se publicó. |
+| `severity` | sí | Severidad reportada por el agente. |
+| `evidence` | sí | Evidencia que sostiene el hallazgo. |
+| `source` | no | Fuente de detección.
 - Contra Supabase, si el pooler rechaza DDL, usá la conexión directa para las
   migraciones y el pooler session (puerto 5432) para la API.
 

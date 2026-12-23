@@ -18,6 +18,7 @@ import (
 	"golang.org/x/time/rate"
 
 	"github.com/fabian/skad/internal/catalog"
+	"github.com/fabian/skad/internal/progress"
 	"github.com/fabian/skad/internal/store"
 )
 
@@ -114,16 +115,26 @@ func (l *Loader) Load(ctx context.Context, cveIDs []string) (*Result, error) {
 	return result, nil
 }
 
+func emitCSIRT(ctx context.Context, state, detail string) {
+	progress.Emit(ctx, progress.Event{
+		Phase: progress.PhaseNews, Source: progress.SourceCSIRT,
+		State: state, Detail: detail,
+	})
+}
+
 func (l *Loader) alerts(ctx context.Context) ([]Alert, time.Time, []string, error) {
 	if l.opts.Fixtures {
 		raw, err := os.ReadFile(l.opts.FixturePath)
 		if err != nil {
+			emitCSIRT(ctx, progress.StateError, "fixtures")
 			return nil, time.Time{}, nil, fmt.Errorf("news: csirt fixture %s: %w", l.opts.FixturePath, err)
 		}
 		alerts, err := ParseAlerts(raw)
 		if err != nil {
+			emitCSIRT(ctx, progress.StateError, "fixtures")
 			return nil, time.Time{}, nil, fmt.Errorf("news: csirt: %w", err)
 		}
+		emitCSIRT(ctx, progress.StateOK, "fixtures")
 		return alerts, latestDate(alerts), nil, nil
 	}
 
@@ -132,23 +143,30 @@ func (l *Loader) alerts(ctx context.Context) ([]Alert, time.Time, []string, erro
 	if cached != nil && now.Sub(cached.UpdatedAt) < l.opts.MaxAge {
 		alerts, err := ParseAlerts(cached.Payload)
 		if err != nil {
+			emitCSIRT(ctx, progress.StateError, "caché inválida")
 			return nil, time.Time{}, nil, fmt.Errorf("news: csirt en caché: %w", err)
 		}
+		emitCSIRT(ctx, progress.StateCache, "vigente")
 		return alerts, resolveDate(alerts, cached.UpdatedAt), nil, nil
 	}
 
+	emitCSIRT(ctx, progress.StateConsulting, "descargando")
 	raw, err := l.fetchAll(ctx)
 	if err != nil {
 		if errors.Is(err, ErrUnexpectedFormat) {
+			emitCSIRT(ctx, progress.StateError, "respuesta inválida")
 			return nil, time.Time{}, nil, err
 		}
 		if cached == nil {
+			emitCSIRT(ctx, progress.StateError, "sin red y sin caché")
 			return nil, time.Time{}, []string{"CSIRT no disponible: " + err.Error()}, nil
 		}
 		alerts, parseErr := ParseAlerts(cached.Payload)
 		if parseErr != nil {
+			emitCSIRT(ctx, progress.StateError, "caché inválida")
 			return nil, time.Time{}, nil, fmt.Errorf("news: csirt en caché: %w", parseErr)
 		}
+		emitCSIRT(ctx, progress.StateCache, "respaldo")
 		warning := fmt.Sprintf("sin red para CSIRT: se usó el caché del %s",
 			cached.UpdatedAt.Format("2006-01-02"))
 		return alerts, resolveDate(alerts, cached.UpdatedAt), []string{warning}, nil
@@ -156,6 +174,7 @@ func (l *Loader) alerts(ctx context.Context) ([]Alert, time.Time, []string, erro
 
 	alerts, err := ParseAlerts(raw)
 	if err != nil {
+		emitCSIRT(ctx, progress.StateError, "respuesta inválida")
 		return nil, time.Time{}, nil, fmt.Errorf("news: csirt: %w", err)
 	}
 
@@ -166,6 +185,7 @@ func (l *Loader) alerts(ctx context.Context) ([]Alert, time.Time, []string, erro
 			warnings = append(warnings, "no se pudo guardar la caché csirt: "+err.Error())
 		}
 	}
+	emitCSIRT(ctx, progress.StateOK, "descargado")
 	return alerts, resolveDate(alerts, now), warnings, nil
 }
 

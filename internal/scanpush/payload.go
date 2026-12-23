@@ -6,9 +6,10 @@ import (
 	"github.com/fabian/skad/internal/discovery"
 	"github.com/fabian/skad/internal/ingest"
 	"github.com/fabian/skad/internal/inventory"
+	"github.com/fabian/skad/internal/priority"
 )
 
-// BuildPayload arma el contrato v2 acotado desde el inventario local.
+// BuildPayload arma el contrato v3 con hallazgos desde el inventario local.
 func BuildPayload(out inventory.Output) ingest.Payload {
 	services := make([]ingest.Service, 0)
 	var distro, osName, osVersion, osBuild, osArchitecture, packageBackend, packageSource string
@@ -48,6 +49,7 @@ func BuildPayload(out inventory.Output) ingest.Payload {
 		ScannedAt:       out.ScannedAt.UTC(),
 		Services:        services,
 		Sources:         sources,
+		Findings:        buildFindings(out),
 		Distro:          distro,
 		OSName:          osName,
 		OSVersion:       osVersion,
@@ -56,6 +58,30 @@ func BuildPayload(out inventory.Output) ingest.Payload {
 		PackageBackend:  packageBackend,
 		PackageSource:   packageSource,
 	}
+}
+
+func buildFindings(out inventory.Output) []ingest.Finding {
+	findings := make([]ingest.Finding, 0)
+	vistos := make(map[string]bool)
+	for _, lista := range [][]priority.Candidate{out.Priority.Actuar, out.Priority.Revisar} {
+		for _, c := range lista {
+			if c.Kind != priority.KindCVE || vistos[c.Key] {
+				continue
+			}
+			vistos[c.Key] = true
+			findings = append(findings, ingest.Finding{
+				Key:          c.Key,
+				CVEID:        c.CVEID,
+				Service:      c.Service,
+				Version:      c.InstalledVersion,
+				FixedVersion: c.FixedVersion,
+				Severity:     c.Severity,
+				Evidence:     c.Evidence,
+				Source:       c.Source,
+			})
+		}
+	}
+	return findings
 }
 
 func servicioIngest(service discovery.Service) ingest.Service {

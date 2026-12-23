@@ -25,6 +25,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.pingFrame = (m.pingFrame + 1) % pingFrameCount
 		return m, pingTickCmd()
 
+	case progressMsg:
+		if !m.loading {
+			return m, nil
+		}
+		m.progress = m.progress.apply(msg.event)
+		return m, nil
+
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
@@ -100,6 +107,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case errMsg:
 		m.loading = false
+		m.progress = loadProgress{}
 		m.err = msg.err
 		m = m.maybeOpenSurvey()
 		return m, nil
@@ -233,6 +241,7 @@ func (m Model) withInventory(bundle *inventory.Bundle) Model {
 	}
 	m.loading = false
 	m.pingFrame = 0
+	m.progress = loadProgress{}
 	m.err = nil
 	m.popup = nil
 	m.popupCandidate = nil
@@ -376,6 +385,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "r":
 		m.loading = true
+		m.progress = loadProgress{}
 		m.err = nil
 		m, contextCmd := m.requestContext()
 		return m, tea.Batch(refreshCmd(m.ctx, m.opts.Inventory), contextCmd)

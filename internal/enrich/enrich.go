@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/fabian/skad/internal/catalog"
+	"github.com/fabian/skad/internal/progress"
 	"github.com/fabian/skad/internal/store"
 )
 
@@ -137,24 +138,56 @@ func (e *Enricher) sources() []sourceSpec {
 	}
 }
 
+func emitProgreso(ctx context.Context, source, state, detail string) {
+	progress.Emit(ctx, progress.Event{
+		Phase: progress.PhaseEnrichment, Source: source, State: state, Detail: detail,
+	})
+}
+
 func (e *Enricher) loadSource(ctx context.Context, spec sourceSpec, wanted map[string]bool) (map[string]Mark, store.Source, []string, error) {
 	if e.opts.Fixtures {
-		return loadFixture(spec, wanted)
+		marks, source, warnings, err := loadFixture(spec, wanted)
+		if err != nil {
+			emitProgreso(ctx, spec.name, progress.StateError, "fixtures")
+		} else {
+			emitProgreso(ctx, spec.name, progress.StateOK, "fixtures")
+		}
+		return marks, source, warnings, err
 	}
 
 	cached, _ := e.cache(ctx, spec.name)
 	now := e.opts.Now()
 	if cached != nil && now.Sub(cached.UpdatedAt) < e.opts.MaxAge {
-		return loadCached(spec, cached, wanted)
+		marks, source, warnings, err := loadCached(spec, cached, wanted)
+		if err != nil {
+			emitProgreso(ctx, spec.name, progress.StateError, "caché inválida")
+		} else {
+			emitProgreso(ctx, spec.name, progress.StateCache, "vigente")
+		}
+		return marks, source, warnings, err
 	}
 
+	emitProgreso(ctx, spec.name, progress.StateConsulting, "descargando")
 	raw, err := e.download(ctx, spec.url)
 	if err == nil {
-		return e.parseAndSave(ctx, spec, raw, wanted, now)
+		marks, source, warnings, parseErr := e.parseAndSave(ctx, spec, raw, wanted, now)
+		if parseErr != nil {
+			emitProgreso(ctx, spec.name, progress.StateError, "respuesta inválida")
+		} else {
+			emitProgreso(ctx, spec.name, progress.StateOK, "descargado")
+		}
+		return marks, source, warnings, parseErr
 	}
 	if cached != nil {
-		return fallbackCached(spec, cached, wanted)
+		marks, source, warnings, parseErr := fallbackCached(spec, cached, wanted)
+		if parseErr != nil {
+			emitProgreso(ctx, spec.name, progress.StateError, "caché inválida")
+		} else {
+			emitProgreso(ctx, spec.name, progress.StateCache, "respaldo")
+		}
+		return marks, source, warnings, parseErr
 	}
+	emitProgreso(ctx, spec.name, progress.StateError, "sin red y sin caché")
 	return nil, store.Source{}, nil, fmt.Errorf("enrich: %s sin red y sin caché: %w", spec.name, err)
 }
 

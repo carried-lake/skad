@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"github.com/fabian/skad/internal/progress"
 )
 
 // Query describe un paquete que debe consultarse en la fuente de su familia.
@@ -56,7 +58,14 @@ func (n *Native) Load(ctx context.Context, queries []Query) (NativeResult, error
 	var firstErr error
 	covered := make(map[string]bool)
 	archQueries := make([]Query, 0)
+	osvTotal, osvSucceeded := 0, 0
+	for _, query := range queries {
+		if isOSVFamily(query.Family) {
+			osvTotal++
+		}
+	}
 
+	osvActual := 0
 	for _, query := range queries {
 		if !isOSVFamily(query.Family) {
 			if isArchFamily(query.Family) {
@@ -65,6 +74,12 @@ func (n *Native) Load(ctx context.Context, queries []Query) (NativeResult, error
 			continue
 		}
 		attempted++
+		osvActual++
+		progress.Emit(ctx, progress.Event{
+			Phase: progress.PhaseDetection, Source: progress.SourceOSV,
+			State: progress.StateConsulting, Current: osvActual, Total: osvTotal,
+			Detail: query.SourcePackage,
+		})
 		if n.OSV == nil {
 			if firstErr == nil {
 				firstErr = fmt.Errorf("detect: fuente OSV no configurada")
@@ -81,6 +96,7 @@ func (n *Native) Load(ctx context.Context, queries []Query) (NativeResult, error
 			continue
 		}
 		succeeded++
+		osvSucceeded++
 		if response.Warning != "" {
 			result.Warnings = append(result.Warnings, response.Warning)
 		}
@@ -94,13 +110,32 @@ func (n *Native) Load(ctx context.Context, queries []Query) (NativeResult, error
 		covered[query.Product] = true
 		result.addSource(SourceOSV, response.UpdatedAt)
 	}
+	if osvTotal > 0 {
+		estado := progress.StateOK
+		if osvSucceeded == 0 {
+			estado = progress.StateError
+		}
+		progress.Emit(ctx, progress.Event{
+			Phase: progress.PhaseDetection, Source: progress.SourceOSV,
+			State: estado, Current: osvTotal, Total: osvTotal,
+			Detail: fmt.Sprintf("%d paquetes", osvTotal),
+		})
+	}
 
 	if len(archQueries) > 0 {
 		attempted++
+		progress.Emit(ctx, progress.Event{
+			Phase: progress.PhaseDetection, Source: progress.SourceArch,
+			State: progress.StateConsulting,
+		})
 		if n.Arch == nil {
 			if firstErr == nil {
 				firstErr = fmt.Errorf("detect: tracker de Arch no configurado")
 			}
+			progress.Emit(ctx, progress.Event{
+				Phase: progress.PhaseDetection, Source: progress.SourceArch,
+				State: progress.StateError, Detail: "tracker no configurado",
+			})
 		} else {
 			response, err := n.Arch.Groups(ctx)
 			if err != nil {
@@ -108,11 +143,23 @@ func (n *Native) Load(ctx context.Context, queries []Query) (NativeResult, error
 					firstErr = err
 				}
 				result.Warnings = append(result.Warnings, "tracker de Arch no disponible: "+err.Error())
+				progress.Emit(ctx, progress.Event{
+					Phase: progress.PhaseDetection, Source: progress.SourceArch,
+					State: progress.StateError,
+				})
 			} else {
 				succeeded++
 				if response.Warning != "" {
 					result.Warnings = append(result.Warnings, response.Warning)
 				}
+				estado := progress.StateOK
+				if response.Cached {
+					estado = progress.StateCache
+				}
+				progress.Emit(ctx, progress.Event{
+					Phase: progress.PhaseDetection, Source: progress.SourceArch,
+					State: estado,
+				})
 				result.addArchFindings(archQueries, response, covered)
 			}
 		}

@@ -198,9 +198,11 @@ y SCM en Windows (experimental). El descubrimiento incluye systemd, puertos en
 escucha y contenedores activos.
 
 La primera carga puede tardar unos segundos porque consulta la fuente de CVEs.
-Las respuestas se cachean 24 horas en el SQLite local; sin red se usa el caché
-aunque esté vencido. Si tampoco hay caché, los conteos quedan en `—` con un
-aviso, nunca en `0`.
+Ping va mostrando la etapa y las fuentes que consulta (OSV, Arch, KEV, EPSS,
+CSIRT, CIRCL, NVD o EUVD) con su estado y el tiempo de espera; al recargar con
+`r`, el avance aparece compacto en la cabecera. Las respuestas se cachean 24
+horas en el SQLite local; sin red se usa el caché aunque esté vencido. Si
+tampoco hay caché, los conteos quedan en `—` con un aviso, nunca en `0`.
 
 Si quieres forzar otra familia sobre el mismo host:
 

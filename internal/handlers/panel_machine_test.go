@@ -22,6 +22,160 @@ func requestMaquina(panel *PanelHandler, host string) *httptest.ResponseRecorder
 	return rec
 }
 
+func TestPanelMaquinaV3MuestraHallazgos(t *testing.T) {
+	detalle := ingest.ScanDetail{
+		ScanSummary: ingest.ScanSummary{
+			Host: "ci-web-01", ScannedAt: time.Now(), ContractVersion: 3,
+			OSName: "Ubuntu", OSVersion: "24.04",
+		},
+		Services: []ingest.Service{{Name: "apache2", Kind: "systemd", Version: "2.4.62-1"}},
+	}
+	store := &fakePanelStore{
+		maquinaDetalles: map[string]ingest.ScanDetail{"ci-web-01": detalle},
+		hallazgosPorHost: map[string][]ingest.Finding{
+			"ci-web-01": {{
+				Key: "cve:CVE-2026-0001:apache2", CVEID: "CVE-2026-0001",
+				Service: "apache2", Version: "2.4.62-1~deb13u1",
+				FixedVersion: "2.4.66-1~deb13u1", Severity: "ALTA",
+				Evidence: "escucha en 0.0.0.0:80", Source: "osv",
+			}},
+		},
+		matches: watchlist.MatchResult{Items: []watchlist.CVEMatch{matchDemo()}, Total: 99},
+	}
+	rec := requestMaquina(nuevoPanelTest(store, &fakePanelSyncer{}), "ci-web-01")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	cuerpo := rec.Body.String()
+	for _, texto := range []string{
+		"Hallazgos de la máquina", "CVE-2026-0001", "apache2", "2.4.62-1~deb13u1",
+		"2.4.66-1~deb13u1", "Alta", "sev-high", "escucha en 0.0.0.0:80",
+		"reportados por el agente", "<caption", `scope="col">Servicio`,
+	} {
+		if !strings.Contains(cuerpo, texto) {
+			t.Fatalf("falta %q en el detalle v3: %s", texto, cuerpo)
+		}
+	}
+	if strings.Contains(cuerpo, "El cruce de CVEs es por producto/CPE") {
+		t.Fatalf("la nota v2 no debe aparecer en v3: %s", cuerpo)
+	}
+	if store.matchesHits != 0 {
+		t.Fatalf("MatchesPanel se llamó %d veces para v3", store.matchesHits)
+	}
+	if store.hallazgosHits != 1 {
+		t.Fatalf("HallazgosHost hits = %d", store.hallazgosHits)
+	}
+}
+
+func TestPanelMaquinaV3SinHallazgosNoCaeAProducto(t *testing.T) {
+	store := &fakePanelStore{
+		maquinaDetalles: map[string]ingest.ScanDetail{
+			"ci-web-01": {
+				ScanSummary: ingest.ScanSummary{
+					Host: "ci-web-01", ScannedAt: time.Now(), ContractVersion: 3,
+				},
+				Services: []ingest.Service{{Name: "apache2", Kind: "systemd"}},
+			},
+		},
+		matches: watchlist.MatchResult{Items: []watchlist.CVEMatch{matchDemo()}, Total: 1},
+	}
+	rec := requestMaquina(nuevoPanelTest(store, &fakePanelSyncer{}), "ci-web-01")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	cuerpo := rec.Body.String()
+	if !strings.Contains(cuerpo, "Sin hallazgos reportados") {
+		t.Fatalf("falta estado vacío de hallazgos: %s", cuerpo)
+	}
+	if strings.Contains(cuerpo, "CVE-2026-0001") {
+		t.Fatalf("un v3 sin hallazgos no debe caer al matching por producto: %s", cuerpo)
+	}
+	if store.matchesHits != 0 {
+		t.Fatalf("MatchesPanel se llamó %d veces para v3 vacío", store.matchesHits)
+	}
+}
+
+func TestPanelMaquinaV3NoConsultaMatches(t *testing.T) {
+	store := &fakePanelStore{
+		maquinaDetalles: map[string]ingest.ScanDetail{
+			"ci-web-01": {
+				ScanSummary: ingest.ScanSummary{
+					Host: "ci-web-01", ScannedAt: time.Now(), ContractVersion: 3,
+				},
+			},
+		},
+		hallazgosPorHost: map[string][]ingest.Finding{
+			"ci-web-01": {{Key: "k", CVEID: "CVE-9", Service: "nginx",
+				Version: "1.0", Severity: "MEDIA", Evidence: "e"}},
+		},
+		matchesPorHost: map[string]watchlist.MatchResult{
+			"ci-web-01": {Items: []watchlist.CVEMatch{matchDemo()}, Total: 7},
+		},
+	}
+	rec := requestMaquina(nuevoPanelTest(store, &fakePanelSyncer{}), "ci-web-01")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	cuerpo := rec.Body.String()
+	if strings.Contains(cuerpo, "CVE-2026-0001") || store.matchesHits != 0 ||
+		len(store.hostFilters) != 0 {
+		t.Fatalf("v3 no debe consultar matches: %s", cuerpo)
+	}
+}
+
+func TestPanelMaquinaV3FixedVersionVacia(t *testing.T) {
+	store := &fakePanelStore{
+		maquinaDetalles: map[string]ingest.ScanDetail{
+			"ci-web-01": {
+				ScanSummary: ingest.ScanSummary{
+					Host: "ci-web-01", ScannedAt: time.Now(), ContractVersion: 3,
+				},
+			},
+		},
+		hallazgosPorHost: map[string][]ingest.Finding{
+			"ci-web-01": {{Key: "k", CVEID: "CVE-9", Service: "nginx",
+				Version: "1.0", Severity: "MEDIA", Evidence: "e"}},
+		},
+	}
+	rec := requestMaquina(nuevoPanelTest(store, &fakePanelSyncer{}), "ci-web-01")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	cuerpo := rec.Body.String()
+	if !strings.Contains(cuerpo, `>—</td>`) {
+		t.Fatalf("fixed_version vacío debe mostrar —: %s", cuerpo)
+	}
+}
+
+func TestPanelMaquinaV2MantieneMatches(t *testing.T) {
+	store := &fakePanelStore{
+		maquinaDetalles: map[string]ingest.ScanDetail{
+			"ci-srv-v2": {
+				ScanSummary: ingest.ScanSummary{
+					Host: "ci-srv-v2", ScannedAt: time.Now(), ContractVersion: 2,
+				},
+				Services: []ingest.Service{{Name: "apache2", Kind: "systemd"}},
+			},
+		},
+		matches: watchlist.MatchResult{Items: []watchlist.CVEMatch{matchDemo()}, Total: 1},
+	}
+	rec := requestMaquina(nuevoPanelTest(store, &fakePanelSyncer{}), "ci-srv-v2")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	cuerpo := rec.Body.String()
+	for _, texto := range []string{
+		"CVEs de la máquina", "CVE-2026-0001", "El cruce de CVEs es por producto/CPE",
+	} {
+		if !strings.Contains(cuerpo, texto) {
+			t.Fatalf("falta %q en el detalle v2: %s", texto, cuerpo)
+		}
+	}
+	if store.hallazgosHits != 0 || store.matchesHits != 1 {
+		t.Fatalf("v2 usó hallazgos=%d matches=%d", store.hallazgosHits, store.matchesHits)
+	}
+}
+
 func TestPanelMaquinaDetalleSO(t *testing.T) {
 	detalle := ingest.ScanDetail{
 		ScanSummary: ingest.ScanSummary{
@@ -328,6 +482,34 @@ func TestPanelMaquinaSinCVEs(t *testing.T) {
 	}
 }
 
+func TestPanelMaquinaV3IgnoraCursorInvalido(t *testing.T) {
+	store := &fakePanelStore{
+		maquinaDetalles: map[string]ingest.ScanDetail{
+			"ci-web-01": {
+				ScanSummary: ingest.ScanSummary{
+					Host: "ci-web-01", ScannedAt: time.Now(), ContractVersion: 3,
+				},
+			},
+		},
+		hallazgosPorHost: map[string][]ingest.Finding{
+			"ci-web-01": {{Key: "k", CVEID: "CVE-9", Service: "nginx",
+				Version: "1.0", Severity: "MEDIA", Evidence: "e"}},
+		},
+	}
+	rec := requestMaquinaConQuery(nuevoPanelTest(store, &fakePanelSyncer{}),
+		"ci-web-01", "cursor=no-es-base64")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, esperado 200: %s", rec.Code, rec.Body.String())
+	}
+	cuerpo := rec.Body.String()
+	if !strings.Contains(cuerpo, "CVE-9") || !strings.Contains(cuerpo, "Hallazgos de la máquina") {
+		t.Fatalf("el detalle v3 debe mostrarse ignorando el cursor legado: %s", cuerpo)
+	}
+	if store.matchesHits != 0 {
+		t.Fatalf("MatchesPanel se llamó %d veces para v3", store.matchesHits)
+	}
+}
+
 func TestPanelMaquinaCursorInvalido(t *testing.T) {
 	store := &fakePanelStore{
 		maquinaDetalles: map[string]ingest.ScanDetail{
@@ -342,8 +524,9 @@ func TestPanelMaquinaCursorInvalido(t *testing.T) {
 	if !strings.Contains(cuerpo, "Cursor inválido") || !strings.Contains(cuerpo, `role="alert"`) {
 		t.Fatalf("body = %s", cuerpo)
 	}
-	if store.maquinaHits != 0 {
-		t.Fatalf("cursor inválido no debe consultar el store (%d hits)", store.maquinaHits)
+	if store.maquinaHits != 1 || store.matchesHits != 0 {
+		t.Fatalf("cursor inválido: detalle=%d matches=%d, esperado 1/0",
+			store.maquinaHits, store.matchesHits)
 	}
 }
 

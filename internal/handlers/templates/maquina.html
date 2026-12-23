@@ -57,15 +57,53 @@
         </tbody>
       </table>
     </div>
+    {{if .EsV3}}
+    <p class="nota">Las CVEs se toman de los hallazgos reportados por el agente con su versión instalada.</p>
+    {{else}}
     <p class="nota">El cruce de CVEs es por producto/CPE y no compara la versión instalada.</p>
+    {{end}}
     {{else}}
     <p class="vacio">Sin tecnologías informadas para este escaneo.</p>
     {{end}}
   </section>
 
   <section id="cves">
-    <h2 class="section-title">CVEs de la máquina</h2>
+    <h2 class="section-title">{{if .EsV3}}Hallazgos de la máquina{{else}}CVEs de la máquina{{end}}</h2>
     {{if .ResultadosCount}}<p class="resultados-count">{{.ResultadosCount}}</p>{{end}}
+    {{if .EsV3}}
+      {{if .Hallazgos}}
+      <div class="tabla-wrap">
+        <table class="tabla-maquinas">
+          <caption class="sr-only">Hallazgos reportados por el agente para {{.Host}}</caption>
+          <thead>
+            <tr>
+              <th scope="col">CVE</th>
+              <th scope="col">Servicio</th>
+              <th scope="col">Versión</th>
+              <th scope="col">Versión corregida</th>
+              <th scope="col">Severidad</th>
+              <th scope="col">Evidencia</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{range .Hallazgos}}
+            <tr>
+              <th scope="row">{{.CVEID}}</th>
+              <td>{{.Servicio}}</td>
+              <td>{{.Version}}</td>
+              <td>{{.FixedVersion}}</td>
+              <td><span class="sev {{.SeveridadClase}}">{{.SeveridadTexto}}</span></td>
+              <td>{{.Evidencia}}</td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      {{else}}
+      <p class="vacio">Sin hallazgos reportados para esta máquina.</p>
+      {{end}}
+      <p class="nota">Estos hallazgos son los reportados por el agente; no se compara la versión contra el catálogo del servidor.</p>
+    {{else}}
     {{if .CVEs}}
     <div class="tabla-wrap">
       <table class="tabla-cves">
@@ -106,6 +144,7 @@
       {{if .PreviousURL}}<a class="g" href="{{.PreviousURL}}">Anterior</a>{{end}}
       {{if .NextURL}}<a class="g" href="{{.NextURL}}">Siguiente</a>{{end}}
     </div>
+    {{end}}
   </section>
   {{end}}
   {{end}}

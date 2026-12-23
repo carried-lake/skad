@@ -61,10 +61,14 @@ func (s *Store) IngestScan(ctx context.Context, payload ingest.Payload) (ingest.
 	if err := revisarIdentidad(ctx, tx, payload); err != nil {
 		return ingest.Result{}, err
 	}
-	if err := insertarEscaneo(ctx, tx, payload, resultado); err != nil {
+	scanID, err := insertarEscaneo(ctx, tx, payload, resultado)
+	if err != nil {
 		return ingest.Result{}, err
 	}
 	if err := revisarEtiquetasManuales(ctx, tx, derivacion.Items); err != nil {
+		return ingest.Result{}, err
+	}
+	if err := reemplazarHallazgos(ctx, tx, payload, scanID); err != nil {
 		return ingest.Result{}, err
 	}
 	if _, err := tx.Exec(ctx, `
@@ -130,10 +134,10 @@ func revisarIdentidad(ctx context.Context, tx pgx.Tx, payload ingest.Payload) er
 }
 
 func insertarEscaneo(ctx context.Context, tx pgx.Tx, payload ingest.Payload,
-	resultado ingest.Result) error {
+	resultado ingest.Result) (int64, error) {
 	raw, err := json.Marshal(payload)
 	if err != nil {
-		return fmt.Errorf("ingest: serializar payload: %w", err)
+		return 0, fmt.Errorf("ingest: serializar payload: %w", err)
 	}
 
 	var scanID int64
@@ -151,7 +155,7 @@ func insertarEscaneo(ctx context.Context, tx pgx.Tx, payload ingest.Payload,
 		payload.Distro, payload.OSName, payload.OSVersion, payload.OSBuild,
 		payload.OSArchitecture, payload.PackageBackend, payload.PackageSource).Scan(&scanID)
 	if err != nil {
-		return fmt.Errorf("ingest: insertar escaneo: %w", err)
+		return 0, fmt.Errorf("ingest: insertar escaneo: %w", err)
 	}
 
 	for _, source := range payload.Sources {
@@ -161,7 +165,31 @@ func insertarEscaneo(ctx context.Context, tx pgx.Tx, payload ingest.Payload,
 			ON CONFLICT (scan_id, name)
 			DO UPDATE SET updated_at = EXCLUDED.updated_at`,
 			scanID, source.Name, source.UpdatedAt); err != nil {
-			return fmt.Errorf("ingest: insertar fuente %s: %w", source.Name, err)
+			return 0, fmt.Errorf("ingest: insertar fuente %s: %w", source.Name, err)
+		}
+	}
+	return scanID, nil
+}
+
+func reemplazarHallazgos(ctx context.Context, tx pgx.Tx, payload ingest.Payload,
+	scanID int64) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM findings WHERE host = $1`, payload.Host); err != nil {
+		return fmt.Errorf("ingest: limpiar hallazgos del host: %w", err)
+	}
+	if payload.ContractVersion < 3 {
+		return nil
+	}
+	for _, finding := range payload.Findings {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO findings
+				(host, scan_id, key, cve_id, service, version,
+				 fixed_version, severity, evidence, source)
+			VALUES ($1, $2, $3, $4, $5, $6,
+			        NULLIF($7, ''), $8, $9, NULLIF($10, ''))`,
+			payload.Host, scanID, finding.Key, finding.CVEID, finding.Service,
+			finding.Version, finding.FixedVersion, finding.Severity,
+			finding.Evidence, finding.Source); err != nil {
+			return fmt.Errorf("ingest: insertar hallazgo %s: %w", finding.Key, err)
 		}
 	}
 	return nil
@@ -244,6 +272,35 @@ func escanearResumen(scanner interface{ Scan(...any) error }, resumen *ingest.Sc
 		&resumen.Unmapped, &resumen.Distro, &resumen.OSName, &resumen.OSVersion,
 		&resumen.OSBuild, &resumen.OSArchitecture, &resumen.PackageBackend,
 		&resumen.PackageSource)
+}
+
+// HallazgosHost devuelve los hallazgos vigentes del último escaneo del host.
+func (s *Store) HallazgosHost(ctx context.Context, host string) ([]ingest.Finding, error) {
+	rows, err := s.db.Query(ctx, `
+	SELECT key, cve_id, service, version,
+	       COALESCE(fixed_version, ''), severity, evidence, COALESCE(source, '')
+	FROM findings
+	WHERE host = $1
+	ORDER BY key`, host)
+	if err != nil {
+		return nil, fmt.Errorf("ingest: hallazgos del host: %w", err)
+	}
+	defer rows.Close()
+
+	hallazgos := make([]ingest.Finding, 0)
+	for rows.Next() {
+		var finding ingest.Finding
+		if err := rows.Scan(&finding.Key, &finding.CVEID, &finding.Service,
+			&finding.Version, &finding.FixedVersion, &finding.Severity,
+			&finding.Evidence, &finding.Source); err != nil {
+			return nil, fmt.Errorf("ingest: leer hallazgo: %w", err)
+		}
+		hallazgos = append(hallazgos, finding)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("ingest: hallazgos del host: %w", err)
+	}
+	return hallazgos, nil
 }
 
 // UltimosEscaneos devuelve el último escaneo aceptado de cada host.

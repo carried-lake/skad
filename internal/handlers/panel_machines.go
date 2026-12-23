@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/fabian/skad/internal/ingest"
+	"github.com/fabian/skad/internal/priority"
 	"github.com/fabian/skad/internal/watchlist"
 )
 
@@ -52,7 +54,7 @@ func (h *PanelHandler) Maquinas(w http.ResponseWriter, r *http.Request) {
 	ahora := time.Now()
 	filas := make([]panelMaquinaFilaView, 0, len(ordenados))
 	for _, resumen := range ordenados {
-		matches, err := h.Store.MatchesPanel(r.Context(), watchlist.PanelFilter{Host: resumen.Host})
+		cvesTexto, err := h.textoMaquina(r.Context(), resumen)
 		if err != nil {
 			h.renderMaquinasError(w, r, "No se pudo leer la base de datos. Revisa que Postgres esté arriba y recarga.", err)
 			return
@@ -63,7 +65,7 @@ func (h *PanelHandler) Maquinas(w http.ResponseWriter, r *http.Request) {
 			Host: resumen.Host, URL: "/maquinas/" + resumen.Host,
 			SO: resumenSOTexto(resumen), UltimoEscaneo: ultimo,
 			Mapped: resumen.Mapped, Unmapped: resumen.Unmapped,
-			CVEsTexto: textoConteoCVEs(matches),
+			CVEsTexto: cvesTexto,
 		})
 	}
 
@@ -99,11 +101,42 @@ func resumenSOTexto(resumen ingest.ScanSummary) string {
 	return strings.Join(partes, " ")
 }
 
+func (h *PanelHandler) textoMaquina(ctx context.Context, resumen ingest.ScanSummary) (string, error) {
+	if resumen.ContractVersion >= 3 {
+		hallazgos, err := h.Store.HallazgosHost(ctx, resumen.Host)
+		if err != nil {
+			return "", err
+		}
+		return textoConteoHallazgos(hallazgos), nil
+	}
+	matches, err := h.Store.MatchesPanel(ctx, watchlist.PanelFilter{Host: resumen.Host})
+	if err != nil {
+		return "", err
+	}
+	return textoConteoCVEs(matches), nil
+}
+
 func textoConteoCVEs(matches watchlist.MatchResult) string {
 	return fmt.Sprintf("%d %s · %d %s · %d %s",
 		matches.Total, plural(matches.Total, "CVE", "CVEs"),
 		matches.Criticas, plural(matches.Criticas, "crítica", "críticas"),
 		matches.Altas, plural(matches.Altas, "alta", "altas"))
+}
+
+func textoConteoHallazgos(hallazgos []ingest.Finding) string {
+	criticas, altas := 0, 0
+	for _, finding := range hallazgos {
+		switch priority.ParseSeverity(finding.Severity) {
+		case priority.SeverityCritica:
+			criticas++
+		case priority.SeverityAlta:
+			altas++
+		}
+	}
+	return fmt.Sprintf("%d %s · %d %s · %d %s",
+		len(hallazgos), plural(len(hallazgos), "hallazgo", "hallazgos"),
+		criticas, plural(criticas, "crítica", "críticas"),
+		altas, plural(altas, "alta", "altas"))
 }
 
 func (h *PanelHandler) formatoFechaHora(fecha time.Time) string {
@@ -129,10 +162,22 @@ type panelMaquinaView struct {
 	Unmapped        int
 	Fuentes         []panelFuenteView
 	Tecnologias     []panelTecnologiaView
+	EsV3            bool
+	Hallazgos       []panelHallazgoView
 	CVEs            []panelRow
 	ResultadosCount string
 	NextURL         string
 	PreviousURL     string
+}
+
+type panelHallazgoView struct {
+	CVEID          string
+	Servicio       string
+	Version        string
+	FixedVersion   string
+	SeveridadTexto string
+	SeveridadClase string
+	Evidencia      string
 }
 
 type panelTecnologiaView struct {
@@ -150,11 +195,6 @@ func (h *PanelHandler) Maquina(w http.ResponseWriter, r *http.Request) {
 		h.renderMaquinaNoEncontrada(w, r)
 		return
 	}
-	cursor, err := watchlist.DecodificarCursorPanel(r.URL.Query().Get("cursor"))
-	if err != nil {
-		h.renderMaquinaCursorInvalido(w, r, host, err)
-		return
-	}
 	detalle, err := h.Store.DetalleMaquina(r.Context(), host)
 	if errors.Is(err, ingest.ErrHostNoEncontrado) {
 		h.renderMaquinaNoEncontrada(w, r)
@@ -169,6 +209,24 @@ func (h *PanelHandler) Maquina(w http.ResponseWriter, r *http.Request) {
 		h.renderMaquinaError(w, r, host, err)
 		return
 	}
+	vista := h.construirMaquinaVista(r, host, detalle, fuentes)
+	if detalle.ContractVersion >= 3 {
+		hallazgos, err := h.Store.HallazgosHost(r.Context(), host)
+		if err != nil {
+			h.renderMaquinaError(w, r, host, err)
+			return
+		}
+		vista.EsV3 = true
+		vista.Hallazgos = construirHallazgosVista(hallazgos)
+		vista.ResultadosCount = textoConteoHallazgos(hallazgos)
+		h.render(w, h.maquina, "layout", vista, http.StatusOK)
+		return
+	}
+	cursor, err := watchlist.DecodificarCursorPanel(r.URL.Query().Get("cursor"))
+	if err != nil {
+		h.renderMaquinaCursorInvalido(w, r, host, err)
+		return
+	}
 	filtro := watchlist.PanelFilter{
 		Host: host, Cursor: cursor, Limite: watchlist.LimitePanel,
 	}
@@ -178,9 +236,39 @@ func (h *PanelHandler) Maquina(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	vista := h.construirMaquinaVista(r, host, detalle, fuentes)
 	h.aplicarCVEsMaquina(&vista, r, host, matches, filtro)
 	h.render(w, h.maquina, "layout", vista, http.StatusOK)
+}
+
+func construirHallazgosVista(hallazgos []ingest.Finding) []panelHallazgoView {
+	ordenados := append([]ingest.Finding(nil), hallazgos...)
+	sort.SliceStable(ordenados, func(i, j int) bool {
+		si := priority.ParseSeverity(ordenados[i].Severity)
+		sj := priority.ParseSeverity(ordenados[j].Severity)
+		if si != sj {
+			return si > sj
+		}
+		if ordenados[i].CVEID != ordenados[j].CVEID {
+			return ordenados[i].CVEID < ordenados[j].CVEID
+		}
+		if ordenados[i].Service != ordenados[j].Service {
+			return ordenados[i].Service < ordenados[j].Service
+		}
+		return ordenados[i].Key < ordenados[j].Key
+	})
+	vistas := make([]panelHallazgoView, 0, len(ordenados))
+	for _, finding := range ordenados {
+		vistas = append(vistas, panelHallazgoView{
+			CVEID:          finding.CVEID,
+			Servicio:       valorODash(finding.Service),
+			Version:        valorODash(finding.Version),
+			FixedVersion:   valorODash(finding.FixedVersion),
+			SeveridadTexto: severidadTexto(finding.Severity),
+			SeveridadClase: severidadClase(finding.Severity),
+			Evidencia:      finding.Evidence,
+		})
+	}
+	return vistas
 }
 
 func (h *PanelHandler) aplicarCVEsMaquina(vista *panelMaquinaView, r *http.Request,

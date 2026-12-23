@@ -84,6 +84,20 @@ La cabecera del panel autenticado navega entre **Panel** (`/`) y **Máquinas**
   normaliza a minúsculas y un host inválido o inexistente responde `404` en
   español con enlace a `/maquinas`.
 
+Si el último escaneo del host declara `contract_version=3`, el listado y el
+detalle usan los **hallazgos v3** reportados por el agente (`findings`) en vez
+del matching por producto: el listado cuenta hallazgos y sus severidades
+críticas/altas, y el detalle muestra una tabla con CVE, servicio, versión
+instalada, versión corregida, severidad y evidencia. Para ese host no se consulta
+la watchlist ni se cae al cruce por producto. Si un escaneo v3 llega con
+`findings` vacío, el detalle muestra `Sin hallazgos reportados para esta
+máquina.` y el listado informa cero hallazgos, sin inventar CVEs.
+
+Los hosts cuyo último escaneo es `contract_version=2` (o anterior) conservan el
+fallback de CVEs por producto/CPE y la paginación de 25 filas descrita arriba.
+Una ingesta v2 posterior a un escaneo v3 limpia los hallazgos vigentes del host
+y el panel vuelve a ese fallback.
+
 Los escaneos antiguos sin metadatos de SO siguen siendo válidos y muestran
 **SO no informado**, conservando sus tecnologías, fuentes y CVEs. Las entradas
 manuales de la watchlist y los escaneos de otros hosts no suman en los conteos
@@ -130,8 +144,8 @@ Solo con el panel activo:
 | `GET` | `/watchlist/{id}/delete` | sesión | Confirmación con el conteo de CVEs afectadas. |
 | `POST` | `/watchlist/{id}/delete` | sesión + CSRF | Baja y `303` a `return_to`. |
 | `GET` | `/cves/{cve_id}` | sesión | Detalle con CVSS, productos y explicación del match. |
-| `GET` | `/maquinas` | sesión | Listado de máquinas escaneadas con SO, frescura, servicios y CVEs por host. |
-| `GET` | `/maquinas/{host}` | sesión | Detalle de una máquina: SO, tecnologías, frescura y CVEs acotadas al host; `404` si no existe o el host es inválido. |
+| `GET` | `/maquinas` | sesión | Listado de máquinas escaneadas con SO, frescura, servicios y CVEs o hallazgos v3 por host. |
+| `GET` | `/maquinas/{host}` | sesión | Detalle de una máquina: SO, tecnologías, frescura y CVEs v2 o hallazgos v3 acotados al host; `404` si no existe o el host es inválido. |
 | `POST` | `/panel/sync` | sesión + CSRF | Inicia la sync manual en segundo plano y `303` a la página de progreso. |
 | `GET` | `/panel/sync` | sesión | Progreso con recarga automática; al terminar redirige a `return_to` con el resultado. |
 | `GET` | `/static/panel.css` | pública | Hoja de estilos embebida (`no-store`). |

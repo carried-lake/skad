@@ -386,6 +386,10 @@ func (f *fakeMuxPanelStore) DetalleMaquina(context.Context, string) (ingest.Scan
 	return ingest.ScanDetail{}, nil
 }
 
+func (f *fakeMuxPanelStore) HallazgosHost(context.Context, string) ([]ingest.Finding, error) {
+	return nil, nil
+}
+
 func TestPanelFlujoLoginCSRFYLogout(t *testing.T) {
 	store := &fakeMuxPanelStore{}
 	mux := http.NewServeMux()

@@ -23,6 +23,7 @@ import (
 	"github.com/fabian/skad/internal/msrc"
 	"github.com/fabian/skad/internal/news"
 	"github.com/fabian/skad/internal/priority"
+	"github.com/fabian/skad/internal/progress"
 	"github.com/fabian/skad/internal/store"
 )
 
@@ -92,6 +93,8 @@ type Options struct {
 	AgentID string
 	// ScannedAt fija la fecha del contrato; cero usa time.Now().UTC().
 	ScannedAt time.Time
+	// OnProgress recibe hitos informativos de la carga; nil desactiva el avance.
+	OnProgress progress.Observer
 }
 
 // Saver es la parte de store.Store que usa el orquestador para el historial.
@@ -209,6 +212,10 @@ func Load(ctx context.Context, opts Options) (*Bundle, error) {
 	if opts.CatalogPath == "" {
 		opts.CatalogPath = DefaultCatalogPath
 	}
+	if opts.OnProgress != nil {
+		ctx = progress.WithObserver(ctx, opts.OnProgress)
+	}
+	progress.Emit(ctx, progress.Event{Phase: progress.PhaseDiscovery, State: progress.StateConsulting})
 
 	mapping, err := loadMapping(opts)
 	if err != nil {
@@ -268,7 +275,11 @@ func Load(ctx context.Context, opts Options) (*Bundle, error) {
 	bundle.enrich(ctx, opts.Enricher)
 	bundle.loadNews(ctx, opts.News)
 	bundle.resolveMetadata(ctx, opts.Metadata, opts.Fixtures)
+	if opts.Exposure != nil {
+		progress.Emit(ctx, progress.Event{Phase: progress.PhaseExposure, State: progress.StateConsulting})
+	}
 	bundle.reviewExposure(ctx, fixtureExposure(opts, selection.Family), runner)
+	progress.Emit(ctx, progress.Event{Phase: progress.PhasePriority, State: progress.StateConsulting})
 	bundle.buildPriority(ctx, opts)
 
 	if opts.Saver != nil {
@@ -374,6 +385,12 @@ func discoverWindowsInventory(ctx context.Context, opts Options, mapping *discov
 
 // loadWindowsDetection carga MSRC o el catálogo explícito; nunca usa fuentes
 // Linux ni el catálogo Debian, y ante un fallo de MSRC deja el host sin conteos.
+func emitMSRC(ctx context.Context, state string) {
+	progress.Emit(ctx, progress.Event{
+		Phase: progress.PhaseDetection, Source: progress.SourceMSRC, State: state,
+	})
+}
+
 func (b *Bundle) loadWindowsDetection(ctx context.Context, opts Options, data discovery.WindowsData, fixtures bool) {
 	if opts.CatalogExplicit {
 		b.Warnings = append(b.Warnings,
@@ -384,34 +401,41 @@ func (b *Bundle) loadWindowsDetection(ctx context.Context, opts Options, data di
 		return
 	}
 
+	emitMSRC(ctx, progress.StateConsulting)
 	line, err := msrc.ProductLine(data.Host.ProductName, data.Host.DisplayVersion)
 	if err != nil {
 		b.degradeMSRC(err)
+		emitMSRC(ctx, progress.StateError)
 		return
 	}
 	architecture, err := msrc.Architecture(data.Host.Architecture)
 	if err != nil {
 		b.degradeMSRC(err)
+		emitMSRC(ctx, progress.StateError)
 		return
 	}
 
 	dataset, err := b.msrcDataset(ctx, opts, line, architecture, fixtures)
 	if err != nil {
 		b.degradeMSRC(err)
+		emitMSRC(ctx, progress.StateError)
 		return
 	}
 	detection, err := msrc.BuildCatalog(dataset, data.Host.Build)
 	if err != nil {
 		b.degradeMSRC(err)
+		emitMSRC(ctx, progress.StateError)
 		return
 	}
 	counts, err := detection.Counts(ctx)
 	if err != nil {
 		b.degradeMSRC(err)
+		emitMSRC(ctx, progress.StateError)
 		return
 	}
 	b.use(ctx, detection, counts, SourceMSRC)
 	b.Sources = append(b.Sources, store.Source{Name: SourceMSRC, UpdatedAt: dataset.FetchedAt})
+	emitMSRC(ctx, progress.StateOK)
 }
 
 func (b *Bundle) msrcDataset(ctx context.Context, opts Options, line, architecture string, fixtures bool) (msrc.Dataset, error) {

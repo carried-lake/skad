@@ -113,11 +113,12 @@ mostrar la frescura.
 
 ## Ingesta de escaneos
 
-`POST /api/scans` recibe el JSON versionado de `inventory --json`
-(`contract_version=2`), valida `host`, `agent_id` y fecha, y reemplaza en una
-transacción las entradas `scan` de ese host. Acepta `API_KEY` administrativa o
-un token de agente activo vinculado a ese host, y está disponible aunque
-`PANEL_ENABLED=false`.
+`POST /api/scans` recibe el JSON versionado del escáner. Acepta
+`contract_version=2` (formato histórico, también el de `inventory --json`) y
+`contract_version=3` (payload de push con hallazgos CVE). Valida `host`,
+`agent_id` y fecha, y reemplaza en una transacción las entradas `scan` del
+host. Acepta `API_KEY` administrativa o un token de agente activo vinculado a
+ese host, y está disponible aunque `PANEL_ENABLED=false`.
 
 ```bash
 # Agente con su propio token (recomendado)
@@ -162,6 +163,48 @@ reemplazo del host marca `deleted_at` en las entradas `scan` anteriores (no las
 borra físicamente) y luego inserta las nuevas; los ítems con `deleted_at` no
 cuentan para conflictos ni aparecen en la watchlist activa. La misma ingesta
 repetida no duplica la watchlist activa y deja el mismo conjunto.
+
+### Contrato v3 y hallazgos
+
+`inventory --json` conserva `contract_version=2` y su bloque `findings` de
+exposición para la TUI. El push del agente (`inventory --push` y `skad watch`
+con `SKAD_SERVER_URL`) usa `contract_version=3` y agrega un bloque `findings`
+de CVEs detectados con la versión instalada:
+
+```json
+{
+  "contract_version": 3,
+  "host": "ci-web-01",
+  "findings": [
+    {
+      "key": "cve:CVE-2026-0001:apache2",
+      "cve_id": "CVE-2026-0001",
+      "service": "apache2",
+      "version": "2.4.62-1~deb13u1",
+      "fixed_version": "2.4.66-1~deb13u1",
+      "severity": "ALTA",
+      "evidence": "escucha en 0.0.0.0:80",
+      "source": "osv"
+    }
+  ]
+}
+```
+
+| Campo | Obligatorio | Descripción |
+| --- | --- | --- |
+| `key` | sí | Identidad estable del hallazgo en el host. |
+| `cve_id` | sí | Identificador CVE reportado por el agente. |
+| `service` | sí | Servicio o producto afectado. |
+| `version` | sí | Versión instalada detectada por el agente. |
+| `fixed_version` | no | Versión que corrige el CVE; vacío si no hay versión publicada. |
+| `severity` | sí | Severidad reportada por el agente. |
+| `evidence` | sí | Evidencia que sostiene el hallazgo. |
+| `source` | no | Fuente de detección (`osv`, `arch-asa`, `msrc`, etc.). |
+
+Los escaneos v3 se persisten completos en `scans.payload` y sus hallazgos en la
+tabla `findings`, reemplazando por host en la misma transacción. Un escaneo v2
+no trae hallazgos v3 y deja al host sin hallazgos vigentes; el panel de
+máquinas mantiene para ese host el matching por producto.
 
 ## Paginación
 

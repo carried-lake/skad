@@ -13,6 +13,9 @@ func Run(model Model, opts ...tea.ProgramOption) error {
 		opts = append(opts, tea.WithColorProfile(colorprofile.ASCII))
 	}
 	program := tea.NewProgram(model, opts...)
+	if model.res != nil {
+		model.res.setProgram(program)
+	}
 	_, err := program.Run()
 	return err
 }

@@ -49,6 +49,20 @@ SQLite (`~/.local/share/skad/scans.db`, o `$XDG_DATA_HOME/...`; en una
 instalación migrada puede seguir en `~/.local/share/api-noticias-y-cves/scans.db`):
 no hace falta Postgres y el binario usa un driver sin CGO.
 
+## Progreso de carga
+
+Mientras corre la carga inicial, la pantalla de Ping muestra la etapa real y las
+fuentes consultadas. Las frases acompañan el avance: «Ping está buscando en la
+máquina…», «Ping está consultando con los profesionales (OSV)…», «Ping encontró
+la respuesta de CIRCL, va por el siguiente…», «Ping tenía guardada la respuesta
+de EPSS…» o «Ping no obtuvo respuesta de EUVD, pero sigue con el siguiente…».
+
+Debajo aparecen la fase o fuente activa, el avance `actual/total` cuando existe y
+la espera transcurrida. La lista de fuentes usa estados en texto (`consultando…`,
+`listo`, `caché`, `sin respuesta`, `omitida`) y funciona igual con `--no-color`.
+Al recargar con `r` y datos ya visibles, el mismo progreso aparece de forma
+compacta en la cabecera sin reemplazar los paneles.
+
 ## Distribuciones soportadas
 
 El inventario detecta la familia antes de leer paquetes: `--distro` o `DISTRO`

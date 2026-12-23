@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// ContractVersion es la única versión de contrato aceptada por la ingesta.
-const ContractVersion = 2
+// ContractVersion es la versión actual del contrato de push.
+const ContractVersion = 3
 
 var (
 	ErrContrato           = errors.New("ingest: contrato inválido")
@@ -18,6 +18,7 @@ var (
 	ErrFechaAusente       = errors.New("ingest: scanned_at inválido")
 	ErrServicioInvalido   = errors.New("ingest: servicio inválido")
 	ErrOSInvalido         = errors.New("ingest: metadato de SO inválido")
+	ErrHallazgoInvalido   = errors.New("ingest: hallazgo inválido")
 	ErrStale              = errors.New("ingest: escaneo más antiguo que el último")
 	ErrHostNoEncontrado   = errors.New("ingest: host sin escaneos")
 	ErrEtiquetaConflicto  = errors.New("ingest: etiqueta en conflicto con un ítem manual")
@@ -45,7 +46,19 @@ type Source struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// Payload es el JSON versionado que envía `inventory --json`.
+// Finding es un CVE detectado por el agente con su versión instalada.
+type Finding struct {
+	Key          string `json:"key"`
+	CVEID        string `json:"cve_id"`
+	Service      string `json:"service"`
+	Version      string `json:"version"`
+	FixedVersion string `json:"fixed_version,omitempty"`
+	Severity     string `json:"severity"`
+	Evidence     string `json:"evidence"`
+	Source       string `json:"source,omitempty"`
+}
+
+// Payload es el JSON versionado que envía el agente al servidor.
 type Payload struct {
 	ContractVersion int       `json:"contract_version"`
 	Host            string    `json:"host"`
@@ -53,6 +66,7 @@ type Payload struct {
 	ScannedAt       time.Time `json:"scanned_at"`
 	Services        []Service `json:"services"`
 	Sources         []Source  `json:"sources,omitempty"`
+	Findings        []Finding `json:"findings"`
 	Distro          string    `json:"distro,omitempty"`
 	OSName          string    `json:"os_name,omitempty"`
 	OSVersion       string    `json:"os_version,omitempty"`

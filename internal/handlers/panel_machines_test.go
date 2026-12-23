@@ -77,6 +77,88 @@ func TestPanelMaquinasConteosSoloDelHost(t *testing.T) {
 	}
 }
 
+func TestPanelMaquinasV3UsaHallazgos(t *testing.T) {
+	ahora := time.Now()
+	store := &fakePanelStore{
+		scans: []ingest.ScanSummary{{
+			Host: "ci-web-01", ScannedAt: ahora, ContractVersion: 3,
+			Mapped: 1, Unmapped: 0, OSName: "Ubuntu", OSVersion: "24.04",
+		}},
+		matchesPorHost: map[string]watchlist.MatchResult{
+			"ci-web-01": {Total: 99, Criticas: 99},
+		},
+		hallazgosPorHost: map[string][]ingest.Finding{
+			"ci-web-01": {
+				{Key: "k1", CVEID: "CVE-1", Service: "apache2", Version: "2.4.62-1",
+					Severity: "CRÍTICA", Evidence: "e"},
+				{Key: "k2", CVEID: "CVE-2", Service: "apache2", Version: "2.4.62-1",
+					Severity: "ALTA", Evidence: "e"},
+			},
+		},
+	}
+	rec := httptest.NewRecorder()
+	nuevoPanelTest(store, &fakePanelSyncer{}).Maquinas(rec,
+		httptest.NewRequest(http.MethodGet, "/maquinas", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	cuerpo := rec.Body.String()
+	if !strings.Contains(cuerpo, "2 hallazgos · 1 crítica · 1 alta") {
+		t.Fatalf("falta conteo de hallazgos: %s", cuerpo)
+	}
+	if strings.Contains(cuerpo, "99 CVEs") {
+		t.Fatalf("no debe usar el matching por producto: %s", cuerpo)
+	}
+	if store.matchesHits != 0 {
+		t.Fatalf("MatchesPanel se llamó %d veces para un host v3", store.matchesHits)
+	}
+	if store.hallazgosHits != 1 || store.hallazgosHost != "ci-web-01" {
+		t.Fatalf("HallazgosHost hits/host = %d/%q", store.hallazgosHits, store.hallazgosHost)
+	}
+}
+
+func TestPanelMaquinasV3SinHallazgos(t *testing.T) {
+	store := &fakePanelStore{
+		scans: []ingest.ScanSummary{{
+			Host: "ci-web-01", ScannedAt: time.Now(), ContractVersion: 3,
+		}},
+		matchesPorHost: map[string]watchlist.MatchResult{
+			"ci-web-01": {Total: 5, Criticas: 2},
+		},
+	}
+	rec := httptest.NewRecorder()
+	nuevoPanelTest(store, &fakePanelSyncer{}).Maquinas(rec,
+		httptest.NewRequest(http.MethodGet, "/maquinas", nil))
+	cuerpo := rec.Body.String()
+	if !strings.Contains(cuerpo, "0 hallazgos · 0 críticas · 0 altas") {
+		t.Fatalf("falta conteo vacío de hallazgos: %s", cuerpo)
+	}
+	if strings.Contains(cuerpo, "5 CVEs") || store.matchesHits != 0 {
+		t.Fatalf("un v3 sin hallazgos no debe caer a matches: %s", cuerpo)
+	}
+}
+
+func TestPanelMaquinasV2MantieneMatches(t *testing.T) {
+	store := &fakePanelStore{
+		scans: []ingest.ScanSummary{{
+			Host: "ci-srv-v2", ScannedAt: time.Now(), ContractVersion: 2,
+		}},
+		matchesPorHost: map[string]watchlist.MatchResult{
+			"ci-srv-v2": {Total: 2, Criticas: 0, Altas: 2},
+		},
+	}
+	rec := httptest.NewRecorder()
+	nuevoPanelTest(store, &fakePanelSyncer{}).Maquinas(rec,
+		httptest.NewRequest(http.MethodGet, "/maquinas", nil))
+	cuerpo := rec.Body.String()
+	if !strings.Contains(cuerpo, "2 CVEs · 0 críticas · 2 altas") {
+		t.Fatalf("falta conteo de matches v2: %s", cuerpo)
+	}
+	if store.hallazgosHits != 0 || store.matchesHits != 1 {
+		t.Fatalf("v2 usó hallazgos=%d matches=%d", store.hallazgosHits, store.matchesHits)
+	}
+}
+
 func TestPanelMaquinasVacio(t *testing.T) {
 	rec := httptest.NewRecorder()
 	nuevoPanelTest(&fakePanelStore{}, &fakePanelSyncer{}).Maquinas(rec,

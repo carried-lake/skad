@@ -147,6 +147,50 @@ func TestScansHandlerOSInvalido400(t *testing.T) {
 	}
 }
 
+func TestScansHandlerHallazgoInvalido400(t *testing.T) {
+	casos := []struct {
+		name string
+		body string
+	}{
+		{"findings ausente", `{
+			"contract_version": 3,
+			"host": "ci-web-01",
+			"agent_id": "0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e",
+			"scanned_at": "2026-12-06T18:00:00Z",
+			"services": []
+		}`},
+		{"key duplicada", `{
+			"contract_version": 3,
+			"host": "ci-web-01",
+			"agent_id": "0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e",
+			"scanned_at": "2026-12-06T18:00:00Z",
+			"services": [],
+			"findings": [
+				{"key":"k","cve_id":"CVE-1","service":"a","version":"1","severity":"ALTA","evidence":"ok"},
+				{"key":"k","cve_id":"CVE-2","service":"b","version":"2","severity":"BAJA","evidence":"ok"}
+			]
+		}`},
+	}
+	for _, caso := range casos {
+		t.Run(caso.name, func(t *testing.T) {
+			store := &fakeScanStore{}
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/api/scans", strings.NewReader(caso.body))
+			(&ScansHandler{Store: store}).Ingest(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, quiero 400: %s", rec.Code, rec.Body.String())
+			}
+			if !strings.Contains(rec.Body.String(), "hallazgo") &&
+				!strings.Contains(rec.Body.String(), "findings") {
+				t.Fatalf("body = %q, quiero que nombre el hallazgo", rec.Body.String())
+			}
+			if store.calls != 0 {
+				t.Fatal("no debía llamar al store con un hallazgo inválido")
+			}
+		})
+	}
+}
+
 func TestIngestHandlerConflicto(t *testing.T) {
 	for _, err := range []error{ingest.ErrStale, ingest.ErrEtiquetaConflicto, ingest.ErrAgenteConflicto} {
 		store := &fakeScanStore{err: err}

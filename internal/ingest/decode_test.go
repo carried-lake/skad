@@ -25,7 +25,7 @@ func TestDecodeValido(t *testing.T) {
 		t.Fatalf("Decode: %v", err)
 	}
 
-	if payload.ContractVersion != ContractVersion {
+	if payload.ContractVersion != 2 {
 		t.Fatalf("versión = %d", payload.ContractVersion)
 	}
 	if payload.Host != "ci-web-01" {
@@ -201,6 +201,160 @@ func TestDecodeMetadatosSOInvalidos(t *testing.T) {
 				t.Fatalf("%s=%q: err = %v, quiero ErrOSInvalido nombrando %s", campo, valor, err, campo)
 			}
 		}
+	}
+}
+
+func TestDecodeV3ConHallazgos(t *testing.T) {
+	payload, err := Decode(strings.NewReader(`{
+		"contract_version": 3,
+		"host": "ci-web-01",
+		"agent_id": "0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e",
+		"scanned_at": "2026-12-06T18:00:00Z",
+		"services": [{"name": "apache2"}],
+		"findings": [{
+			"key": "cve:CVE-2026-0001:apache2",
+			"cve_id": "CVE-2026-0001",
+			"service": " Apache2 ",
+			"version": "2.4.62-1~deb13u1",
+			"fixed_version": "2.4.66-1~deb13u1",
+			"severity": "ALTA",
+			"evidence": "escucha en 0.0.0.0:80",
+			"source": "osv"
+		}]
+	}`))
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if payload.ContractVersion != 3 || len(payload.Findings) != 1 {
+		t.Fatalf("payload = %+v", payload)
+	}
+	f := payload.Findings[0]
+	if f.Key != "cve:CVE-2026-0001:apache2" || f.CVEID != "CVE-2026-0001" ||
+		f.Service != "apache2" || f.Version != "2.4.62-1~deb13u1" ||
+		f.FixedVersion != "2.4.66-1~deb13u1" || f.Severity != "ALTA" ||
+		f.Evidence != "escucha en 0.0.0.0:80" || f.Source != "osv" {
+		t.Fatalf("finding = %+v", f)
+	}
+}
+
+func TestDecodeV3ExigeFindings(t *testing.T) {
+	_, err := Decode(strings.NewReader(`{
+		"contract_version": 3,
+		"host": "ci-web-01",
+		"agent_id": "0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e",
+		"scanned_at": "2026-12-06T18:00:00Z",
+		"services": []
+	}`))
+	if !errors.Is(err, ErrHallazgoInvalido) || !strings.Contains(err.Error(), "findings") {
+		t.Fatalf("err = %v, quiero ErrHallazgoInvalido nombrando findings", err)
+	}
+}
+
+func TestDecodeV3CampoObligatorio(t *testing.T) {
+	campos := []string{"key", "cve_id", "service", "version", "severity", "evidence"}
+	for _, campo := range campos {
+		camposJSON := map[string]string{
+			"key": "cve:CVE-2026-0001:apache2", "cve_id": "CVE-2026-0001",
+			"service": "apache2", "version": "2.4.62-1", "severity": "ALTA",
+			"evidence": "escucha en 0.0.0.0:80",
+		}
+		delete(camposJSON, campo)
+		body := `{"contract_version":3,"host":"ci-web-01",` +
+			`"agent_id":"0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e",` +
+			`"scanned_at":"2026-12-06T18:00:00Z","services":[],"findings":[{`
+		primero := true
+		for k, v := range camposJSON {
+			if !primero {
+				body += ","
+			}
+			primero = false
+			body += `"` + k + `":"` + v + `"`
+		}
+		body += `}]}`
+		_, err := Decode(strings.NewReader(body))
+		if !errors.Is(err, ErrHallazgoInvalido) || !strings.Contains(err.Error(), campo) {
+			t.Fatalf("falta %s: err = %v", campo, err)
+		}
+	}
+}
+
+func TestDecodeV3HallazgoInvalido(t *testing.T) {
+	casos := []struct {
+		campo string
+		valor string
+	}{
+		{"key", `"` + strings.Repeat("a", 201) + `"`},
+		{"cve_id", `"` + strings.Repeat("a", 129) + `"`},
+		{"service", `"` + strings.Repeat("a", 201) + `"`},
+		{"version", `"` + strings.Repeat("a", 201) + `"`},
+		{"fixed_version", `"` + strings.Repeat("a", 201) + `"`},
+		{"severity", `"` + strings.Repeat("a", 33) + `"`},
+		{"evidence", `"` + strings.Repeat("a", 501) + `"`},
+		{"source", `"` + strings.Repeat("a", 101) + `"`},
+		{"evidence", `"raro\u0001"`},
+	}
+	for _, caso := range casos {
+		body := `{"contract_version":3,"host":"ci-web-01",` +
+			`"agent_id":"0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e",` +
+			`"scanned_at":"2026-12-06T18:00:00Z","services":[],"findings":[{` +
+			`"key":"cve:CVE-2026-0001:apache2","cve_id":"CVE-2026-0001",` +
+			`"service":"apache2","version":"2.4.62-1","severity":"ALTA",` +
+			`"evidence":"ok",` + `"` + caso.campo + `":` + caso.valor + `}]}`
+		_, err := Decode(strings.NewReader(body))
+		if !errors.Is(err, ErrHallazgoInvalido) || !strings.Contains(err.Error(), caso.campo) {
+			t.Fatalf("%s=%s: err = %v", caso.campo, caso.valor, err)
+		}
+	}
+}
+
+func TestDecodeV3KeyDuplicada(t *testing.T) {
+	_, err := Decode(strings.NewReader(`{
+		"contract_version": 3,
+		"host": "ci-web-01",
+		"agent_id": "0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e",
+		"scanned_at": "2026-12-06T18:00:00Z",
+		"services": [],
+		"findings": [
+			{"key":"k","cve_id":"CVE-1","service":"a","version":"1","severity":"ALTA","evidence":"ok"},
+			{"key":"k","cve_id":"CVE-2","service":"b","version":"2","severity":"BAJA","evidence":"ok"}
+		]
+	}`))
+	if !errors.Is(err, ErrHallazgoInvalido) || !strings.Contains(err.Error(), "key") {
+		t.Fatalf("err = %v, quiero ErrHallazgoInvalido nombrando key", err)
+	}
+}
+
+func TestDecodeV3ListaVacia(t *testing.T) {
+	payload, err := Decode(strings.NewReader(`{
+		"contract_version": 3,
+		"host": "ci-web-01",
+		"agent_id": "0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e",
+		"scanned_at": "2026-12-06T18:00:00Z",
+		"services": [],
+		"findings": []
+	}`))
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if payload.ContractVersion != 3 || payload.Findings == nil || len(payload.Findings) != 0 {
+		t.Fatalf("findings = %#v", payload.Findings)
+	}
+}
+
+func TestDecodeV2IgnoraFindings(t *testing.T) {
+	payload, err := Decode(strings.NewReader(`{
+		"contract_version": 2,
+		"host": "ci-web-01",
+		"agent_id": "0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e",
+		"scanned_at": "2026-12-06T18:00:00Z",
+		"services": [],
+		"findings": [{"id":"telnet-23","kind":"telnet","severity":"alta","service":"host","evidence":"x"}]
+	}`))
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if payload.ContractVersion != 2 || len(payload.Findings) != 0 {
+		t.Fatalf("payload = %+v", payload)
 	}
 }
 

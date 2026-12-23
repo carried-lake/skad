@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -130,7 +131,11 @@ func (m Model) renderHeader() string {
 		line2 += fmt.Sprintf(" · %d exposición", len(m.findings))
 	}
 	if m.loading {
-		line2 += "  ·  actualizando…"
+		if linea := m.progress.summaryLine(time.Now()); linea != "" {
+			line2 += "  ·  " + linea
+		} else {
+			line2 += "  ·  actualizando…"
+		}
 	}
 
 	line3 := fmt.Sprintf("snapshot %s (%s)", snapshot, source)
@@ -1386,16 +1391,30 @@ func key(value string) string {
 }
 
 func (m Model) renderLoading() string {
-	content := lipgloss.JoinVertical(lipgloss.Center,
+	caption := pingCaption(pingScanning)
+	if m.progress.active() {
+		caption = m.progress.caption()
+	}
+	lineas := []string{
 		renderPingFrame(pingScanning, m.pingFrame),
-		styleMuted.Render(pingCaption(pingScanning)),
+		styleMuted.Render(caption),
 		"",
 		styleHeader.Render(brandTitle),
 		"",
-		styleMuted.Render("Descubriendo servicios y cargando catálogo…"),
-		"",
-		styleMuted.Render("systemctl · dpkg · ss · podman"),
-	)
+	}
+	if m.progress.active() {
+		lineas = append(lineas, styleMuted.Render(m.progress.summaryLine(time.Now())))
+		for _, fuente := range m.progress.sourceLines() {
+			lineas = append(lineas, styleMuted.Render(fuente))
+		}
+	} else {
+		lineas = append(lineas,
+			styleMuted.Render("Descubriendo servicios y cargando catálogo…"),
+			"",
+			styleMuted.Render("systemctl · dpkg · ss · podman"),
+		)
+	}
+	content := lipgloss.JoinVertical(lipgloss.Center, lineas...)
 	return lipgloss.Place(max(m.width, 1), max(m.height, 1), lipgloss.Center, lipgloss.Center, content)
 }
 

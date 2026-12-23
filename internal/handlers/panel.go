@@ -50,6 +50,7 @@ type PanelStore interface {
 	UltimosEscaneos(ctx context.Context) ([]ingest.ScanSummary, error)
 	FuentesHost(ctx context.Context, host string) ([]ingest.Source, error)
 	DetalleMaquina(ctx context.Context, host string) (ingest.ScanDetail, error)
+	HallazgosHost(ctx context.Context, host string) ([]ingest.Finding, error)
 }
 
 // PanelSyncer dispara una ingesta manual desde el panel.
@@ -1098,13 +1099,13 @@ func edadRelativa(d time.Duration, _ *time.Location) string {
 
 func severidadTexto(severidad string) string {
 	switch strings.ToUpper(strings.TrimSpace(severidad)) {
-	case "CRITICAL":
+	case "CRITICAL", "CRITICA", "CRÍTICA":
 		return "Crítica"
-	case "HIGH":
+	case "HIGH", "ALTA":
 		return "Alta"
-	case "MEDIUM":
+	case "MEDIUM", "MEDIA":
 		return "Media"
-	case "LOW":
+	case "LOW", "BAJA":
 		return "Baja"
 	default:
 		return "Sin severidad"
@@ -1113,13 +1114,13 @@ func severidadTexto(severidad string) string {
 
 func severidadClase(severidad string) string {
 	switch strings.ToUpper(strings.TrimSpace(severidad)) {
-	case "CRITICAL":
+	case "CRITICAL", "CRITICA", "CRÍTICA":
 		return "sev-critical"
-	case "HIGH":
+	case "HIGH", "ALTA":
 		return "sev-high"
-	case "MEDIUM":
+	case "MEDIUM", "MEDIA":
 		return "sev-medium"
-	case "LOW":
+	case "LOW", "BAJA":
 		return "sev-low"
 	default:
 		return "sev-none"

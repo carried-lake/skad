@@ -111,7 +111,7 @@ func TestInventoryPush(t *testing.T) {
 	if requests != 1 || lastAuth != "Bearer token-agente" {
 		t.Fatalf("requests = %d, auth = %q", requests, lastAuth)
 	}
-	if lastHost != "ci-web-01" || lastPayload["contract_version"] != float64(2) {
+	if lastHost != "ci-web-01" || lastPayload["contract_version"] != float64(3) {
 		t.Fatalf("payload = %+v", lastPayload)
 	}
 	if agentID, _ := lastPayload["agent_id"].(string); agentID == "" {

@@ -6,6 +6,7 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"sync"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/fabian/skad/internal/history"
 	"github.com/fabian/skad/internal/inventory"
 	"github.com/fabian/skad/internal/priority"
+	"github.com/fabian/skad/internal/progress"
 	"github.com/fabian/skad/internal/remediation"
 	"github.com/fabian/skad/internal/runtimeenv"
 	"github.com/fabian/skad/internal/store"
@@ -70,8 +72,10 @@ type Options struct {
 }
 
 type resources struct {
-	bundle *inventory.Bundle
-	cancel context.CancelFunc
+	bundle  *inventory.Bundle
+	cancel  context.CancelFunc
+	program *tea.Program
+	mu      sync.Mutex
 }
 
 // Model es el estado completo de la TUI. Update devuelve copias para que las
@@ -113,6 +117,7 @@ type Model struct {
 
 	loading   bool
 	pingFrame int
+	progress  loadProgress
 	err       error
 
 	width  int
@@ -164,6 +169,16 @@ func NewModel(ctx context.Context, opts Options) Model {
 	if threshold <= 0 {
 		threshold = priority.DefaultEPSSThreshold
 	}
+	res := &resources{}
+	inventoryOpts := opts.Inventory
+	previous := inventoryOpts.OnProgress
+	inventoryOpts.OnProgress = func(event progress.Event) {
+		res.sendProgress(event)
+		if previous != nil {
+			previous(event)
+		}
+	}
+	opts.Inventory = inventoryOpts
 	return Model{
 		ctx:           ctx,
 		opts:          opts,
@@ -176,7 +191,7 @@ func NewModel(ctx context.Context, opts Options) Model {
 		triage:        opts.Triage,
 		view:          viewPriority,
 		contexts:      map[string]contextState{},
-		res:           &resources{},
+		res:           res,
 	}
 }
 

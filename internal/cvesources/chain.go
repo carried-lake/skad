@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/fabian/skad/internal/progress"
 )
 
 // Source resuelve una CVE por identificador.
@@ -150,20 +152,35 @@ func (c *Chain) ResolveMany(ctx context.Context, ids []string, concurrency int) 
 
 	records := make(map[string]Record, len(ids))
 	seen := make(map[string]bool, len(ids))
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	guard := make(chan struct{}, concurrency)
-
-	warnings := make([]string, 0)
-	statuses := make(map[string]SourceStatus)
-
+	idsUnicos := make([]string, 0, len(ids))
 	for _, raw := range ids {
 		id := normalizeID(raw)
 		if id == "" || seen[id] {
 			continue
 		}
 		seen[id] = true
+		idsUnicos = append(idsUnicos, id)
+	}
+	firstSource := ""
+	if len(c.sources) > 0 && c.sources[0] != nil {
+		firstSource = c.sources[0].Name()
+	}
+	if len(idsUnicos) > 0 {
+		progress.Emit(ctx, progress.Event{
+			Phase: progress.PhaseMetadata, Source: firstSource,
+			State: progress.StateConsulting, Current: 0, Total: len(idsUnicos),
+		})
+	}
 
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	guard := make(chan struct{}, concurrency)
+	done := 0
+
+	warnings := make([]string, 0)
+	statuses := make(map[string]SourceStatus)
+
+	for _, id := range idsUnicos {
 		wg.Add(1)
 		guard <- struct{}{}
 		go func(cveID string) {
@@ -172,7 +189,6 @@ func (c *Chain) ResolveMany(ctx context.Context, ids []string, concurrency int) 
 
 			record, err := c.Resolve(ctx, cveID)
 			mu.Lock()
-			defer mu.Unlock()
 			for _, status := range record.Sources {
 				current, ok := statuses[status.Name]
 				if !ok || statusRank(status.Status) > statusRank(current.Status) {
@@ -182,12 +198,36 @@ func (c *Chain) ResolveMany(ctx context.Context, ids []string, concurrency int) 
 			for _, warning := range record.Warnings {
 				warnings = appendUnique(warnings, warning)
 			}
-			if err != nil {
-				// Las fuentes caídas ya se reportan como SourceStatus; no se
-				// repite un aviso por cada CVE.
+			if err == nil {
+				records[cveID] = record
+			}
+			done++
+			actual := done
+			fuentes := append([]SourceStatus(nil), record.Sources...)
+			desdeCache := record.FromCache
+			fallo := err != nil
+			mu.Unlock()
+
+			if len(fuentes) == 0 {
+				estado := progress.StateOK
+				if fallo {
+					estado = progress.StateError
+				} else if desdeCache {
+					estado = progress.StateCache
+				}
+				progress.Emit(ctx, progress.Event{
+					Phase: progress.PhaseMetadata, Source: firstSource, State: estado,
+					Current: actual, Total: len(idsUnicos), Detail: cveID,
+				})
 				return
 			}
-			records[cveID] = record
+			for _, status := range fuentes {
+				progress.Emit(ctx, progress.Event{
+					Phase: progress.PhaseMetadata, Source: status.Name,
+					State:   estadoProgresoFuente(status.Status),
+					Current: actual, Total: len(idsUnicos), Detail: cveID,
+				})
+			}
 		}(id)
 	}
 	wg.Wait()
@@ -236,6 +276,17 @@ func (c *Chain) writeCache(ctx context.Context, record Record) {
 		return
 	}
 	_ = c.cache.SaveCVECache(ctx, record)
+}
+
+func estadoProgresoFuente(status string) string {
+	switch status {
+	case StatusOK:
+		return progress.StateOK
+	case StatusSkipped, StatusNotFound:
+		return progress.StateSkipped
+	default:
+		return progress.StateError
+	}
 }
 
 func statusRank(status string) int {

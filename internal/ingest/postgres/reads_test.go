@@ -158,6 +158,56 @@ func TestDetalleMaquinaEscaneoAntiguoSinSO(t *testing.T) {
 	}
 }
 
+func TestHallazgosHostIntegracion(t *testing.T) {
+	pool := integrationPool(t)
+	ctx := context.Background()
+	asegurarEsquemaBase(t, pool)
+	prepararHost(t, pool, "it-hallazgos-a")
+	prepararHost(t, pool, "it-hallazgos-b")
+	store := New(pool)
+
+	payload := scanPayload("it-hallazgos-a", hora(6, 12),
+		servicio("apache2", "apache", "http_server"))
+	payload.Findings = []ingest.Finding{
+		{Key: "k2", CVEID: "CVE-2", Service: "apache2", Version: "2",
+			FixedVersion: "2.1", Severity: "MEDIA", Evidence: "e2", Source: "osv"},
+		{Key: "k1", CVEID: "CVE-1", Service: "apache2", Version: "1",
+			Severity: "ALTA", Evidence: "e1"},
+	}
+	if _, err := store.IngestScan(ctx, payload); err != nil {
+		t.Fatalf("IngestScan: %v", err)
+	}
+	got, err := store.HallazgosHost(ctx, "it-hallazgos-a")
+	if err != nil {
+		t.Fatalf("HallazgosHost: %v", err)
+	}
+	if len(got) != 2 || got[0].Key != "k1" || got[1].Key != "k2" {
+		t.Fatalf("hallazgos = %+v", got)
+	}
+	if got[1].FixedVersion != "2.1" || got[1].Source != "osv" ||
+		got[0].FixedVersion != "" || got[0].Source != "" {
+		t.Fatalf("campos opcionales = %+v", got)
+	}
+	otros, err := store.HallazgosHost(ctx, "it-hallazgos-b")
+	if err != nil || len(otros) != 0 {
+		t.Fatalf("otro host = %+v, %v", otros, err)
+	}
+	vacio, err := store.HallazgosHost(ctx, "it-no-existe")
+	if err != nil || len(vacio) != 0 {
+		t.Fatalf("inexistente = %+v, %v", vacio, err)
+	}
+	payload.ContractVersion = 2
+	payload.Findings = nil
+	payload.ScannedAt = hora(6, 13)
+	if _, err := store.IngestScan(ctx, payload); err != nil {
+		t.Fatalf("ingesta v2: %v", err)
+	}
+	trasV2, err := store.HallazgosHost(ctx, "it-hallazgos-a")
+	if err != nil || len(trasV2) != 0 {
+		t.Fatalf("tras v2 = %+v, %v", trasV2, err)
+	}
+}
+
 func TestFuentesHost(t *testing.T) {
 	pool := integrationPool(t)
 	ctx := context.Background()

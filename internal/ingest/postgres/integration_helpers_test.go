@@ -66,6 +66,7 @@ func asegurarEsquemaBase(t *testing.T, pool *pgxpool.Pool) {
 	aplicarMigracion(t, pool, "000007_cve_sources.up.sql")
 	aplicarMigracion(t, pool, "000008_agent_push.up.sql")
 	aplicarMigracion(t, pool, "000010_scan_host_os.up.sql")
+	aplicarMigracion(t, pool, "000011_scan_findings.up.sql")
 }
 
 func scanPayload(host string, scanned time.Time, services ...ingest.Service) ingest.Payload {
@@ -118,6 +119,16 @@ func contarEscaneosHost(t *testing.T, pool *pgxpool.Pool, host string) int {
 	if err := pool.QueryRow(context.Background(), `
 		SELECT count(*) FROM scans WHERE host = $1`, host).Scan(&total); err != nil {
 		t.Fatalf("contar escaneos de %s: %v", host, err)
+	}
+	return total
+}
+
+func contarHallazgosHost(t *testing.T, pool *pgxpool.Pool, host string) int {
+	t.Helper()
+	var total int
+	if err := pool.QueryRow(context.Background(), `
+		SELECT count(*) FROM findings WHERE host = $1`, host).Scan(&total); err != nil {
+		t.Fatalf("contar hallazgos de %s: %v", host, err)
 	}
 	return total
 }

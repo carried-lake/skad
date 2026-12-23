@@ -52,6 +52,10 @@ type fakePanelStore struct {
 	maquinaErrores    map[string]error
 	maquinaHits       int
 	maquinaHost       string
+	hallazgosPorHost  map[string][]ingest.Finding
+	hallazgosErr      error
+	hallazgosHits     int
+	hallazgosHost     string
 }
 
 func (f *fakePanelStore) List(context.Context) ([]watchlist.Item, error) {
@@ -112,6 +116,12 @@ func (f *fakePanelStore) UltimosEscaneos(context.Context) ([]ingest.ScanSummary,
 
 func (f *fakePanelStore) FuentesHost(_ context.Context, host string) ([]ingest.Source, error) {
 	return f.sources[host], f.sourcesErr
+}
+
+func (f *fakePanelStore) HallazgosHost(_ context.Context, host string) ([]ingest.Finding, error) {
+	f.hallazgosHits++
+	f.hallazgosHost = host
+	return f.hallazgosPorHost[host], f.hallazgosErr
 }
 
 func (f *fakePanelStore) DetalleMaquina(_ context.Context, host string) (ingest.ScanDetail, error) {

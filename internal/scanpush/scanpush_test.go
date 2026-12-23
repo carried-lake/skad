@@ -15,6 +15,7 @@ import (
 	"github.com/fabian/skad/internal/discovery"
 	"github.com/fabian/skad/internal/ingest"
 	"github.com/fabian/skad/internal/inventory"
+	"github.com/fabian/skad/internal/priority"
 	"github.com/fabian/skad/internal/store"
 )
 
@@ -107,7 +108,7 @@ func TestConfigFromEnv(t *testing.T) {
 	}
 }
 
-func TestBuildPayloadV2(t *testing.T) {
+func TestBuildPayloadV3(t *testing.T) {
 	scanned := time.Date(2026, 12, 6, 18, 0, 0, 0, time.UTC)
 	output := inventory.Output{
 		Inventory: &discovery.Inventory{
@@ -135,21 +136,21 @@ func TestBuildPayloadV2(t *testing.T) {
 	if err := json.Unmarshal(raw, &top); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	for _, banned := range []string{"findings", "priority", "changes", "warnings"} {
+	for _, banned := range []string{"priority", "changes", "warnings"} {
 		if _, ok := top[banned]; ok {
 			t.Fatalf("el payload no debe incluir %q: %s", banned, raw)
 		}
 	}
 	allowed := map[string]bool{
 		"contract_version": true, "host": true, "agent_id": true,
-		"scanned_at": true, "services": true, "sources": true,
+		"scanned_at": true, "services": true, "sources": true, "findings": true,
 	}
 	for key := range top {
 		if !allowed[key] {
 			t.Fatalf("campo inesperado %q en payload: %s", key, raw)
 		}
 	}
-	if string(top["contract_version"]) != "2" ||
+	if string(top["contract_version"]) != "3" ||
 		string(top["host"]) != `"ci-web-01"` ||
 		string(top["agent_id"]) != `"0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e"` {
 		t.Fatalf("cabecera = %s", raw)
@@ -170,6 +171,114 @@ func TestBuildPayloadV2(t *testing.T) {
 	if payload.Services[0].Name != "apache2" || payload.Services[0].Kind != "systemd" ||
 		payload.Services[0].Version != "2.4.66" || payload.Services[0].Product != "apache" {
 		t.Fatalf("servicio = %+v", payload.Services[0])
+	}
+}
+
+func TestBuildPayloadIncluyeHallazgos(t *testing.T) {
+	scanned := time.Date(2026, 12, 6, 18, 0, 0, 0, time.UTC)
+	output := inventory.Output{
+		Inventory: &discovery.Inventory{
+			Services: []discovery.Service{}, All: []discovery.Service{},
+		},
+		ContractVersion: 2,
+		Host:            "ci-web-01",
+		AgentID:         "agent-1",
+		ScannedAt:       scanned,
+		Priority: priority.Report{
+			Actuar: []priority.Candidate{{
+				Key: "cve:CVE-2026-0001:apache2", CVEID: "CVE-2026-0001",
+				Kind: priority.KindCVE, Service: "apache2", Severity: "ALTA",
+				InstalledVersion: "2.4.62-1~deb13u1",
+				FixedVersion:     "2.4.66-1~deb13u1",
+				Evidence:         "escucha en 0.0.0.0:80", Source: "osv",
+			}},
+			Revisar: []priority.Candidate{{
+				Key: "cve:CVE-2026-0002:nginx", CVEID: "CVE-2026-0002",
+				Kind: priority.KindCVE, Service: "nginx", Severity: "MEDIA",
+				InstalledVersion: "1.24.0-1", Evidence: "CVE-2026-0002",
+			}},
+		},
+	}
+	payload := BuildPayload(output)
+	if payload.ContractVersion != 3 || len(payload.Findings) != 2 {
+		t.Fatalf("payload = %+v", payload)
+	}
+	primero := payload.Findings[0]
+	if primero.Key != "cve:CVE-2026-0001:apache2" || primero.CVEID != "CVE-2026-0001" ||
+		primero.Service != "apache2" || primero.Version != "2.4.62-1~deb13u1" ||
+		primero.FixedVersion != "2.4.66-1~deb13u1" || primero.Severity != "ALTA" ||
+		primero.Evidence != "escucha en 0.0.0.0:80" || primero.Source != "osv" {
+		t.Fatalf("primer hallazgo = %+v", primero)
+	}
+	segundo := payload.Findings[1]
+	if segundo.Key != "cve:CVE-2026-0002:nginx" || segundo.Version != "1.24.0-1" ||
+		segundo.FixedVersion != "" || segundo.Source != "" || segundo.Severity != "MEDIA" {
+		t.Fatalf("segundo hallazgo = %+v", segundo)
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	for _, campo := range []string{
+		`"findings":[`, `"key":"cve:CVE-2026-0001:apache2"`,
+		`"version":"2.4.62-1~deb13u1"`, `"fixed_version":"2.4.66-1~deb13u1"`,
+		`"evidence":"escucha en 0.0.0.0:80"`, `"source":"osv"`,
+	} {
+		if !strings.Contains(string(raw), campo) {
+			t.Fatalf("falta %s en %s", campo, raw)
+		}
+	}
+}
+
+func TestBuildPayloadSoloCVEsVisibles(t *testing.T) {
+	output := inventory.Output{
+		Inventory: &discovery.Inventory{
+			Services: []discovery.Service{}, All: []discovery.Service{},
+		},
+		Host: "ci-web-01", AgentID: "agent-1", ScannedAt: time.Now().UTC(),
+		Priority: priority.Report{
+			Actuar: []priority.Candidate{
+				{Key: "cve:CVE-2026-0001:apache2", CVEID: "CVE-2026-0001",
+					Kind: priority.KindCVE, Service: "apache2",
+					Severity: "ALTA", InstalledVersion: "2.4.62-1", Evidence: "x"},
+				{Key: "telnet-23", Kind: "telnet", Service: "host",
+					Severity: "alta", Evidence: "puerto 23"},
+				{Key: "cve:CVE-2026-0001:apache2", CVEID: "CVE-2026-0001",
+					Kind: priority.KindCVE, Service: "apache2",
+					Severity: "ALTA", InstalledVersion: "2.4.62-1", Evidence: "x"},
+			},
+			Revisar: []priority.Candidate{
+				{Key: "all-interfaces", Kind: "all-interfaces", Service: "host",
+					Severity: "media", Evidence: "0.0.0.0"},
+			},
+		},
+	}
+	payload := BuildPayload(output)
+	if len(payload.Findings) != 1 {
+		t.Fatalf("findings = %+v, quiero solo el CVE deduplicado", payload.Findings)
+	}
+	if payload.Findings[0].CVEID != "CVE-2026-0001" {
+		t.Fatalf("finding = %+v", payload.Findings[0])
+	}
+}
+
+func TestBuildPayloadSinHallazgosListaVacia(t *testing.T) {
+	output := inventory.Output{
+		Inventory: &discovery.Inventory{
+			Services: []discovery.Service{}, All: []discovery.Service{},
+		},
+		Host: "ci-web-01", AgentID: "agent-1", ScannedAt: time.Now().UTC(),
+	}
+	payload := BuildPayload(output)
+	if payload.Findings == nil || len(payload.Findings) != 0 {
+		t.Fatalf("findings = %#v, quiero lista vacía no nil", payload.Findings)
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if !strings.Contains(string(raw), `"findings":[]`) {
+		t.Fatalf("payload sin hallazgos no emite lista vacía: %s", raw)
 	}
 }
 
