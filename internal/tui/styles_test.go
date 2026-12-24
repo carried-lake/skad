@@ -32,6 +32,12 @@ func TestPaletaSemantica(t *testing.T) {
 		{"warning", styleWarning, paletteWarning},
 		{"danger", styleDanger, paletteDanger},
 		{"info", styleInfo, paletteInfo},
+		{"official", styleOfficial, paletteHeader},
+		{"signal", styleSignal, paletteWarning},
+		{"community", styleCommunity, paletteCommunity},
+		{"link", styleLink, paletteLink},
+		{"rule", styleRule, paletteRule},
+		{"text bold", styleTextBold, paletteText},
 	}
 
 	for _, tc := range cases {

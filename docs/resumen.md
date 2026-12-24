@@ -159,7 +159,11 @@ marcada como incompleta con un aviso; nunca se presenta como “sin hallazgos”
   `EPSS` como señal y `Mencionado en HN` al final como comunidad. Una versión
   corregida vacía o un EPSS ausente quedan en `sin datos`, nunca en `no`; una
   alerta CSIRT es una alerta oficial y no confirma explotación; la ausencia de
-  menciones en Hacker News no implica ausencia de riesgo.
+  menciones en Hacker News no implica ausencia de riesgo. El color y el símbolo
+  indican el significado: `▲` rojo riesgo, `✔`/`○` verde a favor, `◆` ámbar
+  señal, `●` violeta comunidad, `?` gris sin datos, azul para lo oficial, cian
+  para lo local y enlaces azul subrayado; la guía visual vive en
+  [`docs/designs/`](designs/).
 - Debajo de la voz, el panel muestra hasta tres referencias de **NVD** y al final
   hasta tres titulares de **Hacker News** con sus enlaces, puntos, comentarios y
   fecha. El estado de cada fuente (vigente, respaldo o caída) viene de datos

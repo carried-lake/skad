@@ -327,7 +327,7 @@ func (m Model) renderContextPanel(width, height int) string {
 	active := m.focus == focusContext
 	contentW := max(width-4, 1)
 	contentH := max(height-2, 1)
-	lines := []string{m.panelTitle(" "+titleNews+" ", active, contentW)}
+	lines := []string{m.panelTitle(" "+m.contextPanelTitle()+" ", active, contentW)}
 	content := m.contextLines(contentW)
 	viewH := max(contentH-1, 1)
 	offset := clamp(m.contextOffset, 0, max(len(content)-viewH, 0))
@@ -1643,17 +1643,31 @@ func (m Model) renderPanelPopup() string {
 	scroll := clamp(m.popupScroll, 0, max(len(body)-visible, 0))
 	end := min(len(body), scroll+visible)
 
-	footer := "esc cerrar"
+	title := m.popupPanelTitle()
+	footer := styleFooterKey.Render("esc") + styleFooterText.Render(" cerrar")
 	if len(body) > visible {
 		if contentW < 40 {
-			footer = fmt.Sprintf("j/k · esc (%d/%d)", end, len(body))
+			footer = styleFooterKey.Render("j/k") + styleFooterText.Render(" · ") +
+				styleFooterKey.Render("esc") + styleFooterText.Render(fmt.Sprintf(" (%d/%d)", end, len(body)))
 		} else {
-			footer = fmt.Sprintf("j/k desplazar (%d/%d) · esc cerrar", end, len(body))
+			footer = styleFooterKey.Render("j/k") +
+				styleFooterText.Render(fmt.Sprintf(" desplazar (%d/%d) · ", end, len(body))) +
+				styleFooterKey.Render("esc") + styleFooterText.Render(" cerrar")
 		}
 	}
-	lines := []string{styleTitle.Render(m.popupPanelTitle()), ""}
+	titulo := styleTitle.Render(title)
+	if m.popupPanel == popupPanelContext {
+		titulo = styleOK.Render(titleNews)
+		if resto := strings.TrimPrefix(title, titleNews); resto != "" {
+			resto = strings.TrimPrefix(resto, " · ")
+			if resto != "" {
+				titulo += styleMuted.Render(" · ") + styleTitle.Render(resto)
+			}
+		}
+	}
+	lines := []string{titulo, ""}
 	lines = append(lines, body[scroll:end]...)
-	lines = append(lines, "", styleFooterText.Render(footer))
+	lines = append(lines, "", footer)
 
 	box := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).

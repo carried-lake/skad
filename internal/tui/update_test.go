@@ -268,10 +268,12 @@ func TestTabRecorreCuatroPanelesYDesplaza(t *testing.T) {
 		t.Fatalf("j en Contexto debe desplazar el panel, no la lista: offset=%d cursor=%d/%d",
 			model.contextOffset, model.priorityCursor, cursor)
 	}
-	for i := 0; i < 20; i++ {
+	encontrada := false
+	for i := 0; i < 20 && !encontrada; i++ {
 		model, _ = updateKey(t, model, "pgdown")
+		encontrada = strings.Contains(renderASCII(model.render()), "ref-ultima")
 	}
-	if !strings.Contains(renderASCII(model.render()), "ref-ultima") {
+	if !encontrada {
 		t.Fatalf("pgdown en Contexto no alcanzó las referencias NVD ocultas:\n%s", renderASCII(model.render()))
 	}
 	footer := renderASCII(strings.Join(model.footerLines(), "\n"))

@@ -49,6 +49,28 @@ func selectCandidateByCVE(t *testing.T, model Model, cveID string) Model {
 	return model
 }
 
+func lineaVoz(content, needle string) string {
+	for _, linea := range strings.Split(content, "\n") {
+		if strings.Contains(linea, needle) {
+			return linea
+		}
+	}
+	return ""
+}
+
+func exigirLineaVoz(t *testing.T, content, needle string, partes ...string) {
+	t.Helper()
+	linea := lineaVoz(content, needle)
+	if linea == "" {
+		t.Fatalf("falta la línea %q:\n%s", needle, content)
+	}
+	for _, parte := range partes {
+		if !strings.Contains(linea, parte) {
+			t.Fatalf("la línea %q no contiene %q:\n%s", needle, parte, content)
+		}
+	}
+}
+
 func vozTestModel(t *testing.T) Model {
 	t.Helper()
 	model := contextTestModel(&fakeContextLoader{})
@@ -177,21 +199,100 @@ func TestVozRenderEstados(t *testing.T) {
 		},
 	}
 	content := renderASCII(strings.Join(model.contextLines(120), "\n"))
-	for _, needle := range []string{
-		"Expuesto en este host: sí · hecho local",
-		"Actualización disponible: sin datos",
-		"En KEV: sí · oficial",
-		"EPSS: sin datos · senal",
-		"Referencia del proveedor: no · oficial",
-		"Mencionado en HN: no · comunidad",
-		"sin menciones",
-	} {
-		if !strings.Contains(content, needle) {
-			t.Fatalf("voz sin %q:\n%s", needle, content)
-		}
+	exigirLineaVoz(t, content, "Expuesto en este host", "▲", "SÍ (todas)", "local")
+	exigirLineaVoz(t, content, "Actualización disponible", "?", "sin datos", "hecho")
+	exigirLineaVoz(t, content, "En KEV", "▲", "SÍ", "oficial")
+	exigirLineaVoz(t, content, "EPSS", "?", "sin datos", "señal")
+	exigirLineaVoz(t, content, "Referencia del proveedor", "○", "no", "oficial")
+	exigirLineaVoz(t, content, "Mencionado en HN", "○", "no", "comunidad")
+	if !strings.Contains(content, "sin menciones") {
+		t.Fatalf("voz sin menciones:\n%s", content)
 	}
 	if strings.Contains(content, "seguro") || strings.Contains(content, "sin riesgo") {
 		t.Fatalf("la voz implicó seguridad:\n%s", content)
+	}
+}
+
+func TestVozColoresDeLaGuia(t *testing.T) {
+	model := vozTestModel(t)
+	score := 0.1368
+	for i := range model.candidates {
+		if model.candidates[i].CVEID == "CVE-2026-0002" {
+			model.candidates[i].EPSS = &score
+			model.candidates[i].Alerts = []catalog.Alert{{
+				Country: "CL", Code: "AVC26-00739", Title: "Aviso oficial",
+				URL: "https://csirt.gob.cl/alertas/avc26-00739/", Date: "2026-10-13",
+			}}
+		}
+	}
+	model = model.classify()
+	model = selectCandidateByCVE(t, model, "CVE-2026-0002")
+	content := renderTrueColor(strings.Join(model.contextLines(160), "\n"))
+	for name, codigo := range map[string]string{
+		"riesgo":    "247;118;142",
+		"a favor":   "158;206;106",
+		"señal":     "224;175;104",
+		"comunidad": "187;154;247",
+		"oficial":   "122;162;247",
+		"local":     "125;207;255",
+		"muted":     "139;147;184",
+		"enlace":    "143;176;255",
+	} {
+		if !strings.Contains(content, codigo) {
+			t.Errorf("falta el color %s (%s) en Noticias", name, codigo)
+		}
+	}
+}
+
+func TestVozColumnasYSellosDeLaGuia(t *testing.T) {
+	model := vozTestModel(t)
+	score := 0.1368
+	for i := range model.candidates {
+		if model.candidates[i].CVEID == "CVE-2026-0002" {
+			model.candidates[i].EPSS = &score
+			model.candidates[i].Alerts = []catalog.Alert{{
+				Country: "CL", Code: "AVC26-00739", Title: "Aviso oficial",
+				URL: "https://csirt.gob.cl/alertas/avc26-00739/", Date: "2026-10-13",
+			}}
+		}
+	}
+	model = model.classify()
+	model = selectCandidateByCVE(t, model, "CVE-2026-0002")
+	content := renderASCII(strings.Join(model.contextLines(160), "\n"))
+	exigirLineaVoz(t, content, "Expuesto en este host", "▲", "SÍ (todas)", "local")
+	exigirLineaVoz(t, content, "Actualización disponible", "✔", "SÍ", "hecho")
+	exigirLineaVoz(t, content, "En KEV", "▲", "SÍ", "oficial")
+	exigirLineaVoz(t, content, "Alerta CSIRT", "▲", "SÍ", "oficial")
+	exigirLineaVoz(t, content, "Referencia del proveedor", "●", "SÍ", "oficial")
+	exigirLineaVoz(t, content, "EPSS", "◆", "13.68%", "señal")
+	exigirLineaVoz(t, content, "Mencionado en HN", "●", "SÍ (1)", "comunidad")
+	if !strings.Contains(content, "Voz del CVE") || !strings.Contains(content, "NVD · referencias") || !strings.Contains(content, "Hacker News") {
+		t.Fatalf("faltan encabezados de la guía:\n%s", content)
+	}
+}
+
+func TestVozReferenciaExploitEnRojo(t *testing.T) {
+	model := vozTestModel(t)
+	model.contexts["CVE-2026-0002"] = contextState{
+		nvd: cvecontext.NVDResult{
+			References: []cvecontext.Reference{{
+				URL: "https://github.com/example/poc", Source: "CVE Program",
+				Tags: []string{"Exploit", "Third Party Advisory"},
+			}},
+			Status: "vigente", VendorAdvisoryKnown: true,
+		},
+	}
+	model = selectCandidateByCVE(t, model, "CVE-2026-0002")
+	plain := renderASCII(strings.Join(model.contextLines(160), "\n"))
+	if !strings.Contains(plain, "▲ Exploit, Third Party Advisory") {
+		t.Fatalf("la referencia exploit no se marca:\n%s", plain)
+	}
+	colored := renderTrueColor(strings.Join(model.contextLines(160), "\n"))
+	if !strings.Contains(colored, "247;118;142") {
+		t.Fatalf("la referencia exploit no usa color de riesgo:\n%q", colored)
+	}
+	if !strings.Contains(colored, "143;176;255") {
+		t.Fatalf("el enlace NVD no usa color de enlace:\n%q", colored)
 	}
 }
 
@@ -207,15 +308,9 @@ func TestVozDatoAntiguoYFuenteNoDisponible(t *testing.T) {
 	}
 	model = selectCandidateByCVE(t, model, "CVE-2026-0002")
 	content := renderASCII(strings.Join(model.contextLines(120), "\n"))
-	for _, needle := range []string{
-		"En KEV: dato antiguo · oficial · kev · 2026-12-20",
-		"EPSS: sin datos · senal · epss",
-		"Mencionado en HN: dato antiguo · comunidad",
-	} {
-		if !strings.Contains(content, needle) {
-			t.Fatalf("voz sin %q:\n%s", needle, content)
-		}
-	}
+	exigirLineaVoz(t, content, "En KEV", "!", "dato antiguo", "oficial", "2026-12-20")
+	exigirLineaVoz(t, content, "EPSS", "?", "sin datos", "señal")
+	exigirLineaVoz(t, content, "Mencionado en HN", "!", "dato antiguo", "comunidad")
 
 	caido := vozTestModel(t)
 	caido.contexts["CVE-2026-0002"] = contextState{
@@ -223,15 +318,11 @@ func TestVozDatoAntiguoYFuenteNoDisponible(t *testing.T) {
 	}
 	caido = selectCandidateByCVE(t, caido, "CVE-2026-0002")
 	content = renderASCII(strings.Join(caido.contextLines(120), "\n"))
-	for _, needle := range []string{
-		"En KEV: sí · oficial",
-		"Mencionado en HN: sin datos · comunidad · hacker_news",
-		"Referencia del proveedor: sin datos · oficial · nvd",
-		"no disponible",
-	} {
-		if !strings.Contains(content, needle) {
-			t.Fatalf("fuente caída sin %q:\n%s", needle, content)
-		}
+	exigirLineaVoz(t, content, "En KEV", "▲", "SÍ", "oficial")
+	exigirLineaVoz(t, content, "Mencionado en HN", "?", "sin datos", "comunidad")
+	exigirLineaVoz(t, content, "Referencia del proveedor", "?", "sin datos", "oficial")
+	if !strings.Contains(content, "no disponible") {
+		t.Fatalf("fuente caída sin aviso:\n%s", content)
 	}
 }
 
@@ -248,8 +339,8 @@ func TestVozAlertaCSIRTOficial(t *testing.T) {
 	model = model.classify()
 	model = selectCandidateByCVE(t, model, "CVE-2026-0002")
 	content := renderASCII(strings.Join(model.contextLines(160), "\n"))
+	exigirLineaVoz(t, content, "Alerta CSIRT", "▲", "SÍ", "oficial")
 	for _, needle := range []string{
-		"Alerta CSIRT: sí · oficial · csirt",
 		"AVC26-00739", "Aviso oficial", "https://csirt.gob.cl/alertas/avc26-00739/",
 	} {
 		if !strings.Contains(content, needle) {
@@ -298,9 +389,7 @@ func TestVozProductoSoloLoopback(t *testing.T) {
 		t.Fatalf("escucha = %q, quiero loopback", ev.Escucha)
 	}
 	content := renderASCII(strings.Join(model.contextLines(120), "\n"))
-	if !strings.Contains(content, "Expuesto en este host: no · hecho local") {
-		t.Fatalf("loopback no se afirma como no:\n%s", content)
-	}
+	exigirLineaVoz(t, content, "Expuesto en este host", "○", "no", "local")
 }
 
 func TestVozKEVFueraYEPSSConPuntaje(t *testing.T) {
@@ -316,11 +405,8 @@ func TestVozKEVFueraYEPSSConPuntaje(t *testing.T) {
 	model = model.classify()
 	model = selectCandidateByCVE(t, model, "CVE-2026-0002")
 	content := renderASCII(strings.Join(model.contextLines(120), "\n"))
-	for _, needle := range []string{"En KEV: no · oficial · kev", "EPSS 42.00%: sí · senal · epss"} {
-		if !strings.Contains(content, needle) {
-			t.Fatalf("voz sin %q:\n%s", needle, content)
-		}
-	}
+	exigirLineaVoz(t, content, "En KEV", "○", "no", "oficial")
+	exigirLineaVoz(t, content, "EPSS", "◆", "42.00%", "señal")
 
 	model = vozTestModel(t)
 	for i := range model.candidates {
@@ -331,7 +417,8 @@ func TestVozKEVFueraYEPSSConPuntaje(t *testing.T) {
 	model = model.classify()
 	model = selectCandidateByCVE(t, model, "CVE-2026-0002")
 	content = renderASCII(strings.Join(model.contextLines(120), "\n"))
-	if !strings.Contains(content, "En KEV: sí · oficial · kev") || !strings.Contains(content, "2025-05-01") {
+	exigirLineaVoz(t, content, "En KEV", "▲", "SÍ", "oficial")
+	if !strings.Contains(content, "2025-05-01") {
 		t.Fatalf("KEV sin fecha de alta:\n%s", content)
 	}
 }
@@ -377,9 +464,7 @@ func TestVozSoloComunidadNoAfirmaExplotacion(t *testing.T) {
 	if strings.Contains(content, "explotación activa") || strings.Contains(content, "explotación confirmada") {
 		t.Fatalf("solo comunidad no debe afirmar explotación:\n%s", content)
 	}
-	if !strings.Contains(content, "Mencionado en HN: sí · comunidad") {
-		t.Fatalf("la mención debe ser comunidad:\n%s", content)
-	}
+	exigirLineaVoz(t, content, "Mencionado en HN", "●", "SÍ", "comunidad")
 }
 
 func TestVozAusenciaExplicitaSinMensajeDeSeguridad(t *testing.T) {
@@ -390,14 +475,10 @@ func TestVozAusenciaExplicitaSinMensajeDeSeguridad(t *testing.T) {
 	}
 	model = selectCandidateByCVE(t, model, "CVE-2026-0002")
 	content := renderASCII(strings.Join(model.contextLines(160), "\n"))
-	for _, needle := range []string{
-		"Mencionado en HN: no · comunidad",
-		"sin menciones",
-		"Referencia del proveedor: sin datos · oficial · nvd",
-	} {
-		if !strings.Contains(content, needle) {
-			t.Fatalf("ausencia explícita sin %q:\n%s", needle, content)
-		}
+	exigirLineaVoz(t, content, "Mencionado en HN", "○", "no", "comunidad")
+	exigirLineaVoz(t, content, "Referencia del proveedor", "?", "sin datos", "oficial")
+	if !strings.Contains(content, "sin menciones") {
+		t.Fatalf("ausencia explícita sin menciones:\n%s", content)
 	}
 	for _, forbidden := range []string{"seguro", "sin riesgo", "no está siendo explotado"} {
 		if strings.Contains(content, forbidden) {
@@ -415,7 +496,5 @@ func TestVozAusenciaExplicitaSinMensajeDeSeguridad(t *testing.T) {
 	vacio = vacio.classify()
 	vacio = selectCandidateByCVE(t, vacio, "CVE-2026-0002")
 	content = renderASCII(strings.Join(vacio.contextLines(160), "\n"))
-	if !strings.Contains(content, "En KEV: sin datos · oficial · kev") {
-		t.Fatalf("fuente oficial sin cargar debe ser sin datos:\n%s", content)
-	}
+	exigirLineaVoz(t, content, "En KEV", "?", "sin datos", "oficial")
 }

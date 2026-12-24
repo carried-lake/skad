@@ -16,9 +16,9 @@ Fuentes: —
 │                                          ││ Catálogo (apache2): ALTA         │
 ╰──────────────────────────────────────────╯╰──────────────────────────────────╯
 ╭──────────────────────────────────────────╮╭──────────────────────────────────╮
-│  Solución · debian/dpkg · host           ││  Noticias                        │
+│  Solución · debian/dpkg · host           ││  Noticias · CVE-2026-0002        │
 │ Actualizar apache2 a 2.4.67-1.           ││ Voz del CVE                      │
-│ 1. Actualiza el índice de paquetes.      ││ • Expuesto en este host: sí ·    │
-│    $ sudo apt update                     ││ hecho local · ultimo_escaneo —   │
+│ 1. Actualiza el índice de paquetes.      ││ ──────────────────────────────── │
+│    $ sudo apt update                     ││ ▲ Expuesto en este host:         │
 ╰──────────────────────────────────────────╯╰──────────────────────────────────╯
 [j/k] mover  [tab] panel  [enter] abrir  [s] severidad  [?] ayuda  [q] salir    
