@@ -15,6 +15,7 @@ import (
 	"github.com/fabian/skad/internal/catalog"
 	"github.com/fabian/skad/internal/progress"
 	"github.com/fabian/skad/internal/store"
+	"github.com/fabian/skad/internal/voz"
 )
 
 const (
@@ -105,13 +106,17 @@ func New(opts Options) *Enricher {
 // Load devuelve las marcas de los CVE pedidos. Un fallo de una fuente no
 // descarta las marcas de la otra: se devuelven juntas al error.
 func (e *Enricher) Load(ctx context.Context, cveIDs []string) (*Result, error) {
-	result := &Result{Marks: make(map[string]Mark), Sources: []store.Source{}}
+	result := &Result{
+		Marks:   make(map[string]Mark),
+		Sources: []store.Source{},
+	}
 	wanted := normalizeIDs(cveIDs)
 
 	var errs []error
 	for _, spec := range e.sources() {
 		marks, source, warnings, err := e.loadSource(ctx, spec, wanted)
 		if err != nil {
+			result.Sources = append(result.Sources, store.Source{Name: spec.name, State: string(voz.Caida)})
 			errs = append(errs, err)
 			continue
 		}
@@ -215,7 +220,7 @@ func (e *Enricher) parseAndSave(ctx context.Context, spec sourceSpec, raw []byte
 			warnings = append(warnings, "no se pudo guardar la caché "+spec.name+": "+err.Error())
 		}
 	}
-	source := store.Source{Name: spec.name, UpdatedAt: resolveSourceDate(date, now)}
+	source := store.Source{Name: spec.name, UpdatedAt: resolveSourceDate(date, now), State: string(voz.Vigente)}
 	return marks, source, warnings, nil
 }
 
@@ -228,7 +233,7 @@ func loadFixture(spec sourceSpec, wanted map[string]bool) (map[string]Mark, stor
 	if err != nil {
 		return nil, store.Source{}, nil, fmt.Errorf("enrich: %s: %w", spec.name, err)
 	}
-	return marks, store.Source{Name: spec.name, UpdatedAt: date}, nil, nil
+	return marks, store.Source{Name: spec.name, UpdatedAt: date, State: string(voz.Vigente)}, nil, nil
 }
 
 func loadCached(spec sourceSpec, cached *store.Cache, wanted map[string]bool) (map[string]Mark, store.Source, []string, error) {
@@ -236,7 +241,7 @@ func loadCached(spec sourceSpec, cached *store.Cache, wanted map[string]bool) (m
 	if err != nil {
 		return nil, store.Source{}, nil, fmt.Errorf("enrich: %s en caché: %w", spec.name, err)
 	}
-	source := store.Source{Name: spec.name, UpdatedAt: resolveSourceDate(date, cached.UpdatedAt)}
+	source := store.Source{Name: spec.name, UpdatedAt: resolveSourceDate(date, cached.UpdatedAt), State: string(voz.Vigente)}
 	return marks, source, nil, nil
 }
 
@@ -247,7 +252,7 @@ func fallbackCached(spec sourceSpec, cached *store.Cache, wanted map[string]bool
 	}
 	warning := fmt.Sprintf("sin red para %s: se usó el caché del %s",
 		strings.ToUpper(spec.name), cached.UpdatedAt.Format("2006-01-02"))
-	source := store.Source{Name: spec.name, UpdatedAt: resolveSourceDate(date, cached.UpdatedAt)}
+	source := store.Source{Name: spec.name, UpdatedAt: resolveSourceDate(date, cached.UpdatedAt), State: string(voz.Respaldo)}
 	return marks, source, []string{warning}, nil
 }
 

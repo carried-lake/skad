@@ -80,6 +80,35 @@ func TestGolden100x30(t *testing.T) {
 	}
 }
 
+func TestGolden80x24(t *testing.T) {
+	model := priorityTestModel()
+	model.width = 80
+	model.height = 24
+
+	got := renderASCII(model.render())
+	goldenPath := filepath.Join("testdata", "model_80x24.golden")
+	if os.Getenv("UPDATE_GOLDEN") == "1" {
+		if err := os.WriteFile(goldenPath, []byte(got), 0o644); err != nil {
+			t.Fatalf("escribir golden: %v", err)
+		}
+	}
+	want, err := os.ReadFile(goldenPath)
+	if err != nil {
+		t.Fatalf("leer golden (ejecuta UPDATE_GOLDEN=1 go test ./internal/tui): %v", err)
+	}
+	if got != string(want) {
+		t.Fatalf("golden 80x24 distinto\n--- got ---\n%s\n--- want ---\n%s", got, want)
+	}
+	if lines := strings.Count(strings.TrimRight(got, "\n"), "\n") + 1; lines != 24 {
+		t.Fatalf("alto = %d líneas, quiero 24", lines)
+	}
+	for i, line := range strings.Split(got, "\n") {
+		if width := len([]rune(line)); width > 80 {
+			t.Fatalf("línea %d mide %d, máximo 80", i+1, width)
+		}
+	}
+}
+
 func TestVistaPriorizadaMuestraListasYDetalle(t *testing.T) {
 	model := priorityTestModel()
 	view := renderASCII(model.render())

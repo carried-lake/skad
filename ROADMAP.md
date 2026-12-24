@@ -6,6 +6,8 @@ planificarla, con `DESIGN.md` y, si toca código, con OpenSpec.
 
 ## North star
 
+El centro del proyecto es la transparencia y sinceridad.
+
 **"¿Qué de lo que tengo expuesto está en riesgo hoy, alguien lo está
 explotando, y dónde?"** El producto es un escáner local en Go con TUI: descubre
 lo que corre y escucha en la máquina, detecta CVEs por versión exacta, marca

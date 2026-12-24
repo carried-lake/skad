@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -115,5 +116,37 @@ func TestListadoCIRCLFiltraSince(t *testing.T) {
 	}
 	if strings.Contains(joined, "CVE-2026-9002") {
 		t.Errorf("incluyó un id viejo: %v", ids)
+	}
+}
+
+func TestCVEOrgByIDUsaMismaRutaCVE5(t *testing.T) {
+	fixture := readFixture(t, "cve5-circl.json")
+	var gotPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		w.Write(fixture)
+	}))
+	defer server.Close()
+
+	client := NewCVEOrg(server.URL, time.Second)
+	record, err := client.ByID(context.Background(), "cve-2021-44228")
+	if err != nil {
+		t.Fatalf("ByID: %v", err)
+	}
+	if gotPath != "/api/cve/CVE-2021-44228" || record.CVEID != "CVE-2021-44228" {
+		t.Fatalf("path=%q record=%+v", gotPath, record)
+	}
+	if DefaultCVEOrgURL != "https://cveawg.mitre.org" {
+		t.Fatalf("DefaultCVEOrgURL = %q", DefaultCVEOrgURL)
+	}
+}
+
+func TestCVEOrgSinListYConNombreHistorico(t *testing.T) {
+	client := NewCVEOrg("", time.Second)
+	if client.Name() != SourceCIRCL {
+		t.Fatalf("Name = %q, quiero %q", client.Name(), SourceCIRCL)
+	}
+	if _, ok := reflect.TypeOf(client).MethodByName("List"); ok {
+		t.Fatal("CVEOrg no debe exponer List()")
 	}
 }

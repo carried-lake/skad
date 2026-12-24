@@ -1,20 +1,58 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strings"
+	"time"
 
 	"github.com/fabian/skad/internal/models"
+	"github.com/fabian/skad/internal/voz"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+type noticiasDB interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
 type NoticiasHandler struct {
-	Pool *pgxpool.Pool
+	Pool           noticiasDB
+	HostStaleAfter time.Duration
+	Now            func() time.Time
+}
+
+type noticiaConVoz struct {
+	models.Noticia
+	Voz []voz.Interpretacion `json:"voz"`
+}
+
+var cveIDPattern = regexp.MustCompile(`(?i)\bCVE-[0-9]{4}-[0-9]{4,}\b`)
+
+func extraerCVEs(titulo, url string) []string {
+	seen := make(map[string]bool)
+	out := make([]string, 0)
+	for _, text := range []string{titulo, url} {
+		for _, match := range cveIDPattern.FindAllString(text, -1) {
+			id := strings.ToUpper(match)
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+var clavesServidor = []voz.Clave{
+	voz.ClaveExpuesto, voz.ClaveActualizacion, voz.ClaveKEV, voz.ClaveEPSS, voz.ClaveMencionHN,
 }
 
 func (h *NoticiasHandler) Listar(w http.ResponseWriter, r *http.Request) {
@@ -103,12 +141,35 @@ func (h *NoticiasHandler) Listar(w http.ResponseWriter, r *http.Request) {
 		noticias = []models.Noticia{}
 	}
 
-	resp := Paginated[models.Noticia]{Data: noticias}
+	pagina := noticias
+	var cursorSiguiente *string
 	if len(noticias) == limit+1 {
-		resp.Data = noticias[:limit]
+		pagina = noticias[:limit]
 		last := noticias[limit-1]
-		resp.NextCursor = siguienteCursor(last.ID, last.FechaPublicacion)
+		cursorSiguiente = siguienteCursor(last.ID, last.FechaPublicacion)
 	}
+
+	voces, err := h.vocesPagina(r.Context(), pagina)
+	if err != nil {
+		slog.Error("listar noticias: voz", "error", err)
+		http.Error(w, "Error interno", http.StatusInternalServerError)
+		return
+	}
+	data := make([]noticiaConVoz, 0, len(pagina))
+	for i, noticia := range pagina {
+		notaVoz := []voz.Interpretacion{}
+		if voces != nil {
+			notaVoz = voces[i]
+		}
+		if notaVoz == nil {
+			notaVoz = []voz.Interpretacion{}
+		}
+		data = append(data, noticiaConVoz{
+			Noticia: noticia,
+			Voz:     notaVoz,
+		})
+	}
+	resp := Paginated[noticiaConVoz]{Data: data, NextCursor: cursorSiguiente}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(resp)

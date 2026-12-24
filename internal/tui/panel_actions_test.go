@@ -113,7 +113,7 @@ func TestEnterEnNoticiasAbreContextoConEnlaces(t *testing.T) {
 	if model.focus != focusContext {
 		t.Fatalf("foco = %v, quiero Noticias", model.focus)
 	}
-	panel := renderASCII(model.render())
+	panel := renderASCII(strings.Join(model.contextLines(120), "\n"))
 	if !strings.Contains(panel, "https://example.com/hn-item") {
 		t.Fatalf("el panel Noticias no muestra el enlace HN:\n%s", panel)
 	}

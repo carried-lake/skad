@@ -14,6 +14,9 @@ import (
 // DefaultCIRCLURL es la API pública de CIRCL, que sirve registros CVE 5.x.
 const DefaultCIRCLURL = "https://cve.circl.lu"
 
+// DefaultCVEOrgURL es la API oficial de CVE.org, con el mismo formato CVE 5.x.
+const DefaultCVEOrgURL = "https://cveawg.mitre.org"
+
 var cveIDPattern = regexp.MustCompile(`^CVE-\d{4}-\d{4,}$`)
 
 // CIRCL consulta CIRCL por CVE y su listado de novedades.
@@ -30,14 +33,43 @@ func NewCIRCL(baseURL string, timeout time.Duration) *CIRCL {
 	return &CIRCL{baseURL: baseURL, client: httpClient(timeout)}
 }
 
+// CVEOrg consulta solo la API oficial CVE.org; no expone listado incremental.
+type CVEOrg struct {
+	baseURL string
+	client  *http.Client
+}
+
+var _ Source = (*CVEOrg)(nil)
+
+// NewCVEOrg crea un cliente contra la API oficial CVE.org. Conserva el nombre
+// circl para reportar los productos CNA con la misma clave histórica.
+func NewCVEOrg(baseURL string, timeout time.Duration) *CVEOrg {
+	if strings.TrimSpace(baseURL) == "" {
+		baseURL = DefaultCVEOrgURL
+	}
+	return &CVEOrg{baseURL: baseURL, client: httpClient(timeout)}
+}
+
 // Name identifica la fuente.
 func (c *CIRCL) Name() string { return SourceCIRCL }
 
+// Name conserva el nombre histórico circl para atribución y reportes.
+func (c *CVEOrg) Name() string { return SourceCIRCL }
+
 // ByID consulta /api/cve/<ID> y decodifica el registro CVE 5.x.
 func (c *CIRCL) ByID(ctx context.Context, cveID string) (Record, error) {
+	return fetchCVE5ByID(ctx, c.client, c.baseURL, cveID)
+}
+
+// ByID consulta /api/cve/<ID> en CVE.org y decodifica el registro CVE 5.x.
+func (c *CVEOrg) ByID(ctx context.Context, cveID string) (Record, error) {
+	return fetchCVE5ByID(ctx, c.client, c.baseURL, cveID)
+}
+
+func fetchCVE5ByID(ctx context.Context, client *http.Client, baseURL, cveID string) (Record, error) {
 	id := normalizeID(cveID)
-	endpoint := joinURL(c.baseURL, "/api/cve/"+url.PathEscape(id))
-	body, err := retryHTTP(ctx, c.client, endpoint)
+	endpoint := joinURL(baseURL, "/api/cve/"+url.PathEscape(id))
+	body, err := retryHTTP(ctx, client, endpoint)
 	if err != nil {
 		return Record{}, err
 	}

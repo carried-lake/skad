@@ -18,8 +18,8 @@
 - **Sync exclusivo por proceso.** El mutex evita dos syncs en la misma
   instancia, pero no coordina varias instancias contra la misma base.
 - **NVD cubre una ventana.** Cada sync pide `CVE_SYNC_DAYS` días; las CVEs
-  anteriores se completan con `backfill-cves`, que consulta la cadena de fuentes
-  por id y respeta el rate limit de NVD.
+  anteriores se completan con `backfill-cves`, que consulta NVD, completa
+  productos CNA y cae a la cadena de fuentes por id respetando el rate limit.
 - **Metadatos sin registro base local.** CIRCL, NVD (con key) y EUVD cubren la
   consulta en línea; `cvelistV5` como catálogo de disco todavía no está
   implementado. Sin red y sin caché, severidad/CVSS quedan como no disponibles
@@ -76,7 +76,7 @@
 | --- | --- |
 | `invalid go version '1.26.0'` | El `go` instalado es viejo (a veces `gccgo`). Instalá Go 1.26+. |
 | `config: ... inválido` al arrancar | Revisá la variable que nombra el error. `SERVER_PORT` debe ser 1–65535, `HN_MAX_ITEMS`/`HN_WORKERS`/`CVE_SYNC_DAYS` mayores que 0, `HN_RPS` un número positivo y los intervalos duraciones de Go (`1h`, `30m`). Vaciar `SYNC_INTERVAL` o `CVE_SYNC_INTERVAL` desactiva ese scheduler. |
-| `config: CIRCL_BASE_URL debe ser una URL absoluta http o https` | Corregí `CIRCL_BASE_URL`/`EUVD_BASE_URL`; no se aceptan rutas relativas. |
+| `config: CIRCL_BASE_URL debe ser una URL absoluta http o https` | Corregí `CIRCL_BASE_URL`, `CNA_BASE_URL` o `EUVD_BASE_URL`; no se aceptan rutas relativas. |
 | `config: CVE_SOURCE_TIMEOUT debe estar entre 1s y 120s` | Usá una duración como `20s`; el máximo es 120 s. |
 | `config: CVE_SOURCE_ORDER contiene una fuente desconocida` | Usá solo `circl`, `nvd` y `euvd`, sin duplicados. |
 | `PANEL_ENABLED=true exige API_KEY no vacía` | Definí `API_KEY` (por ejemplo `openssl rand -hex 32`) o dejá `PANEL_ENABLED=false`. |

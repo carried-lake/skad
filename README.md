@@ -1,5 +1,7 @@
 # skad
 
+> El centro del proyecto es la transparencia y sinceridad.
+
 Escáner local de servicios expuestos y sus CVEs, con una API en Go para
 noticias de Hacker News, CVEs de NVD, ingesta de escaneos y un panel web.
 

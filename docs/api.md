@@ -95,18 +95,24 @@ Cada lote del sync guarda en `cves` las columnas históricas y las nuevas
 primera métrica disponible con prioridad v3.1, v4.0, v3.0, v2. `producto`
 conserva el primer producto para no romper `GET /api/cves`.
 
+Las CVEs nuevas sin productos se completan consultando la API oficial de
+CVE.org (`CNA_BASE_URL`) con un presupuesto por lote derivado de
+`CVE_SOURCE_TIMEOUT`; si se agota, la sync persiste lo obtenido y las corridas
+siguientes completan el resto. Los productos CNA se reportan en `fuentes` bajo
+la clave histórica `circl`.
+
 Las CVEs guardadas antes de `000005` no tienen vendor/product. El comando
-`backfill-cves` selecciona esas filas, consulta la cadena de fuentes (NVD
-primero) respetando el rate limit y las enriquece sin tocar las que ya están
-completas:
+`backfill-cves` selecciona esas filas, consulta NVD por id respetando el rate
+limit, completa productos CNA y cae a la cadena de fuentes (CIRCL/EUVD) si
+hace falta, sin tocar las que ya están completas:
 
 ```bash
 DATABASE_URL=... go run ./cmd/server backfill-cves --limit 100
 ```
 
-Cada corrida imprime `CVEs enriquecidas: N`. Si NVD no responde, CIRCL o EUVD
-pueden aportar descripción y severidad, pero solo NVD aporta CPE; los CPE
-previos se conservan. Si una fila falla, queda sin cambios, el error se registra
+Cada corrida imprime `CVEs enriquecidas: N`. Si NVD no responde, CNA, CIRCL o
+EUVD pueden aportar descripción, severidad y productos; los CPE previos se
+conservan. Si una fila falla, queda sin cambios, el error se registra
 y el comando termina con código 1 después de procesar el resto. Cada corrida del
 sync deja una fila en `sync_runs` (estado, ítems y error) que el panel usa para
 mostrar la frescura.
@@ -250,6 +256,76 @@ administrativa se registra el host del payload validado aunque la ingesta
 posterior devuelva `409` o `500`. Una credencial ausente, inválida o revocada no
 actualiza ningún host. El panel usa `last_seen` y `HOST_STALE_AFTER` para marcar
 hosts sin reportar, sin ocultar su último escaneo.
+
+## Voz determinista en `/api/noticias`
+
+`GET /api/noticias` conserva sus campos, filtros, paginación y `next_cursor`, y
+agrega de forma aditiva `voz` a cada noticia: un arreglo con una
+`Interpretacion` por cada CVE distinto encontrado en `titulo` o `url`. Los
+identificadores se normalizan a mayúsculas (`CVE-AAAA-NNNN`); una noticia sin
+CVE devuelve `"voz": []` y nunca `null`. `POST /api/noticias` no cambia y no
+incluye `voz`.
+
+```json
+{
+  "cve_id": "CVE-2026-93546",
+  "severidad": "ALTA",
+  "producto": "apache2",
+  "afirmaciones": [
+    {
+      "clave": "expuesto",
+      "tipo": "hecho_local",
+      "estado": "si",
+      "fuente": {"nombre": "ultimo_escaneo", "fecha": "2026-12-23"},
+      "valor": "red"
+    },
+    {
+      "clave": "actualizacion",
+      "tipo": "hecho",
+      "estado": "si",
+      "fuente": {"nombre": "catalogo", "fecha": "2026-12-23"},
+      "valor": "2.4.67-1"
+    },
+    {
+      "clave": "kev",
+      "tipo": "oficial",
+      "estado": "si",
+      "fuente": {"nombre": "kev", "fecha": "2026-12-23"},
+      "valor": "2025-05-01"
+    },
+    {
+      "clave": "epss",
+      "tipo": "senal",
+      "estado": "si",
+      "fuente": {"nombre": "epss", "fecha": "2026-12-23"},
+      "valor": "91.00%"
+    },
+    {
+      "clave": "mencion_hn",
+      "tipo": "comunidad",
+      "estado": "si",
+      "fuente": {"nombre": "hacker_news", "fecha": "2026-12-19"},
+      "valor": "1"
+    }
+  ]
+}
+```
+
+Estados posibles de cada afirmación: `si`, `no`, `sin_datos` y
+`dato_antiguo`. `no` solo aparece con evidencia vigente; `sin_datos` cubre la
+fuente no disponible o el dato ausente (por ejemplo EPSS sin puntaje o
+`fixed_version` vacía); `dato_antiguo` aparece cuando el único hallazgo que
+sostiene la afirmación supera `HOST_STALE_AFTER` y conserva la fecha del
+escaneo. Entre varios hosts, una evidencia positiva vigente gana; una positiva
+antigua impide afirmar `no`.
+
+El servidor emite solo las afirmaciones que puede sostener con sus datos:
+`expuesto`, `actualizacion`, `kev`, `epss` y `mencion_hn` (esta última con la
+fecha de publicación de la noticia, o de creación si falta). Mientras el
+servidor no ingiera alertas CSIRT ni referencias NVD por CVE, no emite
+`alerta_csirt` ni `referencia_proveedor`. Los metadatos de `cves` y los
+hallazgos de `findings`/`scans` se consultan en lote para la página ya recortada,
+sin N+1.
 
 ## Paginación
 

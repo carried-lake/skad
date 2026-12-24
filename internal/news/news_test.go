@@ -330,3 +330,65 @@ func TestHTTPDownloaderEnviaUserAgentSkad(t *testing.T) {
 		t.Fatalf("Accept = %q, quiero application/json", gotAccept)
 	}
 }
+
+func TestEstadoFuenteEstructurado(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	fixture := alertDoc("AVC26-00001")
+	t.Run("descarga vigente", func(t *testing.T) {
+		result, err := New(Options{
+			Downloader: &fakeDownloader{get: func(int) ([]byte, error) { return fixture, nil }},
+			Cache:      &fakeCache{}, Now: func() time.Time { return now },
+		}).Load(context.Background(), []string{"CVE-2026-00001"})
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if result.Estado != "vigente" || result.Source.State != "vigente" {
+			t.Fatalf("estado = %q fuente = %+v", result.Estado, result.Source)
+		}
+	})
+	t.Run("caché vigente", func(t *testing.T) {
+		cache := &fakeCache{entries: map[string]store.Cache{
+			store.CacheCSIRT: {Name: store.CacheCSIRT, UpdatedAt: now.Add(-time.Hour), Payload: fixture},
+		}}
+		result, err := New(Options{
+			Downloader: &fakeDownloader{get: func(int) ([]byte, error) {
+				t.Fatal("no debe descargar")
+				return nil, nil
+			}},
+			Cache: cache, Now: func() time.Time { return now },
+		}).Load(context.Background(), []string{"CVE-2026-00001"})
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if result.Estado != "vigente" || result.Source.State != "vigente" {
+			t.Fatalf("estado = %q fuente = %+v", result.Estado, result.Source)
+		}
+	})
+	t.Run("respaldo", func(t *testing.T) {
+		cache := &fakeCache{entries: map[string]store.Cache{
+			store.CacheCSIRT: {Name: store.CacheCSIRT, UpdatedAt: now.Add(-48 * time.Hour), Payload: fixture},
+		}}
+		result, err := New(Options{
+			Downloader: &fakeDownloader{err: fmt.Errorf("sin red")},
+			Cache:      cache, Now: func() time.Time { return now },
+		}).Load(context.Background(), []string{"CVE-2026-00001"})
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if result.Estado != "respaldo" || result.Source.State != "respaldo" {
+			t.Fatalf("estado = %q fuente = %+v", result.Estado, result.Source)
+		}
+	})
+	t.Run("caida", func(t *testing.T) {
+		result, err := New(Options{
+			Downloader: &fakeDownloader{err: fmt.Errorf("sin red")},
+			Cache:      &fakeCache{}, Now: func() time.Time { return now },
+		}).Load(context.Background(), []string{"CVE-2026-00001"})
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if result.Estado != "caida" {
+			t.Fatalf("estado = %q", result.Estado)
+		}
+	})
+}

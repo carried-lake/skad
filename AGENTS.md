@@ -1,3 +1,7 @@
+# Principio
+
+El centro del proyecto es la transparencia y sinceridad.
+
 # IMPORTANTE
 
 - Comentarios: máximo dos líneas.

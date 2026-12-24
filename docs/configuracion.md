@@ -25,8 +25,9 @@ entorno del proceso. Las variables de entorno tienen prioridad sobre `.env`.
 | `CVE_SYNC_DAYS` | `7` | Ventana de días hacia atrás que pide el sync de NVD. |
 | `CVE_SOURCE_ORDER` | `circl,nvd,euvd` | Orden de la cadena de metadatos de CVE. Fuentes válidas: `circl`, `nvd`, `euvd`; sin duplicados. |
 | `CIRCL_BASE_URL` | `https://cve.circl.lu` | Base de la API de CIRCL. Debe ser una URL absoluta `http` o `https`. |
+| `CNA_BASE_URL` | `https://cveawg.mitre.org` | Base de CVE.org para completar productos CNA del sync y del backfill. Debe ser una URL absoluta `http` o `https`. |
 | `EUVD_BASE_URL` | `https://euvdservices.enisa.europa.eu` | Base de la API de ENISA EUVD. Debe ser una URL absoluta `http` o `https`. |
-| `CVE_SOURCE_TIMEOUT` | `20s` | Timeout por request de CIRCL y EUVD (entre 1s y 120s). |
+| `CVE_SOURCE_TIMEOUT` | `20s` | Timeout por request de CIRCL, CVE.org y EUVD (entre 1s y 120s); también deriva el presupuesto por lote CNA. |
 | `CVE_SOURCE_CACHE_TTL` | `24h` | Vencimiento del caché por CVE (`cve_source_cache` en SQLite). |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` o `error`. Un valor desconocido impide arrancar. |
 | `LOG_DIR` | `logs` | Carpeta de logs rotados por día. |
@@ -48,7 +49,7 @@ entorno del proceso. Las variables de entorno tienen prioridad sobre `.env`.
 `HN_WORKERS`, `HN_RPS`, `CVE_SYNC_DAYS`, `PANEL_SINCE`, `TZ`,
 `PANEL_COOKIE_SECURE`, `API_KEY` (cuando el panel está activo), las duraciones
 de los schedulers y la configuración de la cadena de fuentes
-(`CVE_SOURCE_ORDER`, `CIRCL_BASE_URL`, `EUVD_BASE_URL`, `CVE_SOURCE_TIMEOUT`,
+(`CVE_SOURCE_ORDER`, `CIRCL_BASE_URL`, `CNA_BASE_URL`, `EUVD_BASE_URL`, `CVE_SOURCE_TIMEOUT`,
 `CVE_SOURCE_CACHE_TTL`). Un valor inválido impide arrancar con un error que
 nombra la variable; no se reemplaza en silencio por el default. Los comandos de
 demo usan `config.LoadOptional`, que no exige `DATABASE_URL` pero también
@@ -86,7 +87,7 @@ done
 
 Notas:
 
-- Las migraciones son aditivas; para cambios nuevos agregá `000009_...` en vez
+- Las migraciones son aditivas; para cambios nuevos agregá `000014_...` en vez
   de editar una ya aplicada.
 - `000004_cursor_indexes` recrea los índices de cursor para que coincidan con
   `ORDER BY fecha_publicacion DESC NULLS LAST, id DESC`.
@@ -101,6 +102,18 @@ Notas:
 - `000008_agent_push` agrega `scans.agent_id`, la tabla `agent_tokens` y
   `watchlist_items.deleted_at` con unicidad parcial de etiquetas activas.
   `scans.agent_id` queda nulo solo en escaneos históricos.
+- `000009_normalize_cna_products` normaliza vendor/product CNA sin CPE al
+  naming canónico de CPE.
+- `000010_scan_host_os` agrega los metadatos de SO por escaneo (`distro`,
+  `os_name`, `os_version`, `os_build`, `os_architecture`, `package_backend` y
+  `package_source`).
+- `000011_scan_findings` crea `findings` para los hallazgos CVE del último
+  escaneo por host.
+- `000012_panel_findings_triage_seen` amplía `findings` (triage, KEV, EPSS y
+  exposición) y crea `triage_states` y `host_status`.
+- `000013_findings_cve_index` agrega el índice aditivo
+  `idx_findings_cve_lower_host_scan` sobre `findings(lower(cve_id), host,
+  scan_id)` para la consulta de voz de `/api/noticias`.
 
 ## Contrato de inventario v2 y push v3
 

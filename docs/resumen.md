@@ -6,6 +6,8 @@ local en [`demo/README.md`](demo/README.md).
 
 ## Qué es
 
+El centro del proyecto es la transparencia y sinceridad.
+
 Un proyecto en Go con dos binarios que comparten lógica en `internal/`:
 
 - **`cmd/server`**: API HTTP, syncs de noticias y CVEs, panel web de watchlist e
@@ -39,7 +41,8 @@ obligatorios.
   de NVD y guarda `vendor`, `product`, `cvss_score`, `cvss_vector`,
   `updated_at` y todos los CPE en `cve_products`.
 - **Backfill**: `backfill-cves` completa las CVEs viejas que no tienen
-  vendor/product, consultando NVD por identificador.
+  vendor/product, consultando NVD por identificador y completando productos CNA
+  desde CVE.org o la cadena de respaldo.
 - **Frescura**: cada corrida del sync de CVEs deja una fila en `sync_runs` con
   estado, ítems y error.
 
@@ -148,14 +151,25 @@ marcada como incompleta con un aviso; nunca se presenta como “sin hallazgos”
   `debian/dpkg · contenedor podman`. En modo fixtures el entorno se fuerza a
   `host` y el detalle marca `(contenedor)` cuando el servicio vive en un
   contenedor, con su nombre o imagen.
-- El panel **Contexto** combina hasta tres titulares de **Hacker News** (enlace,
-  puntos, comentarios y fecha) y hasta tres referencias de **NVD** (enlace,
-  origen y etiquetas) del CVE seleccionado. Con el foco en Solución o Noticias,
-  `enter` abre sus pasos o noticias completas en un popup desplazable. Se carga en segundo plano, ignora respuestas de una
-  selección anterior y reutiliza la caché. Si una fuente falla y hay una
-  respuesta guardada, la muestra con su fecha y un aviso; si no hay caché, dice
-  "no disponible" en vez de fingir que no hay menciones. Los hallazgos sin CVE
-  indican "sin contexto externo", y los resultados se pueden refrescar con `r`.
+- El panel **Noticias** muestra primero la voz determinista del CVE seleccionado:
+  afirmaciones propias con tipo (hecho local, hecho, oficial, señal o
+  comunidad), estado (`sí`, `no`, `sin datos` o `dato antiguo`), fuente y fecha.
+  Deriva `Expuesto en este host` y `Actualización disponible` del inventario,
+  `En KEV`, `Alerta CSIRT` y `Referencia del proveedor` de las fuentes oficiales,
+  `EPSS` como señal y `Mencionado en HN` al final como comunidad. Una versión
+  corregida vacía o un EPSS ausente quedan en `sin datos`, nunca en `no`; una
+  alerta CSIRT es una alerta oficial y no confirma explotación; la ausencia de
+  menciones en Hacker News no implica ausencia de riesgo.
+- Debajo de la voz, el panel muestra hasta tres referencias de **NVD** y al final
+  hasta tres titulares de **Hacker News** con sus enlaces, puntos, comentarios y
+  fecha. El estado de cada fuente (vigente, respaldo o caída) viene de datos
+  estructurados y no del texto de una advertencia: un respaldo queda como `dato
+  antiguo` con su fecha, y una caída sin caché como `sin datos` o "no
+  disponible". Con el foco en Solución o Noticias, `enter` abre sus pasos o
+  noticias completas en un popup desplazable con la misma composición. Se carga
+  en segundo plano, ignora respuestas de una selección anterior y reutiliza la
+  caché. Los hallazgos sin CVE indican "sin contexto externo", y los resultados
+  se pueden refrescar con `r`.
 - La guía cubre CVEs con versión corregida en Debian/Ubuntu (`apt update`,
   actualización del paquete y reinicio de las unidades detectadas del producto),
   Arch (`pacman -Syu`, actualización completa) y Windows/MSRC (KB o build y Windows Update), CVEs sin

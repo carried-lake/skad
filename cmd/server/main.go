@@ -98,7 +98,7 @@ func runServer() int {
 		return 1
 	}
 
-	noticiasHandler := &handlers.NoticiasHandler{Pool: pool}
+	noticiasHandler := &handlers.NoticiasHandler{Pool: pool, HostStaleAfter: cfg.HostStaleAfter}
 	cvesHandler := &handlers.CVEsHandler{Pool: pool}
 	syncHandler := &handlers.SyncHandler{
 		Pool:     pool,
@@ -107,10 +107,12 @@ func runServer() int {
 		Workers:  cfg.HNWorkers,
 	}
 	cveSyncHandler := &handlers.CVESyncHandler{
-		Pool:   pool,
-		Client: nvd.NewClient(cfg.NVDAPIKey),
-		Chain:  newCVESources(cfg),
-		Days:   cfg.CVESyncDays,
+		Pool:          pool,
+		Client:        nvd.NewClient(cfg.NVDAPIKey),
+		Chain:         newCVESources(cfg),
+		CNA:           cvesources.NewCVEOrg(cfg.CNABaseURL, cfg.CVESourceTimeout),
+		SourceTimeout: cfg.CVESourceTimeout,
+		Days:          cfg.CVESyncDays,
 	}
 	scanStore := ingestpostgres.New(pool)
 	scansHandler := &handlers.ScansHandler{Store: scanStore}
@@ -339,10 +341,12 @@ func runBackfill(args []string) int {
 	defer stop()
 
 	handler := &handlers.CVESyncHandler{
-		Pool:   pool,
-		Client: nvd.NewClient(cfg.NVDAPIKey),
-		Chain:  newCVESources(cfg),
-		Days:   cfg.CVESyncDays,
+		Pool:          pool,
+		Client:        nvd.NewClient(cfg.NVDAPIKey),
+		Chain:         newCVESources(cfg),
+		CNA:           cvesources.NewCVEOrg(cfg.CNABaseURL, cfg.CVESourceTimeout),
+		SourceTimeout: cfg.CVESourceTimeout,
+		Days:          cfg.CVESyncDays,
 	}
 	enriquecidas, err := handler.Backfill(ctx, *limit)
 

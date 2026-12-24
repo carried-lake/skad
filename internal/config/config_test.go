@@ -71,6 +71,7 @@ func TestLoadRechazaValoresInvalidos(t *testing.T) {
 		{"intervalo HN inválido", "SYNC_INTERVAL", "cada rato"},
 		{"intervalo HN cero", "SYNC_INTERVAL", "0s"},
 		{"intervalo de CVE inválido", "CVE_SYNC_INTERVAL", "nunca"},
+		{"URL CNA inválida", "CNA_BASE_URL", "no-es-url"},
 	}
 
 	for _, caso := range casos {

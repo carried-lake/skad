@@ -21,10 +21,10 @@ Fuentes: —
 ╰──────────────────────────────────────────────────────╯╰──────────────────────────────────────────╯
 ╭──────────────────────────────────────────────────────╮╭──────────────────────────────────────────╮
 │  Solución · debian/dpkg · host                       ││  Noticias                                │
-│ Actualizar apache2 a 2.4.67-1.                       ││ contexto externo no configurado          │
-│ 1. Actualiza el índice de paquetes.                  ││                                          │
-│    $ sudo apt update                                 ││                                          │
-│ 2. Actualiza el paquete.                             ││                                          │
-│    $ sudo apt install --only-upgrade apache2         ││                                          │
+│ Actualizar apache2 a 2.4.67-1.                       ││ Voz del CVE                              │
+│ 1. Actualiza el índice de paquetes.                  ││ • Expuesto en este host: sí · hecho      │
+│    $ sudo apt update                                 ││ local · ultimo_escaneo — todas           │
+│ 2. Actualiza el paquete.                             ││ • Actualización disponible: sí · hecho · │
+│    $ sudo apt install --only-upgrade apache2         ││ catalogo — 2.4.67-1                      │
 ╰──────────────────────────────────────────────────────╯╰──────────────────────────────────────────╯
 [j/k] mover  [tab] panel  [enter] abrir  [s] severidad  [?] ayuda  [q] salir                        

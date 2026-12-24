@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -123,10 +124,11 @@ type Model struct {
 	width  int
 	height int
 
-	snapshot string
-	source   string
-	sources  []store.Source
-	warnings []string
+	snapshot  string
+	source    string
+	scannedAt time.Time
+	sources   []store.Source
+	warnings  []string
 
 	distro         string
 	packageBackend string

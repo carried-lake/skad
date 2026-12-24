@@ -204,8 +204,10 @@ func TestLoadHNCacheVigenteNoConsultaRed(t *testing.T) {
 func TestLoadNVDCacheIndependiente(t *testing.T) {
 	cache := newFakeCache()
 	payload, _ := json.Marshal(NVDResult{
-		References: []Reference{{URL: "https://example.com/ref", Source: "vendor", Tags: []string{"Patch"}}},
-		UpdatedAt:  fixedNow.Add(-time.Hour),
+		References:          []Reference{{URL: "https://example.com/ref", Source: "vendor", Tags: []string{"Patch"}}},
+		UpdatedAt:           fixedNow.Add(-time.Hour),
+		Status:              Vigente,
+		VendorAdvisoryKnown: true,
 	})
 	cache.entries["nvd:CVE-2026-1234"] = store.Cache{
 		Name: "nvd:CVE-2026-1234", UpdatedAt: fixedNow.Add(-time.Hour), Payload: payload,
@@ -368,4 +370,131 @@ func TestCacheCorruptaSeIgnora(t *testing.T) {
 	if err := json.Unmarshal(entry.Payload, &stored); err != nil {
 		t.Fatalf("caché guardada corrupta: %v", err)
 	}
+}
+
+func TestVendorAdvisoryFueraDePrimerasTres(t *testing.T) {
+	client := &fakeNVD{cve: &nvd.CVE{ID: "CVE-2026-1234", References: []nvd.Reference{
+		{URL: "https://example.com/prensa", Source: "zmedia@example.com", Tags: []string{"Press/Media"}},
+		{URL: "https://example.com/terceros", Source: "apress@example.com", Tags: []string{"Third Party Advisory"}},
+		{URL: "https://example.com/exploit", Source: "b@example.com", Tags: []string{"Exploit"}},
+		{URL: "https://vendor.example/advisory", Source: "vendor@example.com", Tags: []string{"Vendor Advisory"}},
+	}}}
+	loader := New(Options{NVD: client, Cache: newFakeCache(), Now: func() time.Time { return fixedNow }})
+
+	got, err := loader.LoadNVD(context.Background(), "CVE-2026-1234")
+	if err != nil {
+		t.Fatalf("LoadNVD: %v", err)
+	}
+	if len(got.References) != 3 {
+		t.Fatalf("referencias = %d, quiero 3", len(got.References))
+	}
+	if !got.VendorAdvisoryKnown || !got.VendorAdvisory {
+		t.Fatalf("Vendor Advisory fuera del tope no detectado: %+v", got)
+	}
+	if got.VendorAdvisoryURL != "https://vendor.example/advisory" {
+		t.Fatalf("URL proveedor = %q", got.VendorAdvisoryURL)
+	}
+}
+
+func TestVendorAdvisoryURLDeterministaAnteOrden(t *testing.T) {
+	refA := nvd.Reference{URL: "https://vendor.example/a", Source: "vendor@example.com", Tags: []string{"Vendor Advisory"}}
+	refB := nvd.Reference{URL: "https://vendor.example/b", Source: "vendor@example.com", Tags: []string{"Vendor Advisory"}}
+	for _, refs := range [][]nvd.Reference{{refA, refB}, {refB, refA}} {
+		client := &fakeNVD{cve: &nvd.CVE{ID: "CVE-2026-1234", References: refs}}
+		loader := New(Options{NVD: client, Cache: newFakeCache(), Now: func() time.Time { return fixedNow }})
+
+		got, err := loader.LoadNVD(context.Background(), "CVE-2026-1234")
+		if err != nil {
+			t.Fatalf("LoadNVD: %v", err)
+		}
+		if !got.VendorAdvisory || got.VendorAdvisoryURL != "https://vendor.example/a" {
+			t.Fatalf("URL proveedor = %q, quiero determinista y primera ordenada", got.VendorAdvisoryURL)
+		}
+	}
+}
+
+func TestEstadoFuenteEstructurado(t *testing.T) {
+	t.Run("hn descarga vigente", func(t *testing.T) {
+		client := &fakeHN{stories: []hackernews.SearchStory{{Title: "nueva", Points: 1}}}
+		loader := New(Options{HN: client, Cache: newFakeCache(), Now: func() time.Time { return fixedNow }})
+		got, err := loader.LoadHN(context.Background(), "CVE-2026-1234")
+		if err != nil {
+			t.Fatalf("LoadHN: %v", err)
+		}
+		if got.Status != Vigente {
+			t.Fatalf("estado = %q, quiero vigente", got.Status)
+		}
+	})
+	t.Run("hn caché vigente", func(t *testing.T) {
+		cache := newFakeCache()
+		payload, _ := json.Marshal(HNResult{
+			Mentions:  []Mention{{Title: "guardada"}},
+			UpdatedAt: fixedNow.Add(-time.Hour),
+		})
+		cache.entries["hn:CVE-2026-1234"] = store.Cache{
+			Name: "hn:CVE-2026-1234", UpdatedAt: fixedNow.Add(-time.Hour), Payload: payload,
+		}
+		loader := New(Options{HN: &fakeHN{}, Cache: cache, Now: func() time.Time { return fixedNow }})
+		got, err := loader.LoadHN(context.Background(), "CVE-2026-1234")
+		if err != nil {
+			t.Fatalf("LoadHN: %v", err)
+		}
+		if got.Status != Vigente {
+			t.Fatalf("estado = %q, quiero vigente", got.Status)
+		}
+	})
+	t.Run("hn respaldo", func(t *testing.T) {
+		cache := newFakeCache()
+		expired := fixedNow.Add(-48 * time.Hour)
+		payload, _ := json.Marshal(HNResult{
+			Mentions:  []Mention{{Title: "antigua"}},
+			UpdatedAt: expired,
+		})
+		cache.entries["hn:CVE-2026-1234"] = store.Cache{
+			Name: "hn:CVE-2026-1234", UpdatedAt: expired, Payload: payload,
+		}
+		loader := New(Options{
+			HN: &fakeHN{err: errors.New("sin red")}, Cache: cache,
+			Now: func() time.Time { return fixedNow },
+		})
+		got, err := loader.LoadHN(context.Background(), "CVE-2026-1234")
+		if err != nil {
+			t.Fatalf("LoadHN: %v", err)
+		}
+		if got.Status != Respaldo {
+			t.Fatalf("estado = %q, quiero respaldo", got.Status)
+		}
+	})
+	t.Run("nvd descarga vigente", func(t *testing.T) {
+		client := &fakeNVD{cve: &nvd.CVE{ID: "CVE-2026-1234"}}
+		loader := New(Options{NVD: client, Cache: newFakeCache(), Now: func() time.Time { return fixedNow }})
+		got, err := loader.LoadNVD(context.Background(), "CVE-2026-1234")
+		if err != nil {
+			t.Fatalf("LoadNVD: %v", err)
+		}
+		if got.Status != Vigente || !got.VendorAdvisoryKnown {
+			t.Fatalf("resultado = %+v", got)
+		}
+	})
+	t.Run("nvd caché vieja sin vendor se refresca", func(t *testing.T) {
+		cache := newFakeCache()
+		payload, _ := json.Marshal(NVDResult{
+			References: []Reference{{URL: "https://example.com/a", Source: "vendor", Tags: []string{"Patch"}}},
+			UpdatedAt:  fixedNow.Add(-time.Hour),
+		})
+		cache.entries["nvd:CVE-2026-1234"] = store.Cache{
+			Name: "nvd:CVE-2026-1234", UpdatedAt: fixedNow.Add(-time.Hour), Payload: payload,
+		}
+		client := &fakeNVD{cve: &nvd.CVE{ID: "CVE-2026-1234", References: []nvd.Reference{
+			{URL: "https://vendor.example/advisory", Source: "vendor@example.com", Tags: []string{"Vendor Advisory"}},
+		}}}
+		loader := New(Options{NVD: client, Cache: cache, Now: func() time.Time { return fixedNow }})
+		got, err := loader.LoadNVD(context.Background(), "CVE-2026-1234")
+		if err != nil {
+			t.Fatalf("LoadNVD: %v", err)
+		}
+		if client.callCount() != 1 || !got.VendorAdvisoryKnown || !got.VendorAdvisory {
+			t.Fatalf("caché vieja usada sin refrescar: calls=%d result=%+v", client.callCount(), got)
+		}
+	})
 }

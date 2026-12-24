@@ -226,6 +226,7 @@ func (m Model) withInventory(bundle *inventory.Bundle) Model {
 	m.totals = bundle.Inventory.Totals
 	m.snapshot = bundle.Snapshot
 	m.source = bundle.Source
+	m.scannedAt = bundle.ScannedAt
 	m.sources = append([]store.Source{}, bundle.Sources...)
 	m.warnings = append([]string{}, bundle.Warnings...)
 	m.distro = bundle.Inventory.Distro

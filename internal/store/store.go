@@ -46,6 +46,8 @@ type Source struct {
 	Name      string    `json:"name"`
 	UpdatedAt time.Time `json:"updated_at,omitempty"`
 	Status    string    `json:"status,omitempty"`
+	// State guarda la frescura estructurada; es interno y no sale en JSON.
+	State string `json:"-"`
 }
 
 // Scan es un escaneo completo: inventario, hallazgos y fuentes usadas.

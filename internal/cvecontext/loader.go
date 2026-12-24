@@ -20,6 +20,7 @@ import (
 	"github.com/fabian/skad/internal/hackernews"
 	"github.com/fabian/skad/internal/nvd"
 	"github.com/fabian/skad/internal/store"
+	"github.com/fabian/skad/internal/voz"
 )
 
 const (
@@ -49,16 +50,30 @@ type Reference struct {
 	Tags   []string `json:"tags"`
 }
 
+// EstadoFuente expone la frescura estructurada de una fuente.
+type EstadoFuente = voz.EstadoFuente
+
+const (
+	Vigente  = voz.Vigente
+	Respaldo = voz.Respaldo
+	Caida    = voz.Caida
+)
+
 type HNResult struct {
-	Mentions  []Mention `json:"mentions"`
-	UpdatedAt time.Time `json:"updated_at"`
-	Warning   string    `json:"warning,omitempty"`
+	Mentions  []Mention    `json:"mentions"`
+	UpdatedAt time.Time    `json:"updated_at"`
+	Status    EstadoFuente `json:"status,omitempty"`
+	Warning   string       `json:"warning,omitempty"`
 }
 
 type NVDResult struct {
-	References []Reference `json:"references"`
-	UpdatedAt  time.Time   `json:"updated_at"`
-	Warning    string      `json:"warning,omitempty"`
+	References          []Reference  `json:"references"`
+	UpdatedAt           time.Time    `json:"updated_at"`
+	Status              EstadoFuente `json:"status,omitempty"`
+	VendorAdvisory      bool         `json:"vendor_advisory,omitempty"`
+	VendorAdvisoryKnown bool         `json:"vendor_advisory_known,omitempty"`
+	VendorAdvisoryURL   string       `json:"vendor_advisory_url,omitempty"`
+	Warning             string       `json:"warning,omitempty"`
 }
 
 // HNClient abstrae la búsqueda para poder testear sin red.
@@ -141,7 +156,7 @@ func (l *Loader) LoadHN(ctx context.Context, cveID string) (HNResult, error) {
 		return l.fixtureHN(id)
 	}
 	if l.hn == nil {
-		return HNResult{}, errors.New("cvecontext: cliente HN no configurado")
+		return HNResult{Status: Caida}, errors.New("cvecontext: cliente HN no configurado")
 	}
 
 	now := l.now()
@@ -153,12 +168,12 @@ func (l *Loader) LoadHN(ctx context.Context, cveID string) (HNResult, error) {
 	stories, err := l.hn.SearchStories(ctx, id)
 	if err != nil {
 		if cached.UpdatedAt.IsZero() {
-			return HNResult{}, err
+			return HNResult{Status: Caida}, err
 		}
 		return degradedHN(cached), nil
 	}
 
-	result := HNResult{Mentions: normalizeMentions(stories), UpdatedAt: now}
+	result := HNResult{Mentions: normalizeMentions(stories), UpdatedAt: now, Status: Vigente}
 	l.save(ctx, cachePrefix+id, now, result)
 	return result, nil
 }
@@ -170,7 +185,7 @@ func (l *Loader) LoadNVD(ctx context.Context, cveID string) (NVDResult, error) {
 		return l.fixtureNVD(id)
 	}
 	if l.nvd == nil {
-		return NVDResult{}, errors.New("cvecontext: cliente NVD no configurado")
+		return NVDResult{Status: Caida}, errors.New("cvecontext: cliente NVD no configurado")
 	}
 
 	now := l.now()
@@ -180,21 +195,29 @@ func (l *Loader) LoadNVD(ctx context.Context, cveID string) (NVDResult, error) {
 	}
 
 	if err := l.nvdLimiter.Wait(ctx); err != nil {
-		return NVDResult{}, err
+		return NVDResult{Status: Caida}, err
 	}
 	cve, err := l.nvd.GetByID(ctx, id)
 	if err != nil {
 		if cached.UpdatedAt.IsZero() {
-			return NVDResult{}, err
+			return NVDResult{Status: Caida}, err
 		}
 		return degradedNVD(cached), nil
 	}
 
 	refs := []Reference{}
+	vendorAdvisory, vendorURL := false, ""
 	if cve != nil {
-		refs = normalizeReferences(cve.References)
+		refs, vendorAdvisory, vendorURL = analyzeReferences(cve.References)
 	}
-	result := NVDResult{References: refs, UpdatedAt: now}
+	result := NVDResult{
+		References:          refs,
+		UpdatedAt:           now,
+		Status:              Vigente,
+		VendorAdvisory:      vendorAdvisory,
+		VendorAdvisoryKnown: true,
+		VendorAdvisoryURL:   vendorURL,
+	}
 	l.save(ctx, nvdPrefix+id, now, result)
 	return result, nil
 }
@@ -205,7 +228,7 @@ func (l *Loader) fixtureHN(cveID string) (HNResult, error) {
 		return HNResult{}, err
 	}
 	if !ok {
-		return HNResult{}, nil
+		return HNResult{Status: Vigente}, nil
 	}
 	mentions := entry.HN
 	if len(mentions) > maxItems {
@@ -214,6 +237,7 @@ func (l *Loader) fixtureHN(cveID string) (HNResult, error) {
 	return HNResult{
 		Mentions:  append([]Mention(nil), mentions...),
 		UpdatedAt: entry.UpdatedAt,
+		Status:    Vigente,
 	}, nil
 }
 
@@ -223,15 +247,22 @@ func (l *Loader) fixtureNVD(cveID string) (NVDResult, error) {
 		return NVDResult{}, err
 	}
 	if !ok {
-		return NVDResult{}, nil
+		return NVDResult{Status: Vigente, VendorAdvisoryKnown: true}, nil
 	}
-	refs := entry.NVD
+	all := append([]Reference(nil), entry.NVD...)
+	sortReferences(all)
+	vendorAdvisory, vendorURL := vendorInReferences(all)
+	refs := all
 	if len(refs) > maxItems {
 		refs = refs[:maxItems]
 	}
 	return NVDResult{
-		References: append([]Reference(nil), refs...),
-		UpdatedAt:  entry.UpdatedAt,
+		References:          append([]Reference(nil), refs...),
+		UpdatedAt:           entry.UpdatedAt,
+		Status:              Vigente,
+		VendorAdvisory:      vendorAdvisory,
+		VendorAdvisoryKnown: true,
+		VendorAdvisoryURL:   vendorURL,
 	}, nil
 }
 
@@ -265,6 +296,9 @@ func (l *Loader) readHN(ctx context.Context, cveID string) (HNResult, bool) {
 	if result.UpdatedAt.IsZero() {
 		result.UpdatedAt = entry.UpdatedAt
 	}
+	if result.Status == "" && !result.UpdatedAt.IsZero() {
+		result.Status = Vigente
+	}
 	return result, l.fresh(entry.UpdatedAt)
 }
 
@@ -280,7 +314,10 @@ func (l *Loader) readNVD(ctx context.Context, cveID string) (NVDResult, bool) {
 	if result.UpdatedAt.IsZero() {
 		result.UpdatedAt = entry.UpdatedAt
 	}
-	return result, l.fresh(entry.UpdatedAt)
+	if result.Status == "" && !result.UpdatedAt.IsZero() {
+		result.Status = Vigente
+	}
+	return result, l.fresh(entry.UpdatedAt) && result.VendorAdvisoryKnown
 }
 
 func (l *Loader) readCache(ctx context.Context, name string) (*store.Cache, bool) {
@@ -317,11 +354,13 @@ func (l *Loader) save(ctx context.Context, name string, updatedAt time.Time, val
 }
 
 func degradedHN(cached HNResult) HNResult {
+	cached.Status = Respaldo
 	cached.Warning = degradedWarning(cached.UpdatedAt)
 	return cached
 }
 
 func degradedNVD(cached NVDResult) NVDResult {
+	cached.Status = Respaldo
 	cached.Warning = degradedWarning(cached.UpdatedAt)
 	return cached
 }
@@ -418,7 +457,7 @@ func ReferenceSource(source, link string) string {
 	return strings.TrimPrefix(strings.ToLower(parsed.Hostname()), "www.")
 }
 
-func normalizeReferences(refs []nvd.Reference) []Reference {
+func analyzeReferences(refs []nvd.Reference) ([]Reference, bool, string) {
 	out := make([]Reference, 0, len(refs))
 	for _, ref := range refs {
 		link := strings.TrimSpace(ref.URL)
@@ -433,10 +472,27 @@ func normalizeReferences(refs []nvd.Reference) []Reference {
 		})
 	}
 	sortReferences(out)
+	vendor, vendorURL := vendorInReferences(out)
 	if len(out) > maxItems {
 		out = out[:maxItems]
 	}
-	return out
+	return out, vendor, vendorURL
+}
+
+func vendorInReferences(refs []Reference) (bool, string) {
+	found := false
+	link := ""
+	for _, ref := range refs {
+		for _, tag := range ref.Tags {
+			if strings.EqualFold(strings.TrimSpace(tag), "Vendor Advisory") {
+				found = true
+				if link == "" {
+					link = ref.URL
+				}
+			}
+		}
+	}
+	return found, link
 }
 
 func sortReferences(refs []Reference) {

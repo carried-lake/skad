@@ -17,6 +17,11 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
+const (
+	cnaEnrichWorkers        = 8
+	cnaSourceTimeoutDefault = 20 * time.Second
+)
+
 // cveSyncDB es el subconjunto del pool que necesita el sync de CVEs. Permite
 // inyectar un doble en los tests sin exigir una base real.
 type cveSyncDB interface {
@@ -51,7 +56,11 @@ type CVESyncHandler struct {
 	Client cveSource
 	// Chain resuelve metadatos por la cadena de fuentes; nil usa solo NVD.
 	Chain *cvesources.Chain
-	Days  int
+	// CNA enriquece productos CVE 5.x; nil usa CIRCL de Chain.
+	CNA cvesources.Source
+	// SourceTimeout acota cada request a fuentes CVE.
+	SourceTimeout time.Duration
+	Days          int
 
 	mu       sync.Mutex
 	reportMu sync.Mutex
@@ -184,11 +193,40 @@ func (h *CVESyncHandler) ejecutarSync(ctx context.Context) (int, error) {
 
 // enriquecerProductosCNA completa las CVEs nuevas con los productos affected del
 // registro oficial CVE 5.x sin esperar a que NVD publique CPE.
+func (h *CVESyncHandler) fuenteCNA() cvesources.Source {
+	if h.CNA != nil {
+		return h.CNA
+	}
+	if h.Chain == nil {
+		return nil
+	}
+	for _, fuente := range h.Chain.Sources() {
+		if fuente.Name() == cvesources.SourceCIRCL {
+			return fuente
+		}
+	}
+	return nil
+}
+
+// presupuestoEnriquecimientoCNA cubre todas las olas de requests con holgura
+// para que CVE_SOURCE_TIMEOUT se aplique antes de cancelar el lote.
+func (h *CVESyncHandler) presupuestoEnriquecimientoCNA(cantidad int) time.Duration {
+	timeout := h.SourceTimeout
+	if timeout <= 0 {
+		timeout = cnaSourceTimeoutDefault
+	}
+	if cantidad < 1 {
+		cantidad = 1
+	}
+	olas := (cantidad + cnaEnrichWorkers - 1) / cnaEnrichWorkers
+	return time.Duration(olas+1) * timeout
+}
+
 func (h *CVESyncHandler) enriquecerProductosCNA(ctx context.Context, cves []nvd.CVE) {
-	if h.Chain == nil || h.Pool == nil || len(cves) == 0 {
+	if h.Pool == nil || len(cves) == 0 {
 		return
 	}
-	fuente := fuenteCIRCL(h.Chain)
+	fuente := h.fuenteCNA()
 	if fuente == nil {
 		return
 	}
@@ -198,11 +236,25 @@ func (h *CVESyncHandler) enriquecerProductosCNA(ctx context.Context, cves []nvd.
 		slog.Warn("sync cves: no se pudieron consultar CVEs con productos", "error", err)
 		return
 	}
+	for _, cve := range cves {
+		if len(cve.Products) == 0 {
+			continue
+		}
+		if id := strings.ToLower(strings.TrimSpace(cve.ID)); id != "" {
+			conProductos[id] = true
+		}
+	}
 	faltantes := idsSinProductos(ids, conProductos)
 	if len(faltantes) == 0 {
 		return
 	}
-	productos := resolverProductosCNA(ctx, fuente, faltantes, 4)
+	ctxCNA, cancel := context.WithTimeout(ctx, h.presupuestoEnriquecimientoCNA(len(faltantes)))
+	defer cancel()
+	productos := resolverProductosCNA(ctxCNA, fuente, faltantes, cnaEnrichWorkers)
+	if ctxCNA.Err() != nil {
+		slog.Warn("sync cves: enriquecimiento CNA incompleto", "error", ctxCNA.Err(),
+			"cves", len(faltantes), "resueltas", len(productos))
+	}
 	agregadas := 0
 	for i := range cves {
 		id := strings.ToLower(strings.TrimSpace(cves[i].ID))
@@ -217,20 +269,11 @@ func (h *CVESyncHandler) enriquecerProductosCNA(ctx context.Context, cves []nvd.
 	h.addSource(fuente.Name(), agregadas)
 }
 
-func fuenteCIRCL(chain *cvesources.Chain) cvesources.Source {
-	for _, fuente := range chain.Sources() {
-		if fuente.Name() == cvesources.SourceCIRCL {
-			return fuente
-		}
-	}
-	return nil
-}
-
 func (h *CVESyncHandler) enriquecerFaltantesExistentes(ctx context.Context) {
-	if h.Chain == nil || h.Pool == nil {
+	if h.Pool == nil {
 		return
 	}
-	fuente := fuenteCIRCL(h.Chain)
+	fuente := h.fuenteCNA()
 	if fuente == nil {
 		return
 	}
@@ -242,7 +285,13 @@ func (h *CVESyncHandler) enriquecerFaltantesExistentes(ctx context.Context) {
 	if len(ids) == 0 {
 		return
 	}
-	productos := resolverProductosCNA(ctx, fuente, ids, 4)
+	ctxCNA, cancel := context.WithTimeout(ctx, h.presupuestoEnriquecimientoCNA(len(ids)))
+	defer cancel()
+	productos := resolverProductosCNA(ctxCNA, fuente, ids, cnaEnrichWorkers)
+	if ctxCNA.Err() != nil {
+		slog.Warn("sync cves: enriquecimiento CNA de existentes incompleto", "error", ctxCNA.Err(),
+			"cves", len(ids), "resueltas", len(productos))
+	}
 	agregadas, err := h.guardarProductosCNA(ctx, productos)
 	if err != nil {
 		slog.Warn("sync cves: no se pudieron guardar productos CNA", "error", err)
@@ -375,9 +424,13 @@ func resolverProductosCNA(ctx context.Context, fuente cvesources.Source, ids []s
 	guard := make(chan struct{}, concurrencia)
 	fallos := 0
 
-	for _, id := range ids {
+	lanzar := func(id string) bool {
+		select {
+		case <-ctx.Done():
+			return false
+		case guard <- struct{}{}:
+		}
 		wg.Add(1)
-		guard <- struct{}{}
 		go func(cveID string) {
 			defer wg.Done()
 			defer func() { <-guard }()
@@ -394,6 +447,12 @@ func resolverProductosCNA(ctx context.Context, fuente cvesources.Source, ids []s
 				resultados[cveID] = append([]cvesources.Product(nil), record.Products...)
 			}
 		}(id)
+		return true
+	}
+	for _, id := range ids {
+		if !lanzar(id) {
+			break
+		}
 	}
 	wg.Wait()
 	if fallos > 0 {
@@ -690,6 +749,79 @@ func (h *CVESyncHandler) persistBatch(ctx context.Context, cves []nvd.CVE) (int,
 	return validas, nil
 }
 
+// resolverCVEBackfill intenta NVD, luego CNA configurado y por último Chain.
+func (h *CVESyncHandler) resolverCVEBackfill(ctx context.Context, id string) (*nvd.CVE, error) {
+	cve, err := h.Client.GetByID(ctx, id)
+	if err == nil && cve != nil {
+		if len(cve.Products) == 0 && h.CNA != nil {
+			h.agregarProductosBackfill(ctx, cve, id)
+		}
+		return cve, nil
+	}
+	if h.CNA != nil {
+		if resuelta, cnaErr := h.resolverCNA(ctx, id); cnaErr == nil && resuelta != nil {
+			return resuelta, nil
+		}
+	}
+	if h.Chain != nil {
+		record, chainErr := h.Chain.Resolve(ctx, id)
+		if chainErr == nil {
+			resuelta := cveFromRecord(record)
+			return &resuelta, nil
+		}
+		if err == nil {
+			err = chainErr
+		}
+	}
+	return cve, err
+}
+
+// agregarProductosBackfill completa productos por CNA y cae a Chain si falla.
+func (h *CVESyncHandler) agregarProductosBackfill(ctx context.Context, cve *nvd.CVE, id string) {
+	if len(cve.Products) > 0 || h.CNA == nil {
+		return
+	}
+	if record, err := h.CNA.ByID(ctx, id); err == nil && len(record.Products) > 0 {
+		agregarProductosCNA(cve, record.Products, h.CNA.Name())
+		return
+	}
+	if h.Chain == nil {
+		return
+	}
+	resuelto, err := h.Chain.Resolve(ctx, id)
+	if err != nil || len(resuelto.Products) == 0 {
+		return
+	}
+	fuente := resuelto.Provenance["products"]
+	if fuente == "" {
+		fuente = resuelto.Provenance["description"]
+	}
+	if fuente == "" {
+		fuente = cvesources.SourceCIRCL
+	}
+	agregarProductosCNA(cve, resuelto.Products, fuente)
+}
+
+func (h *CVESyncHandler) resolverCNA(ctx context.Context, id string) (*nvd.CVE, error) {
+	if h.CNA == nil {
+		return nil, cvesources.ErrNotFound
+	}
+	record, err := h.CNA.ByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	fusion := cvesources.Record{CVEID: id}
+	cvesources.Merge(&fusion, record, h.CNA.Name())
+	if fusion.CVEID == "" {
+		fusion.CVEID = id
+	}
+	resuelta := cveFromRecord(fusion)
+	if resuelta.ID == "" {
+		resuelta.ID = id
+	}
+	return &resuelta, nil
+}
+
 // Backfill enriquece CVEs viejas que todavía no tienen vendor/product. Consulta
 // NVD por id, reutiliza el upsert transaccional y no se detiene si una fila
 // falla: devuelve el conteo y un error agregado al final.
@@ -749,18 +881,7 @@ func (h *CVESyncHandler) Backfill(ctx context.Context, limit int) (int, error) {
 			}
 		}
 
-		cve, err := h.Client.GetByID(ctx, id)
-		if err != nil || cve == nil {
-			if h.Chain != nil {
-				record, chainErr := h.Chain.Resolve(ctx, id)
-				if chainErr == nil {
-					resuelta := cveFromRecord(record)
-					cve, err = &resuelta, nil
-				} else if err == nil {
-					err = chainErr
-				}
-			}
-		}
+		cve, err := h.resolverCVEBackfill(ctx, id)
 		if err != nil {
 			slog.Error("backfill cve: consultar fuentes", "cve_id", id, "error", err)
 			errs = append(errs, fmt.Errorf("%s: %w", id, err))

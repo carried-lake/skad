@@ -36,6 +36,7 @@ type Config struct {
 	LogLevel          string
 	LogDir            string
 	CIRCLBaseURL      string
+	CNABaseURL        string
 	EUVDBaseURL       string
 	CVESourceTimeout  time.Duration
 	CVESourceCacheTTL time.Duration
@@ -131,6 +132,7 @@ func LoadOptional() (*Config, error) {
 		LogLevel:          getEnv("LOG_LEVEL", "info"),
 		LogDir:            getEnv("LOG_DIR", "logs"),
 		CIRCLBaseURL:      getEnv("CIRCL_BASE_URL", cvesources.DefaultCIRCLURL),
+		CNABaseURL:        getEnv("CNA_BASE_URL", cvesources.DefaultCVEOrgURL),
 		EUVDBaseURL:       getEnv("EUVD_BASE_URL", cvesources.DefaultEUVDURL),
 		CVESourceTimeout:  sourceTimeout,
 		CVESourceCacheTTL: sourceTTL,
@@ -173,6 +175,7 @@ func (c *Config) validate() error {
 		valor string
 	}{
 		{"CIRCL_BASE_URL", c.CIRCLBaseURL},
+		{"CNA_BASE_URL", c.CNABaseURL},
 		{"EUVD_BASE_URL", c.EUVDBaseURL},
 	} {
 		parsed, err := url.Parse(strings.TrimSpace(item.valor))

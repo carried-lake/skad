@@ -4,10 +4,13 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/fabian/skad/internal/cvecontext"
+	"github.com/fabian/skad/internal/priority"
+	"github.com/fabian/skad/internal/voz"
 )
 
 // ContextLoader carga el contexto externo de un CVE. Se inyecta por Options
@@ -140,7 +143,228 @@ func (m Model) movePriorityWithContext(delta int) (Model, tea.Cmd) {
 	return m.requestContext()
 }
 
-// contextLines arma el contenido del panel Contexto.
+func fechaCorta(value time.Time) string {
+	if value.IsZero() {
+		return ""
+	}
+	return value.Format("2006-01-02")
+}
+
+func (m Model) estadoFuente(nombre string) voz.EstadoFuente {
+	for _, source := range m.sources {
+		if source.Name != nombre {
+			continue
+		}
+		if source.State != "" {
+			return voz.EstadoFuente(source.State)
+		}
+		return voz.Vigente
+	}
+	return voz.Caida
+}
+
+func (m Model) estadoHN(state contextState) voz.EstadoFuente {
+	if m.opts.Context == nil || state.hnErr != nil {
+		return voz.Caida
+	}
+	if state.hnLoading {
+		return voz.Cargando
+	}
+	if state.hn.Status != "" {
+		return voz.EstadoFuente(state.hn.Status)
+	}
+	return voz.Vigente
+}
+
+func (m Model) estadoNVD(state contextState) voz.EstadoFuente {
+	if m.opts.Context == nil || state.nvdErr != nil {
+		return voz.Caida
+	}
+	if state.nvdLoading {
+		return voz.Cargando
+	}
+	if state.nvd.Status != "" {
+		return voz.EstadoFuente(state.nvd.Status)
+	}
+	return voz.Vigente
+}
+
+func (m Model) ambitoEscucha(producto string, candidate priority.Candidate) string {
+	rank := map[string]int{"": 0, "loopback": 1, "red": 2, "todas": 3}
+	scope := ""
+	for _, service := range m.services {
+		if !strings.EqualFold(strings.TrimSpace(service.Product), strings.TrimSpace(producto)) {
+			continue
+		}
+		for _, listening := range service.Listening {
+			value := strings.ToLower(strings.TrimSpace(listening.Scope))
+			if rank[value] > rank[scope] {
+				scope = value
+			}
+		}
+	}
+	if scope == "" {
+		if idx := strings.LastIndex(candidate.Port, "/"); idx >= 0 {
+			value := strings.ToLower(strings.TrimSpace(candidate.Port[idx+1:]))
+			if rank[value] > 0 {
+				scope = value
+			}
+		}
+	}
+	if scope == "" && candidate.Exposed {
+		scope = "red"
+	}
+	return scope
+}
+
+func (m Model) interpretacionSeleccion() (voz.Interpretacion, bool) {
+	ev, ok := m.evidenciaSeleccion()
+	if !ok {
+		return voz.Interpretacion{}, false
+	}
+	return voz.Interpretar(ev), true
+}
+
+func (m Model) evidenciaSeleccion() (voz.Evidencia, bool) {
+	candidate, ok := m.selectedCandidate()
+	if !ok || candidate.CVEID == "" {
+		return voz.Evidencia{}, false
+	}
+	state, hasState := m.contexts[candidate.CVEID]
+	if !hasState && m.opts.Context != nil {
+		state = contextState{hnLoading: true, nvdLoading: true}
+	}
+
+	ev := voz.Evidencia{
+		CVEID:        candidate.CVEID,
+		Severidad:    candidate.Severity,
+		Producto:     candidate.Service,
+		FechaEscaneo: fechaCorta(m.scannedAt),
+		Escucha:      m.ambitoEscucha(candidate.Service, candidate),
+		Afecta:       candidate.Status == "" || strings.EqualFold(candidate.Status, "afecta"),
+		FixedVersion: candidate.FixedVersion,
+
+		KEVFuente:    m.estadoFuente("kev"),
+		KEV:          candidate.KEV,
+		KEVFechaAlta: candidate.KEVDateAdded,
+
+		CSIRTFuente: m.estadoFuente("csirt"),
+		EPSSFuente:  m.estadoFuente("epss"),
+		EPSS:        candidate.EPSS,
+
+		HNFuente:  m.estadoHN(state),
+		NVDFuente: m.estadoNVD(state),
+	}
+
+	for _, source := range m.sources {
+		switch source.Name {
+		case "kev":
+			ev.KEVFecha = fechaCorta(source.UpdatedAt)
+		case "csirt":
+			ev.CSIRTFecha = fechaCorta(source.UpdatedAt)
+		case "epss":
+			ev.EPSSFecha = fechaCorta(source.UpdatedAt)
+		}
+	}
+	if len(candidate.Alerts) > 0 {
+		alert := candidate.Alerts[0]
+		ev.CSIRT = &voz.AlertaCSIRT{
+			Code: alert.Code, Title: alert.Title, Date: alert.Date, URL: alert.URL,
+		}
+	}
+	ev.HNMenciones = len(state.hn.Mentions)
+	ev.HNFecha = fechaCorta(state.hn.UpdatedAt)
+	if ev.HNFecha == "" && len(state.hn.Mentions) > 0 {
+		ev.HNFecha = state.hn.Mentions[0].Date
+	}
+	ev.NVDFecha = fechaCorta(state.nvd.UpdatedAt)
+	ev.ProveedorConocido = state.nvd.VendorAdvisoryKnown
+	ev.Proveedor = state.nvd.VendorAdvisory
+	ev.ProveedorURL = state.nvd.VendorAdvisoryURL
+	if !ev.ProveedorConocido && len(state.nvd.References) > 0 {
+		ev.ProveedorConocido = true
+		for _, ref := range state.nvd.References {
+			for _, tag := range ref.Tags {
+				if strings.EqualFold(strings.TrimSpace(tag), "Vendor Advisory") {
+					ev.Proveedor = true
+					if ev.ProveedorURL == "" {
+						ev.ProveedorURL = ref.URL
+					}
+				}
+			}
+		}
+	}
+	ev.TextoAdvertencia = state.hn.Warning + " " + state.nvd.Warning
+	return ev, true
+}
+
+func etiquetaClave(clave voz.Clave) string {
+	switch clave {
+	case voz.ClaveExpuesto:
+		return "Expuesto en este host"
+	case voz.ClaveActualizacion:
+		return "Actualización disponible"
+	case voz.ClaveKEV:
+		return "En KEV"
+	case voz.ClaveAlertaCSIRT:
+		return "Alerta CSIRT"
+	case voz.ClaveReferenciaProveedor:
+		return "Referencia del proveedor"
+	case voz.ClaveEPSS:
+		return "EPSS"
+	case voz.ClaveMencionHN:
+		return "Mencionado en HN"
+	default:
+		return string(clave)
+	}
+}
+
+func etiquetaEstado(estado voz.Estado) string {
+	switch estado {
+	case voz.Si:
+		return "sí"
+	case voz.No:
+		return "no"
+	case voz.SinDatos:
+		return "sin datos"
+	case voz.DatoAntiguo:
+		return "dato antiguo"
+	default:
+		return string(estado)
+	}
+}
+
+func etiquetaTipo(tipo voz.Tipo) string {
+	return strings.ReplaceAll(string(tipo), "_", " ")
+}
+
+func (m Model) voiceLines(a voz.Afirmacion, width int) []string {
+	label := etiquetaClave(a.Clave)
+	if a.Clave == voz.ClaveEPSS && a.Valor != "" {
+		label = "EPSS " + a.Valor
+	}
+	parts := []string{
+		fmt.Sprintf("• %s: %s", label, etiquetaEstado(a.Estado)),
+		etiquetaTipo(a.Tipo),
+	}
+	if a.Fuente.Nombre != "" {
+		parts = append(parts, a.Fuente.Nombre)
+	}
+	if a.Fuente.Fecha != "" {
+		parts = append(parts, a.Fuente.Fecha)
+	}
+	line := strings.Join(parts, " · ")
+	if a.Valor != "" && a.Clave != voz.ClaveEPSS {
+		detail := a.Valor
+		if a.Clave == voz.ClaveMencionHN {
+			detail += " menciones"
+		}
+		line += " — " + detail
+	}
+	return wrapText(line, width)
+}
+
+// contextLines arma el contenido del panel Contexto con la voz del CVE.
 func (m Model) contextLines(width int) []string {
 	candidate, ok := m.selectedCandidate()
 	if !ok {
@@ -149,18 +373,36 @@ func (m Model) contextLines(width int) []string {
 	if candidate.CVEID == "" {
 		return []string{styleMuted.Render("sin contexto externo")}
 	}
+
+	ev, _ := m.evidenciaSeleccion()
+	interp := voz.Interpretar(ev)
+	title := "Voz del CVE"
+	if ev.HNFuente == voz.Cargando || ev.NVDFuente == voz.Cargando {
+		title += " · consultando…"
+	}
+	lines := []string{styleTitle.Render(title)}
+	for _, afirmacion := range interp.Afirmaciones {
+		lines = append(lines, m.voiceLines(afirmacion, width)...)
+	}
+	if ev.NVDFuente == voz.Cargando {
+		lines = append(lines, wrapText("• Referencia del proveedor: consultando… · oficial · nvd", width)...)
+	}
+	if ev.HNFuente == voz.Cargando {
+		lines = append(lines, wrapText("• Mencionado en HN: consultando… · comunidad · hacker_news", width)...)
+	}
 	if m.opts.Context == nil {
-		return []string{styleMuted.Render("contexto externo no configurado")}
+		lines = append(lines, styleTitle.Render("NVD"), styleMuted.Render("contexto externo no configurado"))
+		return lines
 	}
 
 	state, ok := m.contexts[candidate.CVEID]
 	if !ok {
 		state = contextState{hnLoading: true, nvdLoading: true}
 	}
-	lines := []string{styleTitle.Render("Hacker News")}
-	lines = append(lines, m.hnLines(state, width)...)
 	lines = append(lines, styleTitle.Render("NVD"))
 	lines = append(lines, m.nvdLines(state, width)...)
+	lines = append(lines, styleTitle.Render("Hacker News"))
+	lines = append(lines, m.hnLines(state, width)...)
 	return lines
 }
 

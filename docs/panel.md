@@ -141,10 +141,13 @@ sync falla, se muestra el banner de error con el detalle y el botón vuelve a
 quedar disponible.
 
 Las CVEs nuevas y las existentes sin datos de producto se completan con los
-productos `affected` de su registro CVE 5.x (CIRCL/cve.org) aunque NVD todavía
-no publique CPE; así pueden cruzar contra la watchlist sin esperar el análisis
-de NVD. Las CVEs ya guardadas conservan sus productos CNA cuando una re-sync de
-NVD no trae productos.
+productos `affected` de su registro CVE 5.x aunque NVD todavía no publique CPE;
+así pueden cruzar contra la watchlist sin esperar el análisis de NVD. Esa
+consulta usa la API oficial de CVE.org (`CNA_BASE_URL`) con concurrencia acotada
+y un presupuesto derivado de `CVE_SOURCE_TIMEOUT`: una ola por cada 8 CVEs más
+una de holgura. Si se agota, la sync persiste lo obtenido y las CVEs restantes
+se completan en corridas posteriores. Las CVEs ya guardadas conservan sus
+productos CNA cuando una re-sync de NVD no trae productos.
 
 ## Rutas
 

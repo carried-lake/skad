@@ -230,8 +230,11 @@ func TestLoadSinCacheSinRedDevuelveError(t *testing.T) {
 	if !strings.Contains(err.Error(), SourceKEV) || !strings.Contains(err.Error(), SourceEPSS) {
 		t.Fatalf("error = %v", err)
 	}
-	if len(result.Sources) != 0 {
-		t.Fatalf("no debe declarar fuentes cargadas: %+v", result.Sources)
+	if len(result.Sources) != 2 {
+		t.Fatalf("debe declarar las dos fuentes caídas: %+v", result.Sources)
+	}
+	if estadoFuente(result, SourceKEV) != "caida" || estadoFuente(result, SourceEPSS) != "caida" {
+		t.Fatalf("fuentes = %+v", result.Sources)
 	}
 }
 
@@ -247,7 +250,7 @@ func TestLoadFormatoInesperadoDevuelveError(t *testing.T) {
 	if !strings.Contains(err.Error(), "formato inesperado") {
 		t.Fatalf("error = %v", err)
 	}
-	if len(result.Sources) != 1 || result.Sources[0].Name != SourceEPSS {
+	if len(result.Sources) != 2 || estadoFuente(result, SourceKEV) != "caida" || result.Sources[1].Name != SourceEPSS || estadoFuente(result, SourceEPSS) != "vigente" {
 		t.Fatalf("fuentes = %+v", result.Sources)
 	}
 }
@@ -307,4 +310,73 @@ func mustRead(t *testing.T, path string) []byte {
 		t.Fatalf("leer %s: %v", path, err)
 	}
 	return raw
+}
+
+func estadoFuente(result *Result, name string) string {
+	for _, source := range result.Sources {
+		if source.Name == name {
+			return source.State
+		}
+	}
+	return ""
+}
+
+func TestEstadoFuenteEstructurado(t *testing.T) {
+	t0 := time.Date(2026, 12, 4, 8, 0, 0, 0, time.UTC)
+	payloads := map[string][]byte{
+		"kev":  mustRead(t, demoPath(t, "kev.json")),
+		"epss": mustRead(t, demoPath(t, "epss.csv")),
+	}
+	t.Run("descarga vigente", func(t *testing.T) {
+		result, err := newNetworkEnricher(newFakeCache(), &fakeDownloader{payloads: payloads}, t0).
+			Load(context.Background(), []string{"CVE-2024-38475"})
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if estadoFuente(result, SourceKEV) != "vigente" || estadoFuente(result, SourceEPSS) != "vigente" {
+			t.Fatalf("fuentes = %+v", result.Sources)
+		}
+	})
+	t.Run("caché vigente", func(t *testing.T) {
+		cache := newFakeCache()
+		downloader := &fakeDownloader{payloads: payloads}
+		if _, err := newNetworkEnricher(cache, downloader, t0).Load(context.Background(), nil); err != nil {
+			t.Fatalf("primera: %v", err)
+		}
+		result, err := newNetworkEnricher(cache, downloader, t0.Add(time.Hour)).Load(context.Background(), nil)
+		if err != nil {
+			t.Fatalf("segunda: %v", err)
+		}
+		if estadoFuente(result, SourceKEV) != "vigente" || estadoFuente(result, SourceEPSS) != "vigente" {
+			t.Fatalf("fuentes = %+v", result.Sources)
+		}
+	})
+	t.Run("respaldo", func(t *testing.T) {
+		cache := newFakeCache()
+		downloader := &fakeDownloader{payloads: payloads}
+		if _, err := newNetworkEnricher(cache, downloader, t0).Load(context.Background(), nil); err != nil {
+			t.Fatalf("primera: %v", err)
+		}
+		downloader.fail = true
+		result, err := newNetworkEnricher(cache, downloader, t0.Add(25*time.Hour)).Load(context.Background(), nil)
+		if err != nil {
+			t.Fatalf("respaldo: %v", err)
+		}
+		if estadoFuente(result, SourceKEV) != "respaldo" || estadoFuente(result, SourceEPSS) != "respaldo" {
+			t.Fatalf("fuentes = %+v", result.Sources)
+		}
+	})
+	t.Run("caida", func(t *testing.T) {
+		result, err := newNetworkEnricher(newFakeCache(), &fakeDownloader{fail: true}, t0).
+			Load(context.Background(), []string{"CVE-2024-38475"})
+		if err == nil {
+			t.Fatal("esperaba error sin red y sin caché")
+		}
+		if len(result.Sources) != 2 {
+			t.Fatalf("fuentes = %+v", result.Sources)
+		}
+		if estadoFuente(result, SourceKEV) != "caida" || estadoFuente(result, SourceEPSS) != "caida" {
+			t.Fatalf("fuentes = %+v", result.Sources)
+		}
+	})
 }

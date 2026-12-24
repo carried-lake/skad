@@ -21,10 +21,10 @@ Fuentes: MSRC 2026-12-06
 ╰──────────────────────────────────────────────────────╯╰──────────────────────────────────────────╯
 ╭──────────────────────────────────────────────────────╮╭──────────────────────────────────────────╮
 │  Solución · windows/registry · host                  ││  Noticias                                │
-│ Aplicar la actualización KB5000001 en windows.       ││ contexto externo no configurado          │
-│ 1. Instala la actualización acumulativa KB5000001    ││                                          │
-│    desde Windows Update.                             ││                                          │
-│ 2. Confirma el build instalado y reinicia el equipo. ││                                          │
-│ 3. Volvé a escanear con r para confirmar que la CVE  ││                                          │
+│ Aplicar la actualización KB5000001 en windows.       ││ Voz del CVE                              │
+│ 1. Instala la actualización acumulativa KB5000001    ││ • Expuesto en este host: sí · hecho      │
+│    desde Windows Update.                             ││ local · ultimo_escaneo · 2026-12-06 —    │
+│ 2. Confirma el build instalado y reinicia el equipo. ││ todas                                    │
+│ 3. Volvé a escanear con r para confirmar que la CVE  ││ • Actualización disponible: sí · hecho · │
 ╰──────────────────────────────────────────────────────╯╰──────────────────────────────────────────╯
 [j/k] mover  [tab] panel  [enter] abrir  [s] severidad  [?] ayuda  [q] salir                        

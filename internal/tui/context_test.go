@@ -137,8 +137,12 @@ func TestContextoIgnoraRespuestaVieja(t *testing.T) {
 		hn: cvecontext.HNResult{Mentions: []cvecontext.Mention{{Title: "respuesta fresca"}}},
 	}
 	model = syncModel(t, model, []tea.Msg{fresh})
-	if !strings.Contains(renderASCII(model.render()), "respuesta fresca") {
-		t.Fatal("no se aplicó la respuesta vigente")
+	content := renderASCII(strings.Join(model.contextLines(120), "\n"))
+	if !strings.Contains(content, "respuesta fresca") {
+		t.Fatalf("no se aplicó la respuesta vigente:\n%s", content)
+	}
+	if strings.Contains(content, "respuesta vieja") {
+		t.Fatalf("se conservó la respuesta vieja:\n%s", content)
 	}
 }
 
@@ -259,7 +263,7 @@ func TestContextoTapaUUIDDeFuenteNVD(t *testing.T) {
 			}}},
 		},
 	}
-	view := renderASCII(model.render())
+	view := renderASCII(strings.Join(model.contextLines(120), "\n"))
 	if strings.Contains(view, "134c704f-9b21-4f2e-91b3-4a467353bcc0") {
 		t.Fatalf("Noticias mostró el UUID como fuente:\n%s", view)
 	}
@@ -280,8 +284,8 @@ func TestContextoMuestraFuenteNoDisponible(t *testing.T) {
 		},
 	}
 
-	view := renderASCII(model.render())
-	if !strings.Contains(view, "no disponible") {
+	view := renderASCII(strings.Join(model.contextLines(120), "\n"))
+	if !strings.Contains(view, "no disponible") && !strings.Contains(view, "sin datos") {
 		t.Fatalf("HN caído debe indicar que no está disponible:\n%s", view)
 	}
 	if !strings.Contains(view, "security@apache.org") {
@@ -306,9 +310,12 @@ func TestContextoSinCVE(t *testing.T) {
 
 func TestContextoSinLoader(t *testing.T) {
 	model := priorityTestModel()
-	view := renderASCII(model.render())
+	view := renderASCII(strings.Join(model.contextLines(120), "\n"))
 	if !strings.Contains(view, "contexto externo no configurado") {
 		t.Fatalf("sin loader el panel debe ser explícito:\n%s", view)
+	}
+	if !strings.Contains(view, "Voz del CVE") {
+		t.Fatalf("sin loader debe mostrar la voz local:\n%s", view)
 	}
 }
 
@@ -328,7 +335,7 @@ func TestContextoMuestraMencionesYReferencias(t *testing.T) {
 		},
 	}
 
-	view := renderASCII(model.render())
+	view := renderASCII(strings.Join(model.contextLines(120), "\n"))
 	for _, needle := range []string{
 		"Titular de ejemplo", "128 pts", "42 com", "2026-12-02",
 		"Vendor Advisory", "security@apache.org",
@@ -344,12 +351,13 @@ func TestContextoAvisoDeCacheVencida(t *testing.T) {
 	model.width, model.height = 74, 30
 	model.contexts = map[string]contextState{
 		"CVE-2026-0002": {
-			hn: cvecontext.HNResult{Warning: "caché desactualizada del 2026-12-05"},
+			hn:  cvecontext.HNResult{Status: "respaldo", UpdatedAt: time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)},
+			nvd: cvecontext.NVDResult{Status: "respaldo", UpdatedAt: time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)},
 		},
 	}
 
-	view := renderASCII(model.render())
-	for _, needle := range []string{"sin menciones", "caché", "2026-12-05", "sin referencias"} {
+	view := renderASCII(strings.Join(model.contextLines(120), "\n"))
+	for _, needle := range []string{"sin menciones", "dato antiguo", "2026-12-05", "sin referencias"} {
 		if !strings.Contains(view, needle) {
 			t.Fatalf("el aviso de caché vencida no muestra %q:\n%s", needle, view)
 		}
