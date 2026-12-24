@@ -49,7 +49,7 @@ func TestIntegracionPanelHallazgosV3(t *testing.T) {
 		t.Fatalf("ingesta v3: %v", err)
 	}
 
-	panel := NewPanelHandler(store, nil, time.UTC, nil)
+	panel := NewPanelHandler(store, nil, time.UTC, nil, 0)
 	detalle := requestMaquina(panel, host)
 	if detalle.Code != http.StatusOK {
 		t.Fatalf("detalle v3 status = %d: %s", detalle.Code, detalle.Body.String())

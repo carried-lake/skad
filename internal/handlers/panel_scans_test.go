@@ -124,3 +124,33 @@ func TestPanelFrescuraPorHost(t *testing.T) {
 		t.Fatalf("falta el estado sin escaneos: %s", rec.Body.String())
 	}
 }
+
+func TestPanelEscaneosUltimoContacto(t *testing.T) {
+	ahora := time.Now()
+	store := &fakePanelStore{
+		matches: watchlist.MatchResult{Total: 0},
+		scans: []ingest.ScanSummary{{
+			Host: "ci-caida", ScannedAt: ahora.Add(-30 * time.Hour),
+			ReceivedAt:      ahora.Add(-30 * time.Hour),
+			LastSeen:        ahora.Add(-30 * time.Hour),
+			ContractVersion: 3,
+		}},
+		sources: map[string][]ingest.Source{},
+	}
+	rec := httptest.NewRecorder()
+	nuevoPanelTest(store, &fakePanelSyncer{}).Home(rec,
+		httptest.NewRequest(http.MethodGet, "/", nil))
+	cuerpo := rec.Body.String()
+	if !strings.Contains(cuerpo, "Sin reportar hace 1 días") {
+		t.Fatalf("falta marca de sin reportar en Escaneos: %s", cuerpo)
+	}
+
+	store.scans[0].LastSeen = ahora.Add(-5 * time.Minute)
+	rec = httptest.NewRecorder()
+	nuevoPanelTest(store, &fakePanelSyncer{}).Home(rec,
+		httptest.NewRequest(http.MethodGet, "/", nil))
+	cuerpo = rec.Body.String()
+	if !strings.Contains(cuerpo, "Reportó hace 5 min") || strings.Contains(cuerpo, "Sin reportar") {
+		t.Fatalf("contacto reciente mal mostrado: %s", cuerpo)
+	}
+}

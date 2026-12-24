@@ -23,6 +23,7 @@ type Config struct {
 	PanelEnabled      bool
 	PanelCookieSecure bool
 	PanelSince        *time.Time
+	HostStaleAfter    time.Duration
 	Timezone          *time.Location
 	HNMaxItems        int
 	HNWorkers         int
@@ -95,6 +96,10 @@ func LoadOptional() (*Config, error) {
 	if err != nil {
 		errs = append(errs, err)
 	}
+	hostStaleAfter, err := getEnvDuration("HOST_STALE_AFTER", 24*time.Hour)
+	if err != nil {
+		errs = append(errs, err)
+	}
 
 	sourceTimeout, err := getEnvDuration("CVE_SOURCE_TIMEOUT", 20*time.Second)
 	if err != nil {
@@ -113,6 +118,7 @@ func LoadOptional() (*Config, error) {
 		PanelEnabled:      panelEnabled,
 		PanelCookieSecure: panelCookieSecure,
 		PanelSince:        panelSince,
+		HostStaleAfter:    hostStaleAfter,
 		Timezone:          timezone,
 		HNMaxItems:        hnMaxItems,
 		HNWorkers:         hnWorkers,
@@ -188,6 +194,10 @@ func (c *Config) validate() error {
 	if c.PanelEnabled && strings.TrimSpace(c.APIKey) == "" {
 		errs = append(errs, errors.New(
 			"config: PANEL_ENABLED=true exige API_KEY no vacía: sin credencial el panel quedaría abierto"))
+	}
+	if c.HostStaleAfter <= 0 {
+		errs = append(errs, fmt.Errorf(
+			"config: HOST_STALE_AFTER debe ser una duración positiva, recibido %s", c.HostStaleAfter))
 	}
 
 	for _, item := range []struct {

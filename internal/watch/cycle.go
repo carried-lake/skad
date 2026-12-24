@@ -26,7 +26,7 @@ type Deps struct {
 	Host          string
 	MaxDeliveries int
 	SummaryHour   int
-	Push          func(context.Context, *inventory.Bundle) error
+	Push          func(context.Context, *inventory.Bundle, map[string]store.TriageEntry) error
 }
 
 // Result resume lo que hizo un ciclo.
@@ -98,7 +98,7 @@ func RunCycle(ctx context.Context, deps Deps) (Result, error) {
 		return result, err
 	}
 	if deps.Push != nil {
-		if err := deps.Push(ctx, bundle); err != nil {
+		if err := deps.Push(ctx, bundle, states); err != nil {
 			result.PushErr = err
 		}
 	}

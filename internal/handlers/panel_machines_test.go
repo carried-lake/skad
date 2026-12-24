@@ -267,3 +267,82 @@ func TestPanelMaquinasNav(t *testing.T) {
 		t.Fatalf("nav de máquinas incorrecta: %s", cuerpo)
 	}
 }
+
+func TestPanelMaquinasResumenExposicionYActuar(t *testing.T) {
+	ahora := time.Now()
+	store := &fakePanelStore{
+		scans: []ingest.ScanSummary{{
+			Host: "ci-web-01", ScannedAt: ahora, ContractVersion: 3,
+			LastSeen: ahora,
+		}},
+		hallazgosPorHost: map[string][]ingest.Finding{
+			"ci-web-01": {
+				{Key: "c1", Kind: "cve", CVEID: "CVE-1", Service: "apache2",
+					Version: "1", Severity: "CRÍTICA", Priority: "actuar", Evidence: "e"},
+				{Key: "e1", Kind: "telnet", Service: "tcp/23",
+					Severity: "media", Priority: "revisar", Evidence: "e"},
+				{Key: "e2", Kind: "all-interfaces", Service: "nginx",
+					Severity: "ALTA", Priority: "actuar", Evidence: "e"},
+			},
+		},
+	}
+	rec := httptest.NewRecorder()
+	nuevoPanelTest(store, &fakePanelSyncer{}).Maquinas(rec,
+		httptest.NewRequest(http.MethodGet, "/maquinas", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	cuerpo := rec.Body.String()
+	if !strings.Contains(cuerpo, "3 hallazgos · 1 crítica · 1 alta · 2 exposición · 2 en actuar") {
+		t.Fatalf("falta resumen enriquecido: %s", cuerpo)
+	}
+}
+
+func TestPanelMaquinasUltimoContactoYSinReportar(t *testing.T) {
+	ahora := time.Now()
+	store := &fakePanelStore{
+		scans: []ingest.ScanSummary{
+			{
+				Host: "ci-caida", ScannedAt: ahora.Add(-72 * time.Hour),
+				ReceivedAt:      ahora.Add(-72 * time.Hour),
+				LastSeen:        ahora.Add(-50 * time.Hour),
+				ContractVersion: 3,
+			},
+			{
+				Host: "ci-viva", ScannedAt: ahora.Add(-72 * time.Hour),
+				ReceivedAt:      ahora.Add(-72 * time.Hour),
+				LastSeen:        ahora.Add(-time.Hour),
+				ContractVersion: 3,
+			},
+		},
+		hallazgosPorHost: map[string][]ingest.Finding{
+			"ci-caida": {}, "ci-viva": {},
+		},
+	}
+	rec := httptest.NewRecorder()
+	nuevoPanelTest(store, &fakePanelSyncer{}).Maquinas(rec,
+		httptest.NewRequest(http.MethodGet, "/maquinas", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	cuerpo := rec.Body.String()
+	if !strings.Contains(cuerpo, "Sin reportar hace 2 días") {
+		t.Fatalf("falta marca de host sin reportar: %s", cuerpo)
+	}
+	if !strings.Contains(cuerpo, "Reportó hace 1 h") {
+		t.Fatalf("falta contacto reciente: %s", cuerpo)
+	}
+	if !strings.Contains(cuerpo, "ci-caida") || !strings.Contains(cuerpo, "hace 3 días") {
+		t.Fatalf("el host sin reportar debe seguir visible con su último escaneo: %s", cuerpo)
+	}
+	if strings.Count(cuerpo, "Sin reportar") != 1 {
+		t.Fatalf("solo ci-caida debe marcarse sin reportar: %s", cuerpo)
+	}
+
+	panel := NewPanelHandler(store, &fakePanelSyncer{}, time.UTC, nil, 72*time.Hour)
+	rec = httptest.NewRecorder()
+	panel.Maquinas(rec, httptest.NewRequest(http.MethodGet, "/maquinas", nil))
+	if strings.Contains(rec.Body.String(), "Sin reportar") {
+		t.Fatalf("con umbral 72h no debía marcar sin reportar: %s", rec.Body.String())
+	}
+}

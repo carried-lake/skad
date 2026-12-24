@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/fabian/skad/internal/ingest"
+	"github.com/fabian/skad/internal/triage"
 	"github.com/fabian/skad/internal/watchlist"
 )
 
@@ -560,5 +561,191 @@ func TestPanelMaquinaErrorStore(t *testing.T) {
 	rec = requestMaquina(nuevoPanelTest(store, &fakePanelSyncer{}), "ci-web-01")
 	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "fuentes caídas") {
 		t.Fatalf("error de fuentes: status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestPanelMaquinaV3EnriquecidaYExposicion(t *testing.T) {
+	epss := 0.91
+	percentile := 0.98
+	store := &fakePanelStore{
+		maquinaDetalles: map[string]ingest.ScanDetail{
+			"ci-web-01": {
+				ScanSummary: ingest.ScanSummary{
+					Host: "ci-web-01", ScannedAt: time.Now(), ContractVersion: 3,
+				},
+			},
+		},
+		hallazgosPorHost: map[string][]ingest.Finding{
+			"ci-web-01": {
+				{
+					Key: "cve:CVE-2026-0001:apache2", Kind: "cve",
+					CVEID: "CVE-2026-0001", Service: "apache2",
+					Version: "2.4.62-1", FixedVersion: "2.4.66-1",
+					Severity: "ALTA", Evidence: "escucha en 0.0.0.0:80",
+					Priority: "actuar", Exposed: true, KEV: true,
+					KEVDateAdded: "2026-01-15", EPSS: &epss, EPSSPercentile: &percentile,
+				},
+				{
+					Key: "exposure:telnet:tcp/23", Kind: "telnet",
+					Service: "tcp/23", Severity: "media",
+					Evidence: "ss: 0.0.0.0:23 (todas)", Priority: "revisar",
+				},
+			},
+		},
+	}
+	rec := requestMaquina(nuevoPanelTest(store, &fakePanelSyncer{}), "ci-web-01")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	cuerpo := rec.Body.String()
+	for _, texto := range []string{
+		"KEV 2026-01-15", "0.91", "Actuar", "Revisar",
+		"Telnet", "ss: 0.0.0.0:23 (todas)", "2 hallazgos · 0 críticas · 1 alta · 1 exposición · 1 en actuar",
+		`scope="col">KEV`, `scope="col">EPSS`, `scope="col">Prioridad`,
+	} {
+		if !strings.Contains(cuerpo, texto) {
+			t.Fatalf("falta %q en el detalle enriquecido: %s", texto, cuerpo)
+		}
+	}
+	// La fila de exposición no inventa CVE ni versión.
+	re := regexp.MustCompile(`(?s)<th scope="row">—</th>\s*<td>Telnet</td>.*?</tr>`)
+	if !re.MatchString(cuerpo) {
+		t.Fatalf("la fila de exposición no muestra — en CVE/versión: %s", cuerpo)
+	}
+	if store.triageHits != 1 || store.triageHost != "ci-web-01" {
+		t.Fatalf("triage consultado = %d/%q", store.triageHits, store.triageHost)
+	}
+}
+
+func TestPanelMaquinaV3CamposNuevosAusentes(t *testing.T) {
+	store := &fakePanelStore{
+		maquinaDetalles: map[string]ingest.ScanDetail{
+			"ci-web-01": {
+				ScanSummary: ingest.ScanSummary{
+					Host: "ci-web-01", ScannedAt: time.Now(), ContractVersion: 3,
+				},
+			},
+		},
+		hallazgosPorHost: map[string][]ingest.Finding{
+			"ci-web-01": {{
+				Key: "cve:CVE-9:nginx", CVEID: "CVE-9", Service: "nginx",
+				Version: "1.0", Severity: "MEDIA", Evidence: "e",
+			}},
+		},
+	}
+	rec := requestMaquina(nuevoPanelTest(store, &fakePanelSyncer{}), "ci-web-01")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	cuerpo := rec.Body.String()
+	for _, texto := range []string{
+		`scope="col">KEV`, `scope="col">EPSS`, `scope="col">Prioridad`,
+		`<td>—</td>`, "CVE",
+	} {
+		if !strings.Contains(cuerpo, texto) {
+			t.Fatalf("falta %q con campos ausentes: %s", texto, cuerpo)
+		}
+	}
+	if strings.Contains(cuerpo, "KEV 0") || strings.Contains(cuerpo, "NaN") {
+		t.Fatalf("no debe inventar métricas: %s", cuerpo)
+	}
+}
+
+func TestPanelMaquinaV3TriageSoloLectura(t *testing.T) {
+	store := &fakePanelStore{
+		maquinaDetalles: map[string]ingest.ScanDetail{
+			"ci-web-01": {
+				ScanSummary: ingest.ScanSummary{
+					Host: "ci-web-01", ScannedAt: time.Now(), ContractVersion: 3,
+				},
+			},
+		},
+		hallazgosPorHost: map[string][]ingest.Finding{
+			"ci-web-01": {
+				{Key: "k1", CVEID: "CVE-1", Service: "apache2", Version: "1",
+					Severity: "ALTA", Evidence: "e1"},
+				{Key: "k2", CVEID: "CVE-2", Service: "nginx", Version: "2",
+					Severity: "MEDIA", Evidence: "e2"},
+			},
+		},
+		triagePorHost: map[string]map[string]triage.Entry{
+			"ci-web-01": {
+				"k1": {Key: "k1", State: triage.RiesgoAceptado, Note: "red interna"},
+			},
+		},
+	}
+	rec := requestMaquina(nuevoPanelTest(store, &fakePanelSyncer{}), "ci-web-01")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	cuerpo := rec.Body.String()
+	for _, texto := range []string{"RIESGO ACEPTADO", "red interna", "NUEVO", `scope="col">Triage`} {
+		if !strings.Contains(cuerpo, texto) {
+			t.Fatalf("falta %q en el triage: %s", texto, cuerpo)
+		}
+	}
+	for _, prohibido := range []string{`action="/triage"`, `href="/triage`, `name="triage`, `name="state"`} {
+		if strings.Contains(cuerpo, prohibido) {
+			t.Fatalf("el detalle expone control de escritura de triage %q: %s", prohibido, cuerpo)
+		}
+	}
+}
+
+func TestPanelMaquinaV3ErrorTriage(t *testing.T) {
+	store := &fakePanelStore{
+		maquinaDetalles: map[string]ingest.ScanDetail{
+			"ci-web-01": {
+				ScanSummary: ingest.ScanSummary{
+					Host: "ci-web-01", ScannedAt: time.Now(), ContractVersion: 3,
+				},
+			},
+		},
+		hallazgosPorHost: map[string][]ingest.Finding{
+			"ci-web-01": {{Key: "k", CVEID: "CVE-1", Service: "a", Version: "1",
+				Severity: "ALTA", Evidence: "e"}},
+		},
+		triageErr: errors.New("triage caído"),
+	}
+	rec := requestMaquina(nuevoPanelTest(store, &fakePanelSyncer{}), "ci-web-01")
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, quiero 500", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "triage caído") {
+		t.Fatalf("falta detalle de error: %s", rec.Body.String())
+	}
+}
+
+func TestPanelMaquinaUltimoContactoYSinReportar(t *testing.T) {
+	ahora := time.Now()
+	store := &fakePanelStore{
+		maquinaDetalles: map[string]ingest.ScanDetail{
+			"ci-caida": {
+				ScanSummary: ingest.ScanSummary{
+					Host: "ci-caida", ScannedAt: ahora.Add(-50 * time.Hour),
+					ReceivedAt: ahora.Add(-50 * time.Hour),
+					LastSeen:   ahora.Add(-30 * time.Hour),
+				},
+			},
+			"ci-viva": {
+				ScanSummary: ingest.ScanSummary{
+					Host: "ci-viva", ScannedAt: ahora.Add(-72 * time.Hour),
+					ReceivedAt: ahora.Add(-72 * time.Hour),
+					LastSeen:   ahora.Add(-time.Hour),
+				},
+			},
+		},
+	}
+	rec := requestMaquina(nuevoPanelTest(store, &fakePanelSyncer{}), "ci-caida")
+	cuerpo := rec.Body.String()
+	if !strings.Contains(cuerpo, "Sin reportar hace 1 días") {
+		t.Fatalf("falta sin reportar en detalle: %s", cuerpo)
+	}
+	rec = requestMaquina(nuevoPanelTest(store, &fakePanelSyncer{}), "ci-viva")
+	cuerpo = rec.Body.String()
+	if !strings.Contains(cuerpo, "Reportó hace 1 h") || strings.Contains(cuerpo, "Sin reportar") {
+		t.Fatalf("contacto reciente con escaneo viejo mal mostrado: %s", cuerpo)
+	}
+	if !strings.Contains(cuerpo, "hace 3 días") {
+		t.Fatalf("debe conservar la fecha del último escaneo viejo: %s", cuerpo)
 	}
 }

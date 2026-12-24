@@ -969,3 +969,13 @@ details > summary::-webkit-details-marker { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .rise { animation: none; }
 }
+
+.contacto { color: var(--fg-muted); font-size: 13px; }
+.contacto.sin-reportar { color: var(--danger); }
+.triage-nota {
+  display: inline-block;
+  margin-left: 6px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

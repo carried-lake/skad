@@ -4,46 +4,61 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"regexp"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/fabian/skad/internal/triage"
 	"github.com/fabian/skad/internal/watchlist"
 )
 
 const (
-	maxHostLen          = 253
-	maxAgentLen         = 253
-	maxServiceLen       = 200
-	maxOSFieldLen       = 200
-	maxFindingKeyLen    = 200
-	maxFindingCVEIDLen  = 128
-	maxFindingVersion   = 200
-	maxFindingFixed     = 200
-	maxFindingSeverity  = 32
-	maxFindingEvidence  = 500
-	maxFindingSourceLen = 100
+	maxHostLen            = 253
+	maxAgentLen           = 253
+	maxServiceLen         = 200
+	maxOSFieldLen         = 200
+	maxFindingKeyLen      = 200
+	maxFindingCVEIDLen    = 128
+	maxFindingVersion     = 200
+	maxFindingFixed       = 200
+	maxFindingSeverity    = 32
+	maxFindingEvidence    = 500
+	maxFindingSourceLen   = 100
+	maxFindingKindLen     = 32
+	maxFindingPriorityLen = 16
+	maxFindingKEVDateLen  = 32
+	maxTriageKeyLen       = 200
+	maxTriageNoteLen      = 1000
 )
 
 var hostPattern = regexp.MustCompile(`^[a-z0-9._-]{1,253}$`)
 
+type wireTriageEntry struct {
+	Key       string `json:"key"`
+	State     string `json:"state"`
+	Note      string `json:"note"`
+	UpdatedAt string `json:"updated_at"`
+}
+
 type wirePayload struct {
-	ContractVersion int        `json:"contract_version"`
-	Host            string     `json:"host"`
-	AgentID         string     `json:"agent_id"`
-	ScannedAt       string     `json:"scanned_at"`
-	Services        []Service  `json:"services"`
-	Sources         []Source   `json:"sources"`
-	Findings        *[]Finding `json:"findings"`
-	Distro          string     `json:"distro"`
-	OSName          string     `json:"os_name"`
-	OSVersion       string     `json:"os_version"`
-	OSBuild         string     `json:"os_build"`
-	OSArchitecture  string     `json:"os_architecture"`
-	PackageBackend  string     `json:"package_backend"`
-	PackageSource   string     `json:"package_source"`
+	ContractVersion int                `json:"contract_version"`
+	Host            string             `json:"host"`
+	AgentID         string             `json:"agent_id"`
+	ScannedAt       string             `json:"scanned_at"`
+	Services        []Service          `json:"services"`
+	Sources         []Source           `json:"sources"`
+	Findings        *[]Finding         `json:"findings"`
+	Triage          *[]wireTriageEntry `json:"triage"`
+	Distro          string             `json:"distro"`
+	OSName          string             `json:"os_name"`
+	OSVersion       string             `json:"os_version"`
+	OSBuild         string             `json:"os_build"`
+	OSArchitecture  string             `json:"os_architecture"`
+	PackageBackend  string             `json:"package_backend"`
+	PackageSource   string             `json:"package_source"`
 }
 
 // Decode valida el JSON del escáner y lo devuelve normalizado.
@@ -77,11 +92,16 @@ func Decode(r io.Reader) (Payload, error) {
 		return Payload{}, err
 	}
 	hallazgos := make([]Finding, 0)
+	var triageEntries *[]triage.Entry
 	if raw.ContractVersion == 3 {
 		if raw.Findings == nil {
 			return Payload{}, fmt.Errorf("%w: findings es obligatorio en v3", ErrHallazgoInvalido)
 		}
 		hallazgos, err = validarHallazgos(*raw.Findings)
+		if err != nil {
+			return Payload{}, err
+		}
+		triageEntries, err = validarTriage(raw.Triage)
 		if err != nil {
 			return Payload{}, err
 		}
@@ -95,6 +115,7 @@ func Decode(r io.Reader) (Payload, error) {
 		Services:        servicios,
 		Sources:         raw.Sources,
 		Findings:        hallazgos,
+		Triage:          triageEntries,
 		Distro:          metadatos.Distro,
 		OSName:          metadatos.OSName,
 		OSVersion:       metadatos.OSVersion,
@@ -179,7 +200,12 @@ func validarHallazgo(raw Finding) (Finding, error) {
 	if err != nil {
 		return Finding{}, err
 	}
-	cveID, err := textoHallazgo("cve_id", raw.CVEID, maxFindingCVEIDLen, true)
+	kind, err := validarKindHallazgo(raw.Kind)
+	if err != nil {
+		return Finding{}, err
+	}
+	esExposicion := kind != "cve"
+	cveID, err := textoHallazgo("cve_id", raw.CVEID, maxFindingCVEIDLen, !esExposicion)
 	if err != nil {
 		return Finding{}, err
 	}
@@ -191,7 +217,7 @@ func validarHallazgo(raw Finding) (Finding, error) {
 	if !nombreServicioValido(service) {
 		return Finding{}, fmt.Errorf("%w: service %q inválido", ErrHallazgoInvalido, raw.Service)
 	}
-	version, err := textoHallazgo("version", raw.Version, maxFindingVersion, true)
+	version, err := textoHallazgo("version", raw.Version, maxFindingVersion, !esExposicion)
 	if err != nil {
 		return Finding{}, err
 	}
@@ -211,16 +237,142 @@ func validarHallazgo(raw Finding) (Finding, error) {
 	if err != nil {
 		return Finding{}, err
 	}
+	priority, err := validarPriorityHallazgo(raw.Priority)
+	if err != nil {
+		return Finding{}, err
+	}
+	kevAdded, err := textoHallazgo("kev_added", raw.KEVDateAdded, maxFindingKEVDateLen, false)
+	if err != nil {
+		return Finding{}, err
+	}
+	epss, err := validarProbabilidad("epss", raw.EPSS)
+	if err != nil {
+		return Finding{}, err
+	}
+	epssPercentile, err := validarProbabilidad("epss_percentile", raw.EPSSPercentile)
+	if err != nil {
+		return Finding{}, err
+	}
 	return Finding{
-		Key:          key,
-		CVEID:        cveID,
-		Service:      service,
-		Version:      version,
-		FixedVersion: fixed,
-		Severity:     severity,
-		Evidence:     evidence,
-		Source:       source,
+		Key:            key,
+		Kind:           kind,
+		CVEID:          cveID,
+		Service:        service,
+		Version:        version,
+		FixedVersion:   fixed,
+		Severity:       severity,
+		Evidence:       evidence,
+		Source:         source,
+		Priority:       priority,
+		Exposed:        raw.Exposed,
+		KEV:            raw.KEV,
+		KEVDateAdded:   kevAdded,
+		EPSS:           epss,
+		EPSSPercentile: epssPercentile,
 	}, nil
+}
+
+func validarKindHallazgo(raw string) (string, error) {
+	valor := strings.ToLower(strings.TrimSpace(raw))
+	if valor == "" {
+		return "cve", nil
+	}
+	if utf8.RuneCountInString(valor) > maxFindingKindLen ||
+		strings.IndexFunc(valor, unicode.IsControl) >= 0 {
+		return "", fmt.Errorf("%w: kind inválido", ErrHallazgoInvalido)
+	}
+	switch valor {
+	case "cve", "telnet", "ssh-unused", "all-interfaces":
+		return valor, nil
+	default:
+		return "", fmt.Errorf("%w: kind %q inválido", ErrHallazgoInvalido, raw)
+	}
+}
+
+func validarPriorityHallazgo(raw string) (string, error) {
+	valor := strings.ToLower(strings.TrimSpace(raw))
+	if valor == "" {
+		return "", nil
+	}
+	if utf8.RuneCountInString(valor) > maxFindingPriorityLen ||
+		strings.IndexFunc(valor, unicode.IsControl) >= 0 {
+		return "", fmt.Errorf("%w: priority inválido", ErrHallazgoInvalido)
+	}
+	switch valor {
+	case "actuar", "revisar":
+		return valor, nil
+	default:
+		return "", fmt.Errorf("%w: priority %q inválido", ErrHallazgoInvalido, raw)
+	}
+}
+
+func validarProbabilidad(campo string, raw *float64) (*float64, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	valor := *raw
+	if math.IsNaN(valor) || math.IsInf(valor, 0) || valor < 0 || valor > 1 {
+		return nil, fmt.Errorf("%w: %s fuera de rango [0,1]", ErrHallazgoInvalido, campo)
+	}
+	return &valor, nil
+}
+
+func validarTriage(raw *[]wireTriageEntry) (*[]triage.Entry, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	entries := make([]triage.Entry, 0, len(*raw))
+	vistos := make(map[string]bool, len(*raw))
+	for _, item := range *raw {
+		key := strings.TrimSpace(item.Key)
+		if key == "" {
+			return nil, fmt.Errorf("%w: key obligatoria", ErrTriageInvalido)
+		}
+		if utf8.RuneCountInString(key) > maxTriageKeyLen ||
+			strings.IndexFunc(key, unicode.IsControl) >= 0 {
+			return nil, fmt.Errorf("%w: key inválida", ErrTriageInvalido)
+		}
+		if vistos[key] {
+			return nil, fmt.Errorf("%w: key duplicada %q", ErrTriageInvalido, key)
+		}
+		vistos[key] = true
+		state, err := triage.Parse(item.State)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrTriageInvalido, err)
+		}
+		note, err := textoNotaTriage(item.Note)
+		if err != nil {
+			return nil, err
+		}
+		updatedRaw := strings.TrimSpace(item.UpdatedAt)
+		if updatedRaw == "" {
+			return nil, fmt.Errorf("%w: updated_at obligatorio", ErrTriageInvalido)
+		}
+		updated, err := time.Parse(time.RFC3339, updatedRaw)
+		if err != nil {
+			return nil, fmt.Errorf("%w: updated_at inválido", ErrTriageInvalido)
+		}
+		entries = append(entries, triage.Entry{
+			Key:       key,
+			State:     state,
+			Note:      note,
+			UpdatedAt: updated.UTC(),
+		})
+	}
+	return &entries, nil
+}
+
+func textoNotaTriage(raw string) (string, error) {
+	note := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(note) > maxTriageNoteLen {
+		return "", fmt.Errorf("%w: note excede %d caracteres", ErrTriageInvalido, maxTriageNoteLen)
+	}
+	for _, r := range note {
+		if unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t' {
+			return "", fmt.Errorf("%w: note inválida", ErrTriageInvalido)
+		}
+	}
+	return note, nil
 }
 
 func textoHallazgo(campo, raw string, max int, required bool) (string, error) {

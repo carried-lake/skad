@@ -49,7 +49,7 @@ func TestIntegracionPanelPerformance(t *testing.T) {
 		t.Fatalf("insertar productos: %v", err)
 	}
 
-	handler := NewPanelHandler(postgres.New(pool), nil, time.UTC, nil)
+	handler := NewPanelHandler(postgres.New(pool), nil, time.UTC, nil, 0)
 	rec := httptest.NewRecorder()
 	inicio := time.Now()
 	handler.Home(rec, httptest.NewRequest(http.MethodGet, "/", nil))

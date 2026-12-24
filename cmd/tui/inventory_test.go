@@ -182,3 +182,42 @@ func TestInventoryPush(t *testing.T) {
 		t.Fatalf("sin host código = %d, stderr = %q, requests = %d", code, stderr, requests)
 	}
 }
+
+func TestInventoryPushIncluyeTriage(t *testing.T) {
+	t.Chdir("../..")
+	db := filepath.Join(t.TempDir(), "scans.db")
+	var got map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Errorf("decodificar payload: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"host": "ci-web-01"})
+	}))
+	defer server.Close()
+
+	var out, errOut bytes.Buffer
+	if code := triageCommand([]string{
+		"--db", db, "--set", "cve:CVE-2026-0001:apache2",
+		"--state", "mitigado", "--note", "parche pendiente",
+	}, &out, &errOut); code != 0 {
+		t.Fatalf("triageCommand código = %d, stderr = %s", code, errOut.String())
+	}
+	code := inventoryCommand([]string{
+		"--fixtures", "--push", "--db", db, "--host", "ci-web-01",
+	}, &out, &errOut, func(key string) string {
+		return map[string]string{
+			"SKAD_SERVER_URL": server.URL,
+			"SKAD_API_KEY":    "token-agente",
+		}[key]
+	}, func() (string, error) { return "hostname", nil })
+	if code != 0 {
+		t.Fatalf("inventoryCommand código = %d, stderr = %s", code, errOut.String())
+	}
+	raw, _ := json.Marshal(got["triage"])
+	if !strings.Contains(string(raw), `"key":"cve:CVE-2026-0001:apache2"`) ||
+		!strings.Contains(string(raw), `"state":"mitigado"`) ||
+		!strings.Contains(string(raw), `"note":"parche pendiente"`) {
+		t.Fatalf("triage en payload = %s (payload %+v)", raw, got)
+	}
+}

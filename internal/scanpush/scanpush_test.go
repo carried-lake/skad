@@ -13,10 +13,12 @@ import (
 	"time"
 
 	"github.com/fabian/skad/internal/discovery"
+	"github.com/fabian/skad/internal/exposure"
 	"github.com/fabian/skad/internal/ingest"
 	"github.com/fabian/skad/internal/inventory"
 	"github.com/fabian/skad/internal/priority"
 	"github.com/fabian/skad/internal/store"
+	"github.com/fabian/skad/internal/triage"
 )
 
 func envMap(values map[string]string) func(string) string {
@@ -126,7 +128,7 @@ func TestBuildPayloadV3(t *testing.T) {
 		ScannedAt:       scanned,
 		Sources:         []store.Source{{Name: "osv", UpdatedAt: scanned.Add(-time.Hour)}},
 	}
-	payload := BuildPayload(output)
+	payload := BuildPayload(output, nil)
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
@@ -144,6 +146,7 @@ func TestBuildPayloadV3(t *testing.T) {
 	allowed := map[string]bool{
 		"contract_version": true, "host": true, "agent_id": true,
 		"scanned_at": true, "services": true, "sources": true, "findings": true,
+		"triage": true,
 	}
 	for key := range top {
 		if !allowed[key] {
@@ -199,7 +202,7 @@ func TestBuildPayloadIncluyeHallazgos(t *testing.T) {
 			}},
 		},
 	}
-	payload := BuildPayload(output)
+	payload := BuildPayload(output, nil)
 	if payload.ContractVersion != 3 || len(payload.Findings) != 2 {
 		t.Fatalf("payload = %+v", payload)
 	}
@@ -253,7 +256,7 @@ func TestBuildPayloadSoloCVEsVisibles(t *testing.T) {
 			},
 		},
 	}
-	payload := BuildPayload(output)
+	payload := BuildPayload(output, nil)
 	if len(payload.Findings) != 1 {
 		t.Fatalf("findings = %+v, quiero solo el CVE deduplicado", payload.Findings)
 	}
@@ -269,7 +272,7 @@ func TestBuildPayloadSinHallazgosListaVacia(t *testing.T) {
 		},
 		Host: "ci-web-01", AgentID: "agent-1", ScannedAt: time.Now().UTC(),
 	}
-	payload := BuildPayload(output)
+	payload := BuildPayload(output, nil)
 	if payload.Findings == nil || len(payload.Findings) != 0 {
 		t.Fatalf("findings = %#v, quiero lista vacía no nil", payload.Findings)
 	}
@@ -301,7 +304,7 @@ func TestBuildPayloadIncluyeSO(t *testing.T) {
 		AgentID:         "agent-1",
 		ScannedAt:       scanned,
 	}
-	payload := BuildPayload(output)
+	payload := BuildPayload(output, nil)
 	if payload.Distro != "debian" || payload.OSName != "Debian" ||
 		payload.OSVersion != "13" || payload.OSBuild != "build-1" ||
 		payload.OSArchitecture != "amd64" || payload.PackageBackend != "dpkg" ||
@@ -342,7 +345,7 @@ func TestBuildPayloadIncluyeServiciosSinCPE(t *testing.T) {
 		AgentID:         "agent-1",
 		ScannedAt:       scanned,
 	}
-	payload := BuildPayload(output)
+	payload := BuildPayload(output, nil)
 	porNombre := make(map[string]ingest.Service)
 	for _, service := range payload.Services {
 		porNombre[service.Name] = service
@@ -448,5 +451,92 @@ func TestClientPush(t *testing.T) {
 	_, err = client.Push(context.Background(), payload)
 	if err == nil {
 		t.Fatal("debía fallar por timeout")
+	}
+}
+
+func TestBuildPayloadEnriquecidoExposicionYTriage(t *testing.T) {
+	epss := 0.91
+	percentile := 0.98
+	updated := time.Date(2026, 12, 6, 17, 30, 0, 0, time.UTC)
+	output := inventory.Output{
+		Inventory: &discovery.Inventory{Services: []discovery.Service{}, All: []discovery.Service{}},
+		Host:      "ci-web-01", AgentID: "agent-1",
+		ScannedAt: time.Date(2026, 12, 6, 18, 0, 0, 0, time.UTC),
+		Priority: priority.Report{
+			Actuar: []priority.Candidate{{
+				Key: "cve:CVE-2026-0001:apache2", Kind: priority.KindCVE,
+				CVEID: "CVE-2026-0001", Service: "apache2", Severity: "ALTA",
+				InstalledVersion: "2.4.62-1", FixedVersion: "2.4.66-1",
+				Evidence: "escucha en 0.0.0.0:80", Source: "osv",
+				Exposed: true, KEV: true, KEVDateAdded: "2026-01-15",
+				EPSS: &epss, EPSSPercentile: &percentile, Action: priority.ActionActuar,
+			}},
+		},
+		Findings: []exposure.Finding{
+			{ID: "exposure:telnet:tcp/23", Kind: exposure.KindTelnet, Severity: "media",
+				Service: "tcp/23", Evidence: "ss: 0.0.0.0:23 (todas)"},
+			{ID: "exposure:ssh-unused:alice", Kind: exposure.KindSSHUnused, Severity: "media",
+				Service: "sshd", Evidence: "authorized_keys", Source: "lastlog", Priority: "actuar"},
+		},
+	}
+	states := map[string]store.TriageEntry{
+		"exposure:telnet:tcp/23": {Key: "exposure:telnet:tcp/23", State: triage.RiesgoAceptado,
+			Note: "red interna", UpdatedAt: updated},
+		"cve:CVE-2026-0001:apache2": {Key: "cve:CVE-2026-0001:apache2", State: triage.Mitigado,
+			Note: "parche pendiente", UpdatedAt: updated.Add(-time.Hour)},
+	}
+	payload := BuildPayload(output, states)
+	if payload.Triage == nil || len(*payload.Triage) != 2 {
+		t.Fatalf("triage = %v", payload.Triage)
+	}
+	if (*payload.Triage)[0].Key != "cve:CVE-2026-0001:apache2" ||
+		(*payload.Triage)[1].Key != "exposure:telnet:tcp/23" {
+		t.Fatalf("triage sin orden por clave: %+v", *payload.Triage)
+	}
+	if len(payload.Findings) != 3 {
+		t.Fatalf("findings = %+v", payload.Findings)
+	}
+	cve := payload.Findings[0]
+	if cve.Kind != "cve" || cve.Priority != "actuar" || !cve.Exposed || !cve.KEV ||
+		cve.KEVDateAdded != "2026-01-15" || cve.EPSS == nil || *cve.EPSS != 0.91 ||
+		cve.EPSSPercentile == nil || *cve.EPSSPercentile != 0.98 {
+		t.Fatalf("CVE enriquecida = %+v", cve)
+	}
+	telnet := payload.Findings[1]
+	if telnet.Kind != "telnet" || telnet.CVEID != "" || telnet.Version != "" ||
+		telnet.Priority != "revisar" || telnet.Service != "tcp/23" {
+		t.Fatalf("exposición telnet = %+v", telnet)
+	}
+	ssh := payload.Findings[2]
+	if ssh.Kind != "ssh-unused" || ssh.Priority != "actuar" || ssh.Source != "lastlog" {
+		t.Fatalf("exposición ssh = %+v", ssh)
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	for _, campo := range []string{
+		`"kind":"cve"`, `"priority":"actuar"`, `"exposed":true`, `"kev":true`,
+		`"kev_added":"2026-01-15"`, `"epss":0.91`, `"epss_percentile":0.98`,
+		`"kind":"telnet"`, `"priority":"revisar"`, `"triage":[`,
+	} {
+		if !strings.Contains(string(raw), campo) {
+			t.Fatalf("falta %s en %s", campo, raw)
+		}
+	}
+}
+
+func TestBuildPayloadTriageVacio(t *testing.T) {
+	output := inventory.Output{Inventory: &discovery.Inventory{}}
+	payload := BuildPayload(output, map[string]store.TriageEntry{})
+	if payload.Triage == nil || len(*payload.Triage) != 0 {
+		t.Fatalf("triage = %v, quiero lista vacía no nil", payload.Triage)
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if !strings.Contains(string(raw), `"triage":[]`) {
+		t.Fatalf("triage vacío no se serializa: %s", raw)
 	}
 }

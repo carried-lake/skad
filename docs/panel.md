@@ -10,6 +10,8 @@ SERVER_BIND=127.0.0.1
 TZ=America/Santiago
 # opcional: fila divisoria "Nuevas desde…"
 PANEL_SINCE=2026-11-01
+# opcional: umbral de inactividad por host (default 24h)
+HOST_STALE_AFTER=24h
 ```
 
 `PANEL_ENABLED=true` exige `API_KEY` no vacía: sin credencial el arranque falla.
@@ -59,11 +61,12 @@ de una fila borrada puede reutilizarse en una fila activa nueva; la unicidad de
 `label` aplica solo a ítems activos (`deleted_at IS NULL`).
 
 El bloque **Escaneos** de la barra lateral muestra la frescura por host: el
-último escaneo aceptado, hace cuánto fue, cuántos servicios quedaron mapeados y
-sin mapear, y la fecha de cada fuente informada por el escáner (`osv`,
-`kev`, `epss`, `csirt`, y las fuentes de metadatos cuando corresponda). Cada
-host enlaza a su detalle en `/maquinas/{host}`. Si todavía no se ingirió ningún
-escaneo, el bloque dice **Sin escaneos**.
+último escaneo aceptado, hace cuánto fue, el último contacto (`last_seen`) y si
+el host superó `HOST_STALE_AFTER` (marca **Sin reportar**), cuántos servicios
+quedaron mapeados y sin mapear, y la fecha de cada fuente informada por el
+escáner (`osv`, `kev`, `epss`, `csirt`, y las fuentes de metadatos cuando
+corresponda). Cada host enlaza a su detalle en `/maquinas/{host}`. Si todavía no
+se ingirió ningún escaneo, el bloque dice **Sin escaneos**.
 
 ## Máquinas
 
@@ -72,26 +75,39 @@ La cabecera del panel autenticado navega entre **Panel** (`/`) y **Máquinas**
 
 - `GET /maquinas` lista una fila por host con al menos un escaneo aceptado
   (ordenados por escaneo más reciente y host ascendente): SO, último escaneo,
-  servicios mapeados/sin mapear y CVEs de esa máquina, con enlace al detalle.
+  último contacto con marca **Sin reportar** si supera `HOST_STALE_AFTER`,
+  servicios mapeados/sin mapear y resumen de hallazgos de esa máquina (total,
+  críticas, altas, exposición y cuántos en `actuar`), con enlace al detalle.
   Sin escaneos muestra un estado vacío que explica cómo enviar uno y no dibuja
   una tabla vacía.
 - `GET /maquinas/{host}` muestra el detalle de una sola máquina: `← Volver a
-  máquinas`, identidad del host con SO, familia/backend, build, arquitectura y
-  último escaneo; frescura, servicios mapeados/sin mapear y fuentes; tabla de
-  tecnologías con nombre, tipo, versión, producto y CPE (`Sin mapear` si el
-  servicio no tiene CPE); y tabla paginada de CVEs que coinciden solo con las
-  entradas `scan` de ese host, con `return_to` hacia la máquina. El host se
-  normaliza a minúsculas y un host inválido o inexistente responde `404` en
-  español con enlace a `/maquinas`.
+  máquinas`, identidad del host con SO, familia/backend, build, arquitectura,
+  último escaneo y último contacto; frescura, servicios mapeados/sin mapear y
+  fuentes; tabla de tecnologías con nombre, tipo, versión, producto y CPE
+  (`Sin mapear` si el servicio no tiene CPE); y tabla paginada de CVEs que
+  coinciden solo con las entradas `scan` de ese host, con `return_to` hacia la
+  máquina. Un contacto reciente con un escaneo viejo muestra ambas fechas y no
+  se marca **Sin reportar**. El host se normaliza a minúsculas y un host
+  inválido o inexistente responde `404` en español con enlace a `/maquinas`.
 
 Si el último escaneo del host declara `contract_version=3`, el listado y el
 detalle usan los **hallazgos v3** reportados por el agente (`findings`) en vez
-del matching por producto: el listado cuenta hallazgos y sus severidades
-críticas/altas, y el detalle muestra una tabla con CVE, servicio, versión
-instalada, versión corregida, severidad y evidencia. Para ese host no se consulta
-la watchlist ni se cae al cruce por producto. Si un escaneo v3 llega con
-`findings` vacío, el detalle muestra `Sin hallazgos reportados para esta
-máquina.` y el listado informa cero hallazgos, sin inventar CVEs.
+del matching por producto: el listado cuenta hallazgos, críticas/altas,
+exposición y cuántos están en `actuar`; el detalle muestra una tabla con CVE,
+tipo (`CVE`, `Telnet`, `SSH sin uso`, `Todas las interfaces`), servicio, versión
+instalada, versión corregida, severidad, KEV con fecha de alta, EPSS, prioridad
+(`Actuar`/`Revisar`), triage y evidencia. Los campos ausentes se muestran como
+`—` y la exposición de severidad media se lista igual aunque el agente tenga un
+nivel mínimo alto. Para ese host no se consulta la watchlist ni se cae al cruce
+por producto. Si un escaneo v3 llega con `findings` vacío, el detalle muestra
+`Sin hallazgos reportados para esta máquina.` y el listado informa cero
+hallazgos, sin inventar CVEs.
+
+El **triage** reflejado por host se muestra en la columna de solo lectura del
+detalle v3: estado legible (`NUEVO`, `EN REVISIÓN`, `MITIGADO` o `RIESGO
+ACEPTADO`) y nota si existe. El panel no ofrece formulario, botón ni enlace para
+cambiarlo, y no existe una ruta de escritura de triage: la edición sigue en
+`skad triage`/TUI local y llega al servidor en el siguiente snapshot del agente.
 
 Los hosts cuyo último escaneo es `contract_version=2` (o anterior) conservan el
 fallback de CVEs por producto/CPE y la paginación de 25 filas descrita arriba.
@@ -192,6 +208,10 @@ que explica cómo activarlo. Los endpoints de `/api/*` y `/health` no cambian.
   `revoke --id`; esos tokens no inician sesión ni autorizan otras rutas.
 - **Paginación propia.** El cursor del panel combina ranking de severidad, fecha
   y `cve_id`; no reutiliza el keyset de la API.
+- **Frescura y contacto.** `last_seen` se actualiza en cualquier contacto
+  autenticado de la ingesta, incluso si el escaneo se rechaza; el panel compara
+  contra `HOST_STALE_AFTER` (default `24h`) y marca `Sin reportar` sin ocultar
+  el host. El umbral no cambia el escaneo ni la watchlist.
 - **Sin ventana por defecto.** `desde` y `hasta` son opcionales; no hay ventana
   de 30 días.
 - **Detalle técnico visible.** Hoy `<details>Detalle técnico</details>` se

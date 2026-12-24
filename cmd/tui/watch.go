@@ -20,6 +20,7 @@ import (
 	"github.com/fabian/skad/internal/log"
 	"github.com/fabian/skad/internal/priority"
 	"github.com/fabian/skad/internal/scanpush"
+	"github.com/fabian/skad/internal/store"
 	"github.com/fabian/skad/internal/watch"
 	"github.com/joho/godotenv"
 )
@@ -243,10 +244,10 @@ func parseWatchOptions(args []string, getenv func(string) string, errOut io.Writ
 	}, 0
 }
 
-func newPushFunc(cfg scanpush.Config) func(context.Context, *inventory.Bundle) error {
+func newPushFunc(cfg scanpush.Config) func(context.Context, *inventory.Bundle, map[string]store.TriageEntry) error {
 	client := scanpush.NewClient(cfg)
-	return func(ctx context.Context, bundle *inventory.Bundle) error {
-		_, err := client.Push(ctx, scanpush.BuildPayload(bundle.Output()))
+	return func(ctx context.Context, bundle *inventory.Bundle, states map[string]store.TriageEntry) error {
+		_, err := client.Push(ctx, scanpush.BuildPayload(bundle.Output(), states))
 		return err
 	}
 }

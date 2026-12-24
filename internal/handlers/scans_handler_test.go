@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,16 +15,23 @@ import (
 )
 
 type fakeScanStore struct {
-	calls   int
-	payload ingest.Payload
-	result  ingest.Result
-	err     error
+	calls      int
+	payload    ingest.Payload
+	result     ingest.Result
+	err        error
+	touchCalls []string
+	touchErr   error
 }
 
 func (f *fakeScanStore) IngestScan(_ context.Context, payload ingest.Payload) (ingest.Result, error) {
 	f.calls++
 	f.payload = payload
 	return f.result, f.err
+}
+
+func (f *fakeScanStore) TouchHostSeen(_ context.Context, host string) error {
+	f.touchCalls = append(f.touchCalls, host)
+	return f.touchErr
 }
 
 const scanValido = `{
@@ -68,6 +76,9 @@ func TestIngestHandlerExito(t *testing.T) {
 	if store.calls != 1 || store.payload.Host != "ci-web-01" ||
 		len(store.payload.Services) != 2 {
 		t.Fatalf("payload recibido = %+v", store.payload)
+	}
+	if len(store.touchCalls) != 1 || store.touchCalls[0] != "ci-web-01" {
+		t.Fatalf("contactos registrados = %v, quiero ci-web-01", store.touchCalls)
 	}
 }
 
@@ -201,6 +212,9 @@ func TestIngestHandlerConflicto(t *testing.T) {
 		if rec.Code != http.StatusConflict {
 			t.Fatalf("%v: status = %d, quiero 409", err, rec.Code)
 		}
+		if len(store.touchCalls) != 1 || store.touchCalls[0] != "ci-web-01" {
+			t.Fatalf("%v: contacto no registrado antes del rechazo: %v", err, store.touchCalls)
+		}
 	}
 	store := &fakeScanStore{err: context.DeadlineExceeded}
 	rec := httptest.NewRecorder()
@@ -208,5 +222,41 @@ func TestIngestHandlerConflicto(t *testing.T) {
 	(&ScansHandler{Store: store}).Ingest(rec, req)
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("error inesperado: status = %d", rec.Code)
+	}
+
+	store = &fakeScanStore{touchErr: errors.New("db caída")}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/scans", strings.NewReader(scanValido))
+	(&ScansHandler{Store: store}).Ingest(rec, req)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("fallo de contacto status = %d, quiero 500", rec.Code)
+	}
+	if store.calls != 0 {
+		t.Fatal("no debía ingerir si falló last_seen")
+	}
+}
+
+func TestScansHandlerTriageInvalido400(t *testing.T) {
+	store := &fakeScanStore{}
+	body := `{
+		"contract_version": 3,
+		"host": "ci-web-01",
+		"agent_id": "0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e",
+		"scanned_at": "2026-12-06T18:00:00Z",
+		"services": [],
+		"findings": [],
+		"triage": [{"key":"k","state":"ignorado","updated_at":"2026-12-06T18:00:00Z"}]
+	}`
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/scans", strings.NewReader(body))
+	(&ScansHandler{Store: store}).Ingest(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, quiero 400: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "triage") {
+		t.Fatalf("body = %q, quiero que nombre triage", rec.Body.String())
+	}
+	if store.calls != 0 {
+		t.Fatal("no debía ingerir con triage inválido")
 	}
 }

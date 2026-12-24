@@ -264,8 +264,9 @@ hallazgos de Telnet y de servicios en todas las interfaces salen del fixture.
 ## Push al servidor central
 
 `skad inventory --push` guarda el escaneo local y luego lo envía a
-`POST /api/scans` con `contract_version=2`, `agent_id`, `host`, `scanned_at`,
-`services` y `sources` (omite hallazgos, prioridad, cambios y avisos). Exige
+`POST /api/scans` con `contract_version=3`, `agent_id`, `host`, `scanned_at`,
+`services`, `sources`, el snapshot enriquecido de `findings` (KEV, EPSS,
+prioridad, exposición y explicación) y `triage` con los estados locales. Exige
 `SKAD_SERVER_URL`, `SKAD_API_KEY` y host explícito (`--host` o `SKAD_HOST`,
 nunca cae al hostname). Devuelve código 0 solo si el servidor responde 200; con
 `--json` stdout queda solo con el JSON del inventario y los avisos/resultado

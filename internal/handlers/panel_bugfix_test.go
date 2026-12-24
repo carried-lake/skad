@@ -21,7 +21,7 @@ func TestPanelFiltroFechaChileNoRetrocede(t *testing.T) {
 		items:   []watchlist.Item{itemDemo()},
 		matches: watchlist.MatchResult{Total: 0},
 	}
-	panel := NewPanelHandler(store, &fakePanelSyncer{}, tz, nil)
+	panel := NewPanelHandler(store, &fakePanelSyncer{}, tz, nil, 0)
 	rec := httptest.NewRecorder()
 	panel.Home(rec, httptest.NewRequest(http.MethodGet,
 		"/?severidad=HIGH&desde=2026-12-09&hasta=2026-12-10", nil))

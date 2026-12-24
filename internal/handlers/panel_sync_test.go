@@ -204,7 +204,7 @@ func TestPanelSyncConFuenteCaidaNoQuedaPegado(t *testing.T) {
 	store := &fakePanelStore{matches: watchlist.MatchResult{Total: 0}}
 	fallo := errors.New("NVD sin red")
 	syncHandler := &CVESyncHandler{Days: 7, Client: fakeSyncError{err: fallo}}
-	panel := NewPanelHandler(store, syncHandler, time.UTC, nil)
+	panel := NewPanelHandler(store, syncHandler, time.UTC, nil, 0)
 
 	rec := httptest.NewRecorder()
 	panel.Sync(rec, formRequest(http.MethodPost, "/panel/sync", url.Values{"return_to": {"/"}}))

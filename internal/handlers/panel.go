@@ -17,6 +17,7 @@ import (
 	"unicode"
 
 	"github.com/fabian/skad/internal/ingest"
+	"github.com/fabian/skad/internal/triage"
 	"github.com/fabian/skad/internal/watchlist"
 )
 
@@ -51,6 +52,7 @@ type PanelStore interface {
 	FuentesHost(ctx context.Context, host string) ([]ingest.Source, error)
 	DetalleMaquina(ctx context.Context, host string) (ingest.ScanDetail, error)
 	HallazgosHost(ctx context.Context, host string) ([]ingest.Finding, error)
+	TriageHost(ctx context.Context, host string) (map[string]triage.Entry, error)
 }
 
 // PanelSyncer dispara una ingesta manual desde el panel.
@@ -59,10 +61,11 @@ type PanelSyncer interface {
 }
 
 type PanelHandler struct {
-	Store      PanelStore
-	Syncer     PanelSyncer
-	Timezone   *time.Location
-	PanelSince *time.Time
+	Store          PanelStore
+	Syncer         PanelSyncer
+	Timezone       *time.Location
+	PanelSince     *time.Time
+	HostStaleAfter time.Duration
 
 	home     *template.Template
 	detail   *template.Template
@@ -114,11 +117,13 @@ type panelFuenteView struct {
 }
 
 type panelScanView struct {
-	Host     string
-	Edad     string
-	Mapped   int
-	Unmapped int
-	Sources  []panelFuenteView
+	Host           string
+	Edad           string
+	UltimoContacto string
+	SinReportar    bool
+	Mapped         int
+	Unmapped       int
+	Sources        []panelFuenteView
 }
 
 type panelRow struct {
@@ -271,20 +276,25 @@ type panelNoEncontradoView struct {
 	Aviso       string
 }
 
-func NewPanelHandler(store PanelStore, syncer PanelSyncer, tz *time.Location, since *time.Time) *PanelHandler {
+func NewPanelHandler(store PanelStore, syncer PanelSyncer, tz *time.Location, since *time.Time,
+	staleAfter time.Duration) *PanelHandler {
 	if tz == nil {
 		tz = time.UTC
+	}
+	if staleAfter <= 0 {
+		staleAfter = 24 * time.Hour
 	}
 	funcs := template.FuncMap{"add": func(a, b int) int { return a + b }}
 	return &PanelHandler{
 		Store: store, Syncer: syncer, Timezone: tz, PanelSince: since,
-		home:     template.Must(template.New("panel").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/mascota.html", "templates/panel.html")),
-		detail:   template.Must(template.New("cve").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/cve.html")),
-		confirm:  template.Must(template.New("baja").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/delete.html")),
-		notFound: template.Must(template.New("404").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/noencontrado.html")),
-		syncPage: template.Must(template.New("sync").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/mascota.html", "templates/sync.html")),
-		maquinas: template.Must(template.New("maquinas").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/maquinas.html")),
-		maquina:  template.Must(template.New("maquina").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/maquina.html")),
+		HostStaleAfter: staleAfter,
+		home:           template.Must(template.New("panel").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/mascota.html", "templates/panel.html")),
+		detail:         template.Must(template.New("cve").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/cve.html")),
+		confirm:        template.Must(template.New("baja").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/delete.html")),
+		notFound:       template.Must(template.New("404").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/noencontrado.html")),
+		syncPage:       template.Must(template.New("sync").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/mascota.html", "templates/sync.html")),
+		maquinas:       template.Must(template.New("maquinas").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/maquinas.html")),
+		maquina:        template.Must(template.New("maquina").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/maquina.html")),
 	}
 }
 
@@ -930,12 +940,15 @@ func (h *PanelHandler) construirEscaneos(ctx context.Context, resumenes []ingest
 				Fecha: fuente.UpdatedAt.In(h.Timezone).Format("2006-01-02"),
 			})
 		}
+		contacto, sinReportar := h.contactoHost(resumen, ahora)
 		vistas = append(vistas, panelScanView{
-			Host:     resumen.Host,
-			Edad:     "Escaneado " + edadRelativa(ahora.Sub(resumen.ScannedAt), h.Timezone),
-			Mapped:   resumen.Mapped,
-			Unmapped: resumen.Unmapped,
-			Sources:  origenes,
+			Host:           resumen.Host,
+			Edad:           "Escaneado " + edadRelativa(ahora.Sub(resumen.ScannedAt), h.Timezone),
+			UltimoContacto: contacto,
+			SinReportar:    sinReportar,
+			Mapped:         resumen.Mapped,
+			Unmapped:       resumen.Unmapped,
+			Sources:        origenes,
 		})
 	}
 	return vistas, nil

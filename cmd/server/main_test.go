@@ -13,6 +13,7 @@ import (
 
 	"github.com/fabian/skad/internal/handlers"
 	"github.com/fabian/skad/internal/ingest"
+	"github.com/fabian/skad/internal/triage"
 	"github.com/fabian/skad/internal/watchlist"
 )
 
@@ -390,10 +391,14 @@ func (f *fakeMuxPanelStore) HallazgosHost(context.Context, string) ([]ingest.Fin
 	return nil, nil
 }
 
+func (f *fakeMuxPanelStore) TriageHost(context.Context, string) (map[string]triage.Entry, error) {
+	return nil, nil
+}
+
 func TestPanelFlujoLoginCSRFYLogout(t *testing.T) {
 	store := &fakeMuxPanelStore{}
 	mux := http.NewServeMux()
-	panel := handlers.NewPanelHandler(store, nil, time.UTC, nil)
+	panel := handlers.NewPanelHandler(store, nil, time.UTC, nil, 0)
 	auth := handlers.NewPanelAuth("clave-prueba", false)
 	registrarPanel(mux, true, panel, auth)
 

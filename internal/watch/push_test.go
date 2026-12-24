@@ -8,6 +8,8 @@ import (
 
 	"github.com/fabian/skad/internal/alert"
 	"github.com/fabian/skad/internal/inventory"
+	"github.com/fabian/skad/internal/store"
+	"github.com/fabian/skad/internal/triage"
 )
 
 func TestRunCyclePush(t *testing.T) {
@@ -25,7 +27,7 @@ func TestRunCyclePush(t *testing.T) {
 			Store: local, Channels: []alert.Transport{transport},
 			Now: func() time.Time { return now }, Host: "vm-scan-01",
 			MaxDeliveries: 10, SummaryHour: 23,
-			Push: func(_ context.Context, bundle *inventory.Bundle) error {
+			Push: func(_ context.Context, bundle *inventory.Bundle, _ map[string]store.TriageEntry) error {
 				pushCalls++
 				order = append(order, "push")
 				if bundle == nil || bundle.ScanID != 7 {
@@ -64,7 +66,7 @@ func TestRunCyclePush(t *testing.T) {
 			Store: local, Channels: []alert.Transport{transport},
 			Now: func() time.Time { return now }, Host: "vm-scan-01",
 			MaxDeliveries: 10, SummaryHour: 23,
-			Push: func(context.Context, *inventory.Bundle) error {
+			Push: func(_ context.Context, _ *inventory.Bundle, _ map[string]store.TriageEntry) error {
 				calls++
 				return fallo
 			},
@@ -113,7 +115,7 @@ func TestRunCyclePush(t *testing.T) {
 			Store: local, Channels: []alert.Transport{&fakeTransport{name: "webhook"}},
 			Now: func() time.Time { return now }, Host: "vm-scan-01",
 			MaxDeliveries: 10, SummaryHour: 23,
-			Push: func(context.Context, *inventory.Bundle) error {
+			Push: func(_ context.Context, _ *inventory.Bundle, _ map[string]store.TriageEntry) error {
 				calls++
 				return nil
 			},
@@ -137,4 +139,34 @@ func (t *transportWithOrder) Name() string { return t.name }
 func (t *transportWithOrder) Send(_ context.Context, _ alert.Message) error {
 	*t.order = append(*t.order, "send")
 	return nil
+}
+
+func TestRunCyclePushRecibeTriage(t *testing.T) {
+	local := openWatchStore(t)
+	ctx := context.Background()
+	if err := local.SetTriage(ctx, store.TriageEntry{
+		Key: "cve:CVE-2026-0001:apache2", State: triage.Mitigado,
+		Note: "parche pendiente", UpdatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("SetTriage: %v", err)
+	}
+	now := time.Date(2026, 12, 6, 10, 0, 0, 0, time.Local)
+	var recibidos map[string]store.TriageEntry
+	result, err := RunCycle(context.Background(), Deps{
+		Load:  func(context.Context) (*inventory.Bundle, error) { return alertBundle(), nil },
+		Store: local, Channels: []alert.Transport{&fakeTransport{name: "webhook"}},
+		Now: func() time.Time { return now }, Host: "vm-scan-01",
+		MaxDeliveries: 10, SummaryHour: 23,
+		Push: func(_ context.Context, _ *inventory.Bundle, states map[string]store.TriageEntry) error {
+			recibidos = states
+			return nil
+		},
+	})
+	if err != nil || result.PushErr != nil {
+		t.Fatalf("RunCycle: %+v, err = %v", result, err)
+	}
+	entry, ok := recibidos["cve:CVE-2026-0001:apache2"]
+	if !ok || entry.State != triage.Mitigado || entry.Note != "parche pendiente" {
+		t.Fatalf("triage recibido = %+v", recibidos)
+	}
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/fabian/skad/internal/ingest"
+	"github.com/fabian/skad/internal/triage"
 )
 
 func hora(dia, h int) time.Time {
@@ -343,5 +344,152 @@ func TestIngestScanRollback(t *testing.T) {
 	}
 	if total := contarItemsHost(t, pool, "it-rollback-viejo"); total != 1 {
 		t.Fatalf("item previo = %d, quiero 1 (rollback)", total)
+	}
+}
+
+func TestIngestScanV3EnriquecidoExposicionYTriage(t *testing.T) {
+	pool := integrationPool(t)
+	ctx := context.Background()
+	asegurarEsquemaBase(t, pool)
+	prepararHost(t, pool, "it-enriquecido")
+	store := New(pool)
+
+	epss := 0.91
+	percentile := 0.98
+	updated := hora(6, 17)
+	payload := scanPayload("it-enriquecido", hora(6, 12),
+		servicio("apache2", "apache", "http_server"))
+	payload.Findings = []ingest.Finding{
+		{
+			Key: "cve:CVE-2026-0001:apache2", Kind: "cve", CVEID: "CVE-2026-0001",
+			Service: "apache2", Version: "2.4.62-1", FixedVersion: "2.4.66-1",
+			Severity: "ALTA", Evidence: "escucha en 0.0.0.0:80", Source: "osv",
+			Priority: "actuar", Exposed: true, KEV: true, KEVDateAdded: "2026-01-15",
+			EPSS: &epss, EPSSPercentile: &percentile,
+		},
+		{
+			Key: "exposure:telnet:tcp/23", Kind: "telnet",
+			Service: "tcp/23", Severity: "media",
+			Evidence: "ss: 0.0.0.0:23 (todas)", Priority: "revisar",
+		},
+	}
+	entries := []triage.Entry{
+		{Key: "cve:CVE-2026-0001:apache2", State: triage.Mitigado, Note: "parche", UpdatedAt: updated},
+		{Key: "exposure:telnet:tcp/23", State: triage.RiesgoAceptado, Note: "red interna", UpdatedAt: updated},
+	}
+	payload.Triage = &entries
+	if _, err := store.IngestScan(ctx, payload); err != nil {
+		t.Fatalf("IngestScan: %v", err)
+	}
+
+	var kind, priority, kevAdded string
+	var exposed, kev bool
+	var epssDB, percentileDB float64
+	if err := pool.QueryRow(ctx, `
+		SELECT kind, priority, exposed, kev, kev_added, epss, epss_percentile
+		FROM findings WHERE host = 'it-enriquecido' AND key = 'cve:CVE-2026-0001:apache2'`).
+		Scan(&kind, &priority, &exposed, &kev, &kevAdded, &epssDB, &percentileDB); err != nil {
+		t.Fatalf("leer CVE: %v", err)
+	}
+	if kind != "cve" || priority != "actuar" || !exposed || !kev ||
+		kevAdded != "2026-01-15" || epssDB != 0.91 || percentileDB != 0.98 {
+		t.Fatalf("CVE enriquecida = %q/%q/%v/%v/%q/%v/%v",
+			kind, priority, exposed, kev, kevAdded, epssDB, percentileDB)
+	}
+	var cveNull, versionNull *string
+	if err := pool.QueryRow(ctx, `
+		SELECT cve_id, version, kind, priority FROM findings
+		WHERE host = 'it-enriquecido' AND key = 'exposure:telnet:tcp/23'`).
+		Scan(&cveNull, &versionNull, &kind, &priority); err != nil {
+		t.Fatalf("leer exposición: %v", err)
+	}
+	if cveNull != nil || versionNull != nil || kind != "telnet" || priority != "revisar" {
+		t.Fatalf("exposición = %v/%v/%q/%q", cveNull, versionNull, kind, priority)
+	}
+
+	triageHost, err := store.TriageHost(ctx, "it-enriquecido")
+	if err != nil {
+		t.Fatalf("TriageHost: %v", err)
+	}
+	if len(triageHost) != 2 ||
+		triageHost["cve:CVE-2026-0001:apache2"].State != triage.Mitigado ||
+		triageHost["cve:CVE-2026-0001:apache2"].Note != "parche" ||
+		triageHost["exposure:telnet:tcp/23"].State != triage.RiesgoAceptado {
+		t.Fatalf("triage = %+v", triageHost)
+	}
+
+	// Un snapshot vacío limpia solo este host.
+	vacio := []triage.Entry{}
+	segundo := scanPayload("it-enriquecido", hora(6, 13),
+		servicio("apache2", "apache", "http_server"))
+	segundo.Findings = []ingest.Finding{}
+	segundo.Triage = &vacio
+	if _, err := store.IngestScan(ctx, segundo); err != nil {
+		t.Fatalf("segunda ingesta: %v", err)
+	}
+	triageHost, err = store.TriageHost(ctx, "it-enriquecido")
+	if err != nil || len(triageHost) != 0 {
+		t.Fatalf("triage tras snapshot vacío = %+v, err = %v", triageHost, err)
+	}
+
+	// Sin campo triage se conserva lo existente.
+	tercero := scanPayload("it-enriquecido", hora(6, 14),
+		servicio("apache2", "apache", "http_server"))
+	tercero.Findings = []ingest.Finding{}
+	tercero.Triage = &entries
+	if _, err := store.IngestScan(ctx, tercero); err != nil {
+		t.Fatalf("tercera ingesta: %v", err)
+	}
+	cuarto := scanPayload("it-enriquecido", hora(6, 15),
+		servicio("apache2", "apache", "http_server"))
+	cuarto.Findings = []ingest.Finding{}
+	if _, err := store.IngestScan(ctx, cuarto); err != nil {
+		t.Fatalf("cuarta ingesta: %v", err)
+	}
+	triageHost, err = store.TriageHost(ctx, "it-enriquecido")
+	if err != nil || len(triageHost) != 2 {
+		t.Fatalf("triage sin campo debía conservarse: %+v, err = %v", triageHost, err)
+	}
+}
+
+func TestTriageMismaClavePorHost(t *testing.T) {
+	pool := integrationPool(t)
+	ctx := context.Background()
+	asegurarEsquemaBase(t, pool)
+	prepararHost(t, pool, "it-triage-a")
+	prepararHost(t, pool, "it-triage-b")
+	store := New(pool)
+
+	for i, host := range []string{"it-triage-a", "it-triage-b"} {
+		payload := scanPayload(host, hora(6, 12+1+i),
+			servicio("nginx", "nginx", "nginx"))
+		payload.Findings = []ingest.Finding{}
+		estado := triage.Mitigado
+		nota := "host a"
+		if i == 1 {
+			estado = triage.RiesgoAceptado
+			nota = "host b"
+		}
+		entradas := []triage.Entry{{
+			Key: "exposure:telnet:tcp/23", State: estado, Note: nota, UpdatedAt: hora(6, 17),
+		}}
+		payload.Triage = &entradas
+		if _, err := store.IngestScan(ctx, payload); err != nil {
+			t.Fatalf("ingesta %s: %v", host, err)
+		}
+	}
+	a, err := store.TriageHost(ctx, "it-triage-a")
+	if err != nil {
+		t.Fatalf("TriageHost a: %v", err)
+	}
+	b, err := store.TriageHost(ctx, "it-triage-b")
+	if err != nil {
+		t.Fatalf("TriageHost b: %v", err)
+	}
+	if a["exposure:telnet:tcp/23"].State != triage.Mitigado ||
+		a["exposure:telnet:tcp/23"].Note != "host a" ||
+		b["exposure:telnet:tcp/23"].State != triage.RiesgoAceptado ||
+		b["exposure:telnet:tcp/23"].Note != "host b" {
+		t.Fatalf("triage por host = a:%+v b:%+v", a, b)
 	}
 }

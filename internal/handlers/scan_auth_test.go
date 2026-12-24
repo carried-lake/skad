@@ -123,6 +123,9 @@ func TestScanTokenHostDistintoDevuelve403(t *testing.T) {
 	if scanStore.calls != 0 {
 		t.Fatal("no debía escribir con host distinto")
 	}
+	if len(scanStore.touchCalls) != 1 || scanStore.touchCalls[0] != "ci-web-01" {
+		t.Fatalf("contacto del token = %v, quiero solo ci-web-01", scanStore.touchCalls)
+	}
 	if !strings.Contains(rec.Body.String(), "ci-web-01") ||
 		!strings.Contains(rec.Body.String(), "ci-db-01") {
 		t.Fatalf("body = %q, quiero explicar la discrepancia", rec.Body.String())
@@ -135,6 +138,57 @@ func TestScanTokenHostDistintoDevuelve403(t *testing.T) {
 	ingestHandler(rec, req)
 	if rec.Code != http.StatusOK || scanStore.calls != 1 {
 		t.Fatalf("host correcto status = %d, llamadas = %d", rec.Code, scanStore.calls)
+	}
+	if len(scanStore.touchCalls) != 2 || scanStore.touchCalls[1] != "ci-web-01" {
+		t.Fatalf("contactos tras segundo envío = %v", scanStore.touchCalls)
+	}
+}
+
+func TestScanTokenCuerpoInvalidoRegistraContacto(t *testing.T) {
+	const apiKey = "clave-admin"
+	const agentToken = "skad_agent_token_web"
+	tokens := &fakeScanTokens{hosts: map[string]string{
+		ingest.HashAgentToken(agentToken): "ci-web-01",
+	}}
+	scanStore := &fakeScanStore{}
+	handler := RequireScanAuth(apiKey, tokens, (&ScansHandler{Store: scanStore}).Ingest)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/scans", strings.NewReader(`{`))
+	req.Header.Set("Authorization", "Bearer "+agentToken)
+	rec := httptest.NewRecorder()
+	handler(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, quiero 400", rec.Code)
+	}
+	if scanStore.calls != 0 {
+		t.Fatal("no debía ingerir un cuerpo inválido")
+	}
+	if len(scanStore.touchCalls) != 1 || scanStore.touchCalls[0] != "ci-web-01" {
+		t.Fatalf("contactos = %v, quiero ci-web-01 antes de validar el cuerpo", scanStore.touchCalls)
+	}
+}
+
+func TestScanTokenRevocadoNoRegistraContacto(t *testing.T) {
+	const apiKey = "clave-admin"
+	const agentToken = "skad_agent_token_web"
+	tokens := &fakeScanTokens{hosts: map[string]string{}}
+	scanStore := &fakeScanStore{}
+	handler := RequireScanAuth(apiKey, tokens, (&ScansHandler{Store: scanStore}).Ingest)
+
+	for _, auth := range []string{"Bearer " + agentToken, ""} {
+		req := httptest.NewRequest(http.MethodPost, "/api/scans", strings.NewReader(scanValido))
+		if auth != "" {
+			req.Header.Set("Authorization", auth)
+		}
+		rec := httptest.NewRecorder()
+		handler(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("auth %q status = %d, quiero 401", auth, rec.Code)
+		}
+	}
+	if len(scanStore.touchCalls) != 0 || scanStore.calls != 0 {
+		t.Fatalf("credencial inválida tocó store: touch=%v calls=%d",
+			scanStore.touchCalls, scanStore.calls)
 	}
 }
 

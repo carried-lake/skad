@@ -12,6 +12,7 @@ import (
 
 	"github.com/fabian/skad/internal/ingest"
 	"github.com/fabian/skad/internal/priority"
+	"github.com/fabian/skad/internal/triage"
 	"github.com/fabian/skad/internal/watchlist"
 )
 
@@ -27,13 +28,15 @@ type panelMaquinasView struct {
 }
 
 type panelMaquinaFilaView struct {
-	Host          string
-	URL           string
-	SO            string
-	UltimoEscaneo string
-	Mapped        int
-	Unmapped      int
-	CVEsTexto     string
+	Host           string
+	URL            string
+	SO             string
+	UltimoEscaneo  string
+	UltimoContacto string
+	SinReportar    bool
+	Mapped         int
+	Unmapped       int
+	CVEsTexto      string
 }
 
 // Maquinas lista los hosts escaneados con el último escaneo de cada uno.
@@ -61,9 +64,11 @@ func (h *PanelHandler) Maquinas(w http.ResponseWriter, r *http.Request) {
 		}
 		ultimo := h.formatoFechaHora(resumen.ScannedAt) + " · " +
 			edadRelativa(ahora.Sub(resumen.ScannedAt), h.Timezone)
+		contacto, sinReportar := h.contactoHost(resumen, ahora)
 		filas = append(filas, panelMaquinaFilaView{
 			Host: resumen.Host, URL: "/maquinas/" + resumen.Host,
 			SO: resumenSOTexto(resumen), UltimoEscaneo: ultimo,
+			UltimoContacto: contacto, SinReportar: sinReportar,
 			Mapped: resumen.Mapped, Unmapped: resumen.Unmapped,
 			CVEsTexto: cvesTexto,
 		})
@@ -124,7 +129,7 @@ func textoConteoCVEs(matches watchlist.MatchResult) string {
 }
 
 func textoConteoHallazgos(hallazgos []ingest.Finding) string {
-	criticas, altas := 0, 0
+	criticas, altas, exposicion, actuar := 0, 0, 0, 0
 	for _, finding := range hallazgos {
 		switch priority.ParseSeverity(finding.Severity) {
 		case priority.SeverityCritica:
@@ -132,11 +137,18 @@ func textoConteoHallazgos(hallazgos []ingest.Finding) string {
 		case priority.SeverityAlta:
 			altas++
 		}
+		if finding.Kind != "" && finding.Kind != priority.KindCVE {
+			exposicion++
+		}
+		if strings.EqualFold(strings.TrimSpace(finding.Priority), string(priority.ActionActuar)) {
+			actuar++
+		}
 	}
-	return fmt.Sprintf("%d %s · %d %s · %d %s",
+	return fmt.Sprintf("%d %s · %d %s · %d %s · %d exposición · %d en actuar",
 		len(hallazgos), plural(len(hallazgos), "hallazgo", "hallazgos"),
 		criticas, plural(criticas, "crítica", "críticas"),
-		altas, plural(altas, "alta", "altas"))
+		altas, plural(altas, "alta", "altas"),
+		exposicion, actuar)
 }
 
 func (h *PanelHandler) formatoFechaHora(fecha time.Time) string {
@@ -158,6 +170,8 @@ type panelMaquinaView struct {
 	Build           string
 	Arquitectura    string
 	UltimoEscaneo   string
+	UltimoContacto  string
+	SinReportar     bool
 	Mapped          int
 	Unmapped        int
 	Fuentes         []panelFuenteView
@@ -172,11 +186,17 @@ type panelMaquinaView struct {
 
 type panelHallazgoView struct {
 	CVEID          string
+	Tipo           string
 	Servicio       string
 	Version        string
 	FixedVersion   string
 	SeveridadTexto string
 	SeveridadClase string
+	KEV            string
+	EPSS           string
+	Prioridad      string
+	TriageEstado   string
+	TriageNota     string
 	Evidencia      string
 }
 
@@ -216,8 +236,13 @@ func (h *PanelHandler) Maquina(w http.ResponseWriter, r *http.Request) {
 			h.renderMaquinaError(w, r, host, err)
 			return
 		}
+		estados, err := h.Store.TriageHost(r.Context(), host)
+		if err != nil {
+			h.renderMaquinaError(w, r, host, err)
+			return
+		}
 		vista.EsV3 = true
-		vista.Hallazgos = construirHallazgosVista(hallazgos)
+		vista.Hallazgos = construirHallazgosVista(hallazgos, estados)
 		vista.ResultadosCount = textoConteoHallazgos(hallazgos)
 		h.render(w, h.maquina, "layout", vista, http.StatusOK)
 		return
@@ -240,7 +265,8 @@ func (h *PanelHandler) Maquina(w http.ResponseWriter, r *http.Request) {
 	h.render(w, h.maquina, "layout", vista, http.StatusOK)
 }
 
-func construirHallazgosVista(hallazgos []ingest.Finding) []panelHallazgoView {
+func construirHallazgosVista(hallazgos []ingest.Finding,
+	estados map[string]triage.Entry) []panelHallazgoView {
 	ordenados := append([]ingest.Finding(nil), hallazgos...)
 	sort.SliceStable(ordenados, func(i, j int) bool {
 		si := priority.ParseSeverity(ordenados[i].Severity)
@@ -258,17 +284,72 @@ func construirHallazgosVista(hallazgos []ingest.Finding) []panelHallazgoView {
 	})
 	vistas := make([]panelHallazgoView, 0, len(ordenados))
 	for _, finding := range ordenados {
+		estado := triage.Nuevo.Label()
+		nota := ""
+		if entry, ok := estados[finding.Key]; ok {
+			estado = entry.State.OrNew().Label()
+			nota = strings.TrimSpace(entry.Note)
+		}
 		vistas = append(vistas, panelHallazgoView{
-			CVEID:          finding.CVEID,
+			CVEID:          valorODash(finding.CVEID),
+			Tipo:           tipoHallazgoTexto(finding.Kind),
 			Servicio:       valorODash(finding.Service),
 			Version:        valorODash(finding.Version),
 			FixedVersion:   valorODash(finding.FixedVersion),
 			SeveridadTexto: severidadTexto(finding.Severity),
 			SeveridadClase: severidadClase(finding.Severity),
+			KEV:            textoKEV(finding.KEV, finding.KEVDateAdded),
+			EPSS:           textoEPSS(finding.EPSS),
+			Prioridad:      textoPrioridad(finding.Priority),
+			TriageEstado:   estado,
+			TriageNota:     nota,
 			Evidencia:      finding.Evidence,
 		})
 	}
 	return vistas
+}
+
+func tipoHallazgoTexto(kind string) string {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "", "cve":
+		return "CVE"
+	case "telnet":
+		return "Telnet"
+	case "ssh-unused":
+		return "SSH sin uso"
+	case "all-interfaces":
+		return "Todas las interfaces"
+	default:
+		return valorODash(kind)
+	}
+}
+
+func textoKEV(kev bool, fecha string) string {
+	if !kev {
+		return "—"
+	}
+	if strings.TrimSpace(fecha) == "" {
+		return "KEV"
+	}
+	return "KEV " + strings.TrimSpace(fecha)
+}
+
+func textoEPSS(valor *float64) string {
+	if valor == nil {
+		return "—"
+	}
+	return fmt.Sprintf("%.2f", *valor)
+}
+
+func textoPrioridad(prioridad string) string {
+	switch strings.ToLower(strings.TrimSpace(prioridad)) {
+	case string(priority.ActionActuar):
+		return "Actuar"
+	case string(priority.ActionRevisar):
+		return "Revisar"
+	default:
+		return "—"
+	}
 }
 
 func (h *PanelHandler) aplicarCVEsMaquina(vista *panelMaquinaView, r *http.Request,
@@ -333,6 +414,7 @@ func (h *PanelHandler) construirMaquinaVista(r *http.Request, host string,
 		})
 	}
 	ahora := time.Now()
+	contacto, sinReportar := h.contactoHost(detalle.ScanSummary, ahora)
 	return panelMaquinaView{
 		Title: host, NavActual: "maquinas", CSRF: csrfDe(r),
 		Host: host, SO: resumenSOTexto(detalle.ScanSummary),
@@ -341,6 +423,7 @@ func (h *PanelHandler) construirMaquinaVista(r *http.Request, host string,
 		Arquitectura:   valorODash(detalle.OSArchitecture),
 		UltimoEscaneo: h.formatoFechaHora(detalle.ScannedAt) + " · " +
 			edadRelativa(ahora.Sub(detalle.ScannedAt), h.Timezone),
+		UltimoContacto: contacto, SinReportar: sinReportar,
 		Mapped: detalle.Mapped, Unmapped: detalle.Unmapped,
 		Fuentes: fuenteViews, Tecnologias: tecnologias,
 	}
@@ -384,4 +467,35 @@ func valorODash(valor string) string {
 		return "—"
 	}
 	return valor
+}
+
+func (h *PanelHandler) staleAfter() time.Duration {
+	if h.HostStaleAfter <= 0 {
+		return 24 * time.Hour
+	}
+	return h.HostStaleAfter
+}
+
+// contactoHost arma el texto de último contacto y si supera el umbral de
+// inactividad, usando el último escaneo como respaldo si faltara.
+func (h *PanelHandler) contactoHost(resumen ingest.ScanSummary, ahora time.Time) (string, bool) {
+	ultimo := resumen.LastSeen
+	if ultimo.IsZero() {
+		ultimo = resumen.ReceivedAt
+	}
+	if ultimo.IsZero() {
+		ultimo = resumen.ScannedAt
+	}
+	if ultimo.IsZero() {
+		return "Sin contacto registrado", false
+	}
+	transcurrido := ahora.Sub(ultimo)
+	if transcurrido < 0 {
+		transcurrido = 0
+	}
+	edad := edadRelativa(transcurrido, h.Timezone)
+	if transcurrido > h.staleAfter() {
+		return "Sin reportar " + edad, true
+	}
+	return "Reportó " + edad, false
 }

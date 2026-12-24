@@ -144,6 +144,7 @@
         <li>
           <a class="host-link" href="/maquinas/{{.Host}}"><strong>{{.Host}}</strong></a>
           <span class="edad">{{.Edad}}</span>
+          <span class="contacto{{if .SinReportar}} sin-reportar{{end}}">{{.UltimoContacto}}</span>
           <span class="conteo">{{.Mapped}} mapeados · {{.Unmapped}} sin mapear</span>
           {{if .Sources}}
           <ul class="fuentes">

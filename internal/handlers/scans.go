@@ -15,6 +15,7 @@ const maxScanBytes int64 = 8 << 20
 
 type ScanIngester interface {
 	IngestScan(ctx context.Context, payload ingest.Payload) (ingest.Result, error)
+	TouchHostSeen(ctx context.Context, host string) error
 }
 
 type ScansHandler struct {
@@ -29,18 +30,32 @@ func (h *ScansHandler) Ingest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	r.Body = http.MaxBytesReader(w, r.Body, maxScanBytes)
+	principal := scanPrincipalFromContext(r.Context())
+	if principal.Host != "" {
+		if err := h.Store.TouchHostSeen(r.Context(), principal.Host); err != nil {
+			slog.Error("registrar contacto de agente", "host", principal.Host, "error", err)
+			http.Error(w, "Error interno", http.StatusInternalServerError)
+			return
+		}
+	}
 	payload, err := ingest.Decode(r.Body)
 	if err != nil {
 		responderErrorIngesta(w, err)
 		return
 	}
 
-	principal := scanPrincipalFromContext(r.Context())
 	if principal.Host != "" && payload.Host != principal.Host {
 		http.Error(w, fmt.Sprintf(
 			"token de agente del host %s no autoriza ingerir el host %s",
 			principal.Host, payload.Host), http.StatusForbidden)
 		return
+	}
+	if principal.Host == "" {
+		if err := h.Store.TouchHostSeen(r.Context(), payload.Host); err != nil {
+			slog.Error("registrar contacto de admin", "host", payload.Host, "error", err)
+			http.Error(w, "Error interno", http.StatusInternalServerError)
+			return
+		}
 	}
 
 	resultado, err := h.Store.IngestScan(r.Context(), payload)
@@ -73,7 +88,8 @@ func responderErrorIngesta(w http.ResponseWriter, err error) {
 		errors.Is(err, ingest.ErrFechaAusente),
 		errors.Is(err, ingest.ErrServicioInvalido),
 		errors.Is(err, ingest.ErrOSInvalido),
-		errors.Is(err, ingest.ErrHallazgoInvalido):
+		errors.Is(err, ingest.ErrHallazgoInvalido),
+		errors.Is(err, ingest.ErrTriageInvalido):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	default:
 		slog.Error("ingerir escaneo", "error", err)

@@ -15,6 +15,7 @@
     <div><dt>Build</dt><dd>{{.Build}}</dd></div>
     <div><dt>Arquitectura</dt><dd>{{.Arquitectura}}</dd></div>
     <div><dt>Último escaneo</dt><dd>{{.UltimoEscaneo}}</dd></div>
+    <div><dt>Último contacto</dt><dd><span class="contacto{{if .SinReportar}} sin-reportar{{end}}">{{.UltimoContacto}}</span></dd></div>
   </dl>
 
   <section>
@@ -78,10 +79,15 @@
           <thead>
             <tr>
               <th scope="col">CVE</th>
+              <th scope="col">Tipo</th>
               <th scope="col">Servicio</th>
               <th scope="col">Versión</th>
               <th scope="col">Versión corregida</th>
               <th scope="col">Severidad</th>
+              <th scope="col">KEV</th>
+              <th scope="col">EPSS</th>
+              <th scope="col">Prioridad</th>
+              <th scope="col">Triage</th>
               <th scope="col">Evidencia</th>
             </tr>
           </thead>
@@ -89,10 +95,15 @@
             {{range .Hallazgos}}
             <tr>
               <th scope="row">{{.CVEID}}</th>
+              <td>{{.Tipo}}</td>
               <td>{{.Servicio}}</td>
               <td>{{.Version}}</td>
               <td>{{.FixedVersion}}</td>
               <td><span class="sev {{.SeveridadClase}}">{{.SeveridadTexto}}</span></td>
+              <td>{{.KEV}}</td>
+              <td>{{.EPSS}}</td>
+              <td>{{.Prioridad}}</td>
+              <td>{{.TriageEstado}}{{if .TriageNota}} <span class="triage-nota">{{.TriageNota}}</span>{{end}}</td>
               <td>{{.Evidencia}}</td>
             </tr>
             {{end}}

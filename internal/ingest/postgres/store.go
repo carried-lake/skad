@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/fabian/skad/internal/ingest"
+	"github.com/fabian/skad/internal/triage"
 	"github.com/fabian/skad/internal/watchlist"
 	watchlistpostgres "github.com/fabian/skad/internal/watchlist/postgres"
 	"github.com/jackc/pgx/v5"
@@ -70,6 +72,11 @@ func (s *Store) IngestScan(ctx context.Context, payload ingest.Payload) (ingest.
 	}
 	if err := reemplazarHallazgos(ctx, tx, payload, scanID); err != nil {
 		return ingest.Result{}, err
+	}
+	if payload.Triage != nil {
+		if err := reemplazarTriage(ctx, tx, payload.Host, *payload.Triage); err != nil {
+			return ingest.Result{}, err
+		}
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE watchlist_items SET deleted_at = now()
@@ -180,16 +187,46 @@ func reemplazarHallazgos(ctx context.Context, tx pgx.Tx, payload ingest.Payload,
 		return nil
 	}
 	for _, finding := range payload.Findings {
+		kind := strings.TrimSpace(finding.Kind)
+		if kind == "" {
+			kind = "cve"
+		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO findings
-				(host, scan_id, key, cve_id, service, version,
-				 fixed_version, severity, evidence, source)
-			VALUES ($1, $2, $3, $4, $5, $6,
-			        NULLIF($7, ''), $8, $9, NULLIF($10, ''))`,
-			payload.Host, scanID, finding.Key, finding.CVEID, finding.Service,
+				(host, scan_id, key, kind, cve_id, service, version,
+				 fixed_version, severity, evidence, source, priority,
+				 exposed, kev, kev_added, epss, epss_percentile)
+			VALUES ($1, $2, $3, $4, NULLIF($5, ''), $6, NULLIF($7, ''),
+			        NULLIF($8, ''), $9, $10, NULLIF($11, ''), $12,
+			        $13, $14, $15, $16, $17)`,
+			payload.Host, scanID, finding.Key, kind, finding.CVEID, finding.Service,
 			finding.Version, finding.FixedVersion, finding.Severity,
-			finding.Evidence, finding.Source); err != nil {
+			finding.Evidence, finding.Source, finding.Priority,
+			finding.Exposed, finding.KEV, finding.KEVDateAdded,
+			valorFloatNulo(finding.EPSS), valorFloatNulo(finding.EPSSPercentile)); err != nil {
 			return fmt.Errorf("ingest: insertar hallazgo %s: %w", finding.Key, err)
+		}
+	}
+	return nil
+}
+
+func valorFloatNulo(valor *float64) any {
+	if valor == nil {
+		return nil
+	}
+	return *valor
+}
+
+func reemplazarTriage(ctx context.Context, tx pgx.Tx, host string, entries []triage.Entry) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM triage_states WHERE host = $1`, host); err != nil {
+		return fmt.Errorf("ingest: limpiar triage del host: %w", err)
+	}
+	for _, entry := range entries {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO triage_states (host, key, state, note, updated_at)
+			VALUES ($1, $2, $3, $4, $5)`,
+			host, entry.Key, string(entry.State), entry.Note, entry.UpdatedAt); err != nil {
+			return fmt.Errorf("ingest: guardar triage %s: %w", entry.Key, err)
 		}
 	}
 	return nil
@@ -260,25 +297,28 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 }
 
 const columnasResumen = `
-	host, scanned_at, received_at, contract_version,
-	services, mapped, unmapped,
-	COALESCE(distro, ''), COALESCE(os_name, ''), COALESCE(os_version, ''),
-	COALESCE(os_build, ''), COALESCE(os_architecture, ''),
-	COALESCE(package_backend, ''), COALESCE(package_source, '')`
+	s.host, s.scanned_at, s.received_at, s.contract_version,
+	s.services, s.mapped, s.unmapped,
+	COALESCE(s.distro, ''), COALESCE(s.os_name, ''), COALESCE(s.os_version, ''),
+	COALESCE(s.os_build, ''), COALESCE(s.os_architecture, ''),
+	COALESCE(s.package_backend, ''), COALESCE(s.package_source, ''),
+	COALESCE(hs.last_seen, s.received_at)`
 
 func escanearResumen(scanner interface{ Scan(...any) error }, resumen *ingest.ScanSummary) error {
 	return scanner.Scan(&resumen.Host, &resumen.ScannedAt, &resumen.ReceivedAt,
 		&resumen.ContractVersion, &resumen.Services, &resumen.Mapped,
 		&resumen.Unmapped, &resumen.Distro, &resumen.OSName, &resumen.OSVersion,
 		&resumen.OSBuild, &resumen.OSArchitecture, &resumen.PackageBackend,
-		&resumen.PackageSource)
+		&resumen.PackageSource, &resumen.LastSeen)
 }
 
 // HallazgosHost devuelve los hallazgos vigentes del último escaneo del host.
 func (s *Store) HallazgosHost(ctx context.Context, host string) ([]ingest.Finding, error) {
 	rows, err := s.db.Query(ctx, `
-	SELECT key, cve_id, service, version,
-	       COALESCE(fixed_version, ''), severity, evidence, COALESCE(source, '')
+	SELECT key, COALESCE(kind, 'cve'), COALESCE(cve_id, ''), service, COALESCE(version, ''),
+	       COALESCE(fixed_version, ''), severity, evidence, COALESCE(source, ''),
+	       COALESCE(priority, ''), exposed, kev, COALESCE(kev_added, ''),
+	       epss, epss_percentile
 	FROM findings
 	WHERE host = $1
 	ORDER BY key`, host)
@@ -290,10 +330,20 @@ func (s *Store) HallazgosHost(ctx context.Context, host string) ([]ingest.Findin
 	hallazgos := make([]ingest.Finding, 0)
 	for rows.Next() {
 		var finding ingest.Finding
-		if err := rows.Scan(&finding.Key, &finding.CVEID, &finding.Service,
+		var epss, percentile sql.NullFloat64
+		if err := rows.Scan(&finding.Key, &finding.Kind, &finding.CVEID, &finding.Service,
 			&finding.Version, &finding.FixedVersion, &finding.Severity,
-			&finding.Evidence, &finding.Source); err != nil {
+			&finding.Evidence, &finding.Source, &finding.Priority, &finding.Exposed,
+			&finding.KEV, &finding.KEVDateAdded, &epss, &percentile); err != nil {
 			return nil, fmt.Errorf("ingest: leer hallazgo: %w", err)
+		}
+		if epss.Valid {
+			valor := epss.Float64
+			finding.EPSS = &valor
+		}
+		if percentile.Valid {
+			valor := percentile.Float64
+			finding.EPSSPercentile = &valor
 		}
 		hallazgos = append(hallazgos, finding)
 	}
@@ -315,8 +365,9 @@ func (s *Store) UltimosEscaneos(ctx context.Context) ([]ingest.ScanSummary, erro
 			       package_backend, package_source
 			FROM scans
 			ORDER BY host, scanned_at DESC, id DESC
-		) ultimos
-		ORDER BY scanned_at DESC, host`)
+		) s
+		LEFT JOIN host_status hs ON hs.host = s.host
+		ORDER BY s.scanned_at DESC, s.host`)
 	if err != nil {
 		return nil, fmt.Errorf("ingest: últimos escaneos: %w", err)
 	}
@@ -341,17 +392,18 @@ func (s *Store) DetalleMaquina(ctx context.Context, host string) (ingest.ScanDet
 	var resumen ingest.ScanSummary
 	var crudo []byte
 	row := s.db.QueryRow(ctx, `
-		SELECT `+columnasResumen+`, payload
-		FROM scans
-		WHERE host = $1
-		ORDER BY scanned_at DESC, id DESC
+		SELECT `+columnasResumen+`, s.payload
+		FROM scans s
+		LEFT JOIN host_status hs ON hs.host = s.host
+		WHERE s.host = $1
+		ORDER BY s.scanned_at DESC, s.id DESC
 		LIMIT 1`, host)
 	err := row.Scan(
 		&resumen.Host, &resumen.ScannedAt, &resumen.ReceivedAt,
 		&resumen.ContractVersion, &resumen.Services, &resumen.Mapped,
 		&resumen.Unmapped, &resumen.Distro, &resumen.OSName, &resumen.OSVersion,
 		&resumen.OSBuild, &resumen.OSArchitecture, &resumen.PackageBackend,
-		&resumen.PackageSource, &crudo)
+		&resumen.PackageSource, &resumen.LastSeen, &crudo)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ingest.ScanDetail{}, fmt.Errorf("%w: %s", ingest.ErrHostNoEncontrado, host)
 	}
@@ -368,6 +420,49 @@ func (s *Store) DetalleMaquina(ctx context.Context, host string) (ingest.ScanDet
 		servicios = []ingest.Service{}
 	}
 	return ingest.ScanDetail{ScanSummary: resumen, Services: servicios}, nil
+}
+
+// TouchHostSeen registra el último contacto autenticado de un host.
+func (s *Store) TouchHostSeen(ctx context.Context, host string) error {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" {
+		return fmt.Errorf("ingest: host vacío para last_seen")
+	}
+	if _, err := s.db.Exec(ctx, `
+		INSERT INTO host_status (host, last_seen)
+		VALUES ($1, now())
+		ON CONFLICT (host) DO UPDATE SET last_seen = now()`, host); err != nil {
+		return fmt.Errorf("ingest: actualizar last_seen de %s: %w", host, err)
+	}
+	return nil
+}
+
+// TriageHost devuelve el snapshot de triage reflejado para un host.
+func (s *Store) TriageHost(ctx context.Context, host string) (map[string]triage.Entry, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT key, state, note, updated_at
+		FROM triage_states
+		WHERE host = $1
+		ORDER BY key`, host)
+	if err != nil {
+		return nil, fmt.Errorf("ingest: triage del host: %w", err)
+	}
+	defer rows.Close()
+
+	entries := make(map[string]triage.Entry)
+	for rows.Next() {
+		var entry triage.Entry
+		var estado string
+		if err := rows.Scan(&entry.Key, &estado, &entry.Note, &entry.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("ingest: leer triage: %w", err)
+		}
+		entry.State = triage.State(estado)
+		entries[entry.Key] = entry
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("ingest: triage del host: %w", err)
+	}
+	return entries, nil
 }
 
 // FuentesHost devuelve las fuentes del último escaneo del host.

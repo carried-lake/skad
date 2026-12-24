@@ -622,10 +622,10 @@ botones, inputs, badges y barras; los contenedores no son tarjetas anidadas. La
 | Resumen | panel | titular + barra de severidades proporcional (celdas `colspan` sobre track de 34px) + nav de 4 enlaces con número 30px, punto y label |
 | Watchlist | panel | lista con borde superior, label y conteo alineados, modo/origen muted, `Quitar` solo manual |
 | Alta colapsable | panel | `<details>` con summary pill `Agregar etiqueta`; campos con label visible y error `role=alert`/`aria-invalid` |
-| Escaneos | panel | host enlazado a `/maquinas/{host}`, edad relativa, mapeados/sin mapear y fuentes en muted |
+| Escaneos | panel | host enlazado a `/maquinas/{host}`, edad relativa, último contacto (`Reportó`/`Sin reportar` en danger), mapeados/sin mapear y fuentes en muted |
 | Navegación de cabecera | `.nav` | enlaces `Panel` (`/`) y `Máquinas` (`/maquinas`) de 44px con `aria-current="page"` en la sección activa y foco visible |
-| Listado de máquinas | `GET /maquinas` | tabla `.tabla-maquinas` con caption y `th scope`, host enlazado al detalle, SO resumido (`SO no informado` si falta), frescura, servicios y conteo de CVEs; estado vacío con explicación |
-| Detalle de máquina | `GET /maquinas/{host}` | `← Volver a máquinas`, identidad en `<dl class="maquina-identidad">` (SO, familia/backend, build, arquitectura, último escaneo), frescura/fuentes, tabla `Tecnologías` y tabla de CVEs paginada con `return_to` |
+| Listado de máquinas | `GET /maquinas` | tabla `.tabla-maquinas` con caption y `th scope`, host enlazado al detalle, SO resumido (`SO no informado` si falta), último escaneo, último contacto con `.contacto`/`.sin-reportar` en danger, servicios y hallazgos (total, críticas/altas, exposición y `actuar`); estado vacío con explicación |
+| Detalle de máquina | `GET /maquinas/{host}` | `← Volver a máquinas`, identidad en `<dl class="maquina-identidad">` (SO, familia/backend, build, arquitectura, último escaneo y último contacto), frescura/fuentes, tabla `Tecnologías` y tabla de hallazgos v3 con tipo, KEV, EPSS, prioridad, triage de solo lectura (`.triage-nota`) y evidencia; tabla de CVEs v2 paginada con `return_to` |
 | Tabla de CVEs | panel y máquina | header 13px muted, filas hover `#111110`, severidad en badge pill, CVSS con score + `<progress>` de 72px, etiquetas en texto y fecha muted |
 | Detalle | `GET /cves/{id}` | titular serif enorme, meta inline, descripción y matches en prosa, métricas `<dl>` con borde superior y vector mono muted |
 | Banner de error | todas | borde y fondo de peligro, `<details>` técnico, link Recargar |

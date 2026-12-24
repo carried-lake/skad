@@ -169,8 +169,13 @@ func inventoryCommand(args []string, stdout, stderr io.Writer,
 	}
 
 	if *push {
+		states, err := local.TriageAll(ctx)
+		if err != nil {
+			fmt.Fprintln(stderr, "error triage:", err)
+			return 1
+		}
 		client := scanpush.NewClient(pushCfg)
-		result, err := client.Push(ctx, scanpush.BuildPayload(output))
+		result, err := client.Push(ctx, scanpush.BuildPayload(output, states))
 		if err != nil {
 			fmt.Fprintln(stderr, "error push:", err)
 			return 1

@@ -154,7 +154,7 @@ func runServer() int {
 	var panel *handlers.PanelHandler
 	var panelAuth *handlers.PanelAuth
 	if cfg.PanelEnabled {
-		panel = handlers.NewPanelHandler(scanStore, cveSyncHandler, cfg.Timezone, cfg.PanelSince)
+		panel = handlers.NewPanelHandler(scanStore, cveSyncHandler, cfg.Timezone, cfg.PanelSince, cfg.HostStaleAfter)
 		panelAuth = handlers.NewPanelAuth(cfg.APIKey, cfg.PanelCookieSecure)
 	}
 	registrarPanel(mux, cfg.PanelEnabled, panel, panelAuth)

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/fabian/skad/internal/inventory"
 	"github.com/fabian/skad/internal/scanpush"
+	"github.com/fabian/skad/internal/store"
+	"github.com/fabian/skad/internal/triage"
 	"github.com/fabian/skad/internal/watch"
 )
 
@@ -291,9 +294,11 @@ func TestWatchPushConfig(t *testing.T) {
 
 	t.Run("push cableado usa cliente con config validada", func(t *testing.T) {
 		var gotPath, gotAuth string
+		var gotBody map[string]any
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			gotPath = r.URL.Path
 			gotAuth = r.Header.Get("Authorization")
+			json.NewDecoder(r.Body).Decode(&gotBody)
 			w.Header().Set("Content-Type", "application/json")
 			w.Write([]byte(`{"host":"ci-web-01","services":0,"mapped":0,"unmapped":0,"replaced":0}`))
 		}))
@@ -305,11 +310,20 @@ func TestWatchPushConfig(t *testing.T) {
 			Host:    "ci-web-01",
 			AgentID: "0b0e7c2d-3d5a-4d6e-9b0f-8f5f4a1c2d3e",
 		}
-		if err := newPushFunc(cfg)(context.Background(), bundle); err != nil {
+		states := map[string]store.TriageEntry{
+			"exposure:telnet:tcp/23": {Key: "exposure:telnet:tcp/23", State: triage.RiesgoAceptado,
+				Note: "red interna", UpdatedAt: time.Date(2026, 12, 6, 17, 0, 0, 0, time.UTC)},
+		}
+		if err := newPushFunc(cfg)(context.Background(), bundle, states); err != nil {
 			t.Fatalf("push: %v", err)
 		}
 		if gotPath != "/api/scans" || gotAuth != "Bearer token-agente" {
 			t.Fatalf("path = %q, auth = %q", gotPath, gotAuth)
+		}
+		raw, _ := json.Marshal(gotBody["triage"])
+		if !strings.Contains(string(raw), `"key":"exposure:telnet:tcp/23"`) ||
+			!strings.Contains(string(raw), `"state":"riesgo_aceptado"`) {
+			t.Fatalf("triage en payload = %s", raw)
 		}
 	})
 }

@@ -94,3 +94,10 @@ skad triage --json
 `nuevo` alerta de inmediato y aparece en el resumen; `en_revision` solo aparece
 en el resumen; `mitigado` y `riesgo_aceptado` no generan avisos y se cuentan
 como silenciados. El detalle de la TUI muestra el estado y la nota.
+
+El estado vive en SQLite local y sigue siendo la fuente de verdad. Cuando hay
+`SKAD_SERVER_URL`, `inventory --push` y cada ciclo de `watch` envían en el
+payload v3 un snapshot completo de `triage` con `key`, `state`, `note` y
+`updated_at`; el servidor lo refleja por host para que el panel lo muestre en
+modo solo lectura, sin devolver cambios al agente. Si el snapshot viaja vacío,
+el servidor borra las filas de ese host; si el campo se omite, las conserva.

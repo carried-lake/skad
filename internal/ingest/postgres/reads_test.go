@@ -285,3 +285,57 @@ func TestDeleteScanItemRechazado(t *testing.T) {
 		t.Fatalf("Delete manual: %v", err)
 	}
 }
+
+func TestUltimoContactoHost(t *testing.T) {
+	pool := integrationPool(t)
+	ctx := context.Background()
+	asegurarEsquemaBase(t, pool)
+	prepararHost(t, pool, "it-lastseen")
+	store := New(pool)
+
+	if _, err := store.IngestScan(ctx, scanPayload("it-lastseen", hora(6, 12),
+		servicio("nginx", "nginx", "nginx"))); err != nil {
+		t.Fatalf("IngestScan: %v", err)
+	}
+	resumenes, err := store.UltimosEscaneos(ctx)
+	if err != nil {
+		t.Fatalf("UltimosEscaneos: %v", err)
+	}
+	var resumen ingest.ScanSummary
+	for _, r := range resumenes {
+		if r.Host == "it-lastseen" {
+			resumen = r
+			break
+		}
+	}
+	if resumen.LastSeen.IsZero() {
+		t.Fatalf("last_seen vacío en resumen: %+v", resumen)
+	}
+	if resumen.LastSeen.Before(resumen.ReceivedAt) {
+		t.Fatalf("last_seen %v anterior a received_at %v", resumen.LastSeen, resumen.ReceivedAt)
+	}
+
+	if err := store.TouchHostSeen(ctx, "it-lastseen"); err != nil {
+		t.Fatalf("TouchHostSeen inicial: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		UPDATE host_status SET last_seen = received_at - interval '1 day'
+		FROM scans s WHERE s.host = host_status.host AND s.host = 'it-lastseen'`); err != nil {
+		t.Fatalf("preparar last_seen viejo: %v", err)
+	}
+	var antes time.Time
+	if err := pool.QueryRow(ctx, `
+		SELECT last_seen FROM host_status WHERE host = 'it-lastseen'`).Scan(&antes); err != nil {
+		t.Fatalf("leer last_seen viejo: %v", err)
+	}
+	if err := store.TouchHostSeen(ctx, "it-lastseen"); err != nil {
+		t.Fatalf("TouchHostSeen: %v", err)
+	}
+	detalle, err := store.DetalleMaquina(ctx, "it-lastseen")
+	if err != nil {
+		t.Fatalf("DetalleMaquina: %v", err)
+	}
+	if !detalle.LastSeen.After(antes) {
+		t.Fatalf("last_seen no avanzó: antes=%v ahora=%v", antes, detalle.LastSeen)
+	}
+}

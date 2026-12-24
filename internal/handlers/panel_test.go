@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/fabian/skad/internal/ingest"
+	"github.com/fabian/skad/internal/triage"
 	"github.com/fabian/skad/internal/watchlist"
 )
 
@@ -56,6 +57,10 @@ type fakePanelStore struct {
 	hallazgosErr      error
 	hallazgosHits     int
 	hallazgosHost     string
+	triagePorHost     map[string]map[string]triage.Entry
+	triageErr         error
+	triageHits        int
+	triageHost        string
 }
 
 func (f *fakePanelStore) List(context.Context) ([]watchlist.Item, error) {
@@ -124,6 +129,15 @@ func (f *fakePanelStore) HallazgosHost(_ context.Context, host string) ([]ingest
 	return f.hallazgosPorHost[host], f.hallazgosErr
 }
 
+func (f *fakePanelStore) TriageHost(_ context.Context, host string) (map[string]triage.Entry, error) {
+	f.triageHits++
+	f.triageHost = host
+	if f.triageErr != nil {
+		return nil, f.triageErr
+	}
+	return f.triagePorHost[host], nil
+}
+
 func (f *fakePanelStore) DetalleMaquina(_ context.Context, host string) (ingest.ScanDetail, error) {
 	f.maquinaHits++
 	f.maquinaHost = host
@@ -151,7 +165,7 @@ func (f *fakePanelSyncer) Run(ctx context.Context) (int, error) {
 }
 
 func nuevoPanelTest(store *fakePanelStore, syncer *fakePanelSyncer) *PanelHandler {
-	return NewPanelHandler(store, syncer, time.UTC, nil)
+	return NewPanelHandler(store, syncer, time.UTC, nil, 0)
 }
 
 func itemDemo() watchlist.Item {
@@ -731,7 +745,7 @@ func TestPanelNuevasDesdePanelSince(t *testing.T) {
 		{CVEID: "CVE-2026-0001", Severidad: "HIGH", Fecha: &vieja, Labels: []string{"php"}},
 	}, Total: 2, Altas: 2}}
 	rec := httptest.NewRecorder()
-	NewPanelHandler(store, &fakePanelSyncer{}, time.UTC, &since).
+	NewPanelHandler(store, &fakePanelSyncer{}, time.UTC, &since, 0).
 		Home(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 
 	cuerpo := rec.Body.String()
@@ -753,7 +767,7 @@ func TestPanelFechasEnZonaDelPanel(t *testing.T) {
 		{CVEID: "CVE-2026-0001", Severidad: "LOW", Fecha: &fecha, Labels: []string{"php"}},
 	}, Total: 1}}
 	rec := httptest.NewRecorder()
-	NewPanelHandler(store, &fakePanelSyncer{}, tz, nil).
+	NewPanelHandler(store, &fakePanelSyncer{}, tz, nil, 0).
 		Home(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	if !strings.Contains(rec.Body.String(), "2025-12-31") {
 		t.Fatalf("la fecha no se rindió en America/Santiago: %s", rec.Body.String())

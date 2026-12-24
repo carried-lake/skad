@@ -27,6 +27,7 @@ func setBaseEnv(t *testing.T) {
 		"PANEL_COOKIE_SECURE": "false",
 		"PANEL_SINCE":         "",
 		"TZ":                  "",
+		"HOST_STALE_AFTER":    "",
 	}
 	for key, value := range values {
 		t.Setenv(key, value)
@@ -276,5 +277,40 @@ func TestLoadOptionalRechazaEnteroInvalido(t *testing.T) {
 	_, err := LoadOptional()
 	if err == nil || !strings.Contains(err.Error(), "HN_WORKERS") {
 		t.Fatalf("error = %v, quiero que mencione HN_WORKERS", err)
+	}
+}
+
+func TestLoadHostStaleAfter(t *testing.T) {
+	t.Run("valor positivo", func(t *testing.T) {
+		setBaseEnv(t)
+		t.Setenv("HOST_STALE_AFTER", "48h")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if cfg.HostStaleAfter != 48*time.Hour {
+			t.Fatalf("HostStaleAfter = %s, quiero 48h", cfg.HostStaleAfter)
+		}
+	})
+	t.Run("vacío usa 24h", func(t *testing.T) {
+		setBaseEnv(t)
+		t.Setenv("HOST_STALE_AFTER", "")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if cfg.HostStaleAfter != 24*time.Hour {
+			t.Fatalf("HostStaleAfter = %s, quiero 24h", cfg.HostStaleAfter)
+		}
+	})
+	for _, valor := range []string{"0s", "-1h", "ayer"} {
+		t.Run("inválido_"+valor, func(t *testing.T) {
+			setBaseEnv(t)
+			t.Setenv("HOST_STALE_AFTER", valor)
+			_, err := Load()
+			if err == nil || !strings.Contains(err.Error(), "HOST_STALE_AFTER") {
+				t.Fatalf("HOST_STALE_AFTER=%q err = %v, quiero nombrar la variable", valor, err)
+			}
+		})
 	}
 }

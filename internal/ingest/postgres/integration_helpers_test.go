@@ -67,6 +67,7 @@ func asegurarEsquemaBase(t *testing.T, pool *pgxpool.Pool) {
 	aplicarMigracion(t, pool, "000008_agent_push.up.sql")
 	aplicarMigracion(t, pool, "000010_scan_host_os.up.sql")
 	aplicarMigracion(t, pool, "000011_scan_findings.up.sql")
+	aplicarMigracion(t, pool, "000012_panel_findings_triage_seen.up.sql")
 }
 
 func scanPayload(host string, scanned time.Time, services ...ingest.Service) ingest.Payload {
@@ -90,6 +91,8 @@ func limpiarHost(t *testing.T, pool *pgxpool.Pool, host string) {
 	t.Helper()
 	ctx := context.Background()
 	pool.Exec(ctx, `DELETE FROM watchlist_items WHERE host = $1`, host)
+	pool.Exec(ctx, `DELETE FROM triage_states WHERE host = $1`, host)
+	pool.Exec(ctx, `DELETE FROM host_status WHERE host = $1`, host)
 	pool.Exec(ctx, `DELETE FROM scans WHERE host = $1`, host)
 	pool.Exec(ctx, `DELETE FROM watchlist_items WHERE label LIKE $1 AND host IS NULL`,
 		host+"/%")

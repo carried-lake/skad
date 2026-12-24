@@ -169,7 +169,10 @@ repetida no duplica la watchlist activa y deja el mismo conjunto.
 `inventory --json` conserva `contract_version=2` y su bloque `findings` de
 exposición para la TUI. El push del agente (`inventory --push` y `skad watch`
 con `SKAD_SERVER_URL`) usa `contract_version=3` y agrega un bloque `findings`
-de CVEs detectados con la versión instalada:
+con CVEs visibles y hallazgos de exposición; cada hallazgo incluye `kind`,
+`priority`, `exposed`, `kev`, `kev_added`, `epss` y `epss_percentile` cuando
+corresponden. También envía `triage` con el snapshot completo de estados
+locales (`key`, `state`, `note`, `updated_at`).
 
 ```json
 {
@@ -178,13 +181,38 @@ de CVEs detectados con la versión instalada:
   "findings": [
     {
       "key": "cve:CVE-2026-0001:apache2",
+      "kind": "cve",
       "cve_id": "CVE-2026-0001",
       "service": "apache2",
       "version": "2.4.62-1~deb13u1",
       "fixed_version": "2.4.66-1~deb13u1",
       "severity": "ALTA",
       "evidence": "escucha en 0.0.0.0:80",
-      "source": "osv"
+      "source": "osv",
+      "priority": "actuar",
+      "exposed": true,
+      "kev": true,
+      "kev_added": "2025-05-01",
+      "epss": 0.91,
+      "epss_percentile": 0.98
+    },
+    {
+      "key": "exposure:telnet:tcp/23",
+      "kind": "telnet",
+      "cve_id": "",
+      "service": "tcp/23",
+      "version": "",
+      "severity": "media",
+      "evidence": "ss: 0.0.0.0:23 (todas)",
+      "priority": "revisar"
+    }
+  ],
+  "triage": [
+    {
+      "key": "cve:CVE-2026-0001:apache2",
+      "state": "mitigado",
+      "note": "parche pendiente",
+      "updated_at": "2026-12-06T17:00:00Z"
     }
   ]
 }
@@ -193,18 +221,35 @@ de CVEs detectados con la versión instalada:
 | Campo | Obligatorio | Descripción |
 | --- | --- | --- |
 | `key` | sí | Identidad estable del hallazgo en el host. |
-| `cve_id` | sí | Identificador CVE reportado por el agente. |
+| `kind` | no | `cve` por defecto, o `telnet`, `ssh-unused`, `all-interfaces`. |
+| `cve_id` | solo `cve` | Identificador CVE reportado por el agente; vacío en exposición. |
 | `service` | sí | Servicio o producto afectado. |
-| `version` | sí | Versión instalada detectada por el agente. |
+| `version` | solo `cve` | Versión instalada detectada por el agente; vacía en exposición. |
 | `fixed_version` | no | Versión que corrige el CVE; vacío si no hay versión publicada. |
 | `severity` | sí | Severidad reportada por el agente. |
 | `evidence` | sí | Evidencia que sostiene el hallazgo. |
 | `source` | no | Fuente de detección (`osv`, `arch-asa`, `msrc`, etc.). |
+| `priority` | no | `actuar` o `revisar`; vacío solo en agentes v3 previos. |
+| `exposed` | no | El servicio está alcanzable fuera de loopback. |
+| `kev` / `kev_added` | no | Marca KEV de CISA y fecha de alta si existe. |
+| `epss` / `epss_percentile` | no | Score EPSS y percentil en [0,1]. |
 
 Los escaneos v3 se persisten completos en `scans.payload` y sus hallazgos en la
-tabla `findings`, reemplazando por host en la misma transacción. Un escaneo v2
-no trae hallazgos v3 y deja al host sin hallazgos vigentes; el panel de
-máquinas mantiene para ese host el matching por producto.
+tabla `findings`, reemplazando por host en la misma transacción. Un escaneo v3
+previo sin los campos nuevos se acepta con `kind=cve`, prioridad vacía y
+métricas nulas; un escaneo v2 no trae hallazgos v3 y deja al host sin hallazgos
+vigentes, por lo que el panel de máquinas mantiene el matching por producto. El
+bloque `triage` es un snapshot completo por host: si viene vacío borra las filas
+del host y si se omite conserva las existentes. El servidor lo refleja para el
+panel en modo solo lectura; los agentes no reciben estados de vuelta.
+
+Todo contacto autenticado a `POST /api/scans` actualiza `last_seen` con la hora
+del servidor: con token de agente se registra el host del token antes de validar
+el cuerpo (incluso si el payload falla o el escaneo se rechaza); con `API_KEY`
+administrativa se registra el host del payload validado aunque la ingesta
+posterior devuelva `409` o `500`. Una credencial ausente, inválida o revocada no
+actualiza ningún host. El panel usa `last_seen` y `HOST_STALE_AFTER` para marcar
+hosts sin reportar, sin ocultar su último escaneo.
 
 ## Paginación
 

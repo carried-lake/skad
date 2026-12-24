@@ -12,8 +12,9 @@
           <th scope="col">Máquina</th>
           <th scope="col">Sistema operativo</th>
           <th scope="col">Último escaneo</th>
+          <th scope="col">Último contacto</th>
           <th scope="col">Servicios</th>
-          <th scope="col">CVEs</th>
+          <th scope="col">Hallazgos</th>
         </tr>
       </thead>
       <tbody>
@@ -22,6 +23,7 @@
           <th scope="row"><a class="maquina-link" href="{{.URL}}">{{.Host}}</a></th>
           <td>{{.SO}}</td>
           <td>{{.UltimoEscaneo}}</td>
+          <td><span class="contacto{{if .SinReportar}} sin-reportar{{end}}">{{.UltimoContacto}}</span></td>
           <td>{{.Mapped}} mapeados · {{.Unmapped}} sin mapear</td>
           <td>{{.CVEsTexto}}</td>
         </tr>
