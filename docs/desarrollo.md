@@ -11,6 +11,50 @@ go run ./cmd/server backfill-cves --limit 100
 
 `./scripts/run` no se enlaza en el `PATH`; ejecuta desde el código con `go run`.
 
+## Flujo de cambios
+
+### Clasificación
+
+- Negocio: reglas, dominio, contratos o persistencia.
+- Negocio: auth, seguridad, estados o varios paquetes.
+- Negocio: supera aproximadamente diez archivos.
+- Técnico: CI, build, docs, estilos o refactor.
+- En duda, tratar como negocio.
+- Cargar skill local `cambio-negocio`.
+
+### Fases SDD
+
+1. Specify: `proposal.md` y `spec.md`.
+2. Design: `design.md` con dominio y alternativas.
+3. Plan: `tasks.md` pequeñas y verificables.
+4. Implement: código según spec y tareas.
+5. Verify: tests, diff y criterios.
+6. Archive: consolidar specs permanentes.
+
+### Reglas
+
+- DDD: dominio con lenguaje ubicuo.
+- Dominio sin detalles de HTTP o SQL.
+- BDD: cada escenario tiene test.
+- TDD: rojo, verde y refactor.
+- Cada tarea indica test y comando.
+- Sin evidencia, no marcar tarea.
+- Un change OpenSpec equivale a un MR.
+
+```go
+type Estado string
+
+const (
+	Nuevo          Estado = "nuevo"
+	Mitigado       Estado = "mitigado"
+	RiesgoAceptado Estado = "riesgo_aceptado"
+)
+
+func (h Hallazgo) Activo() bool {
+	return h.Estado != Mitigado && h.Estado != RiesgoAceptado
+}
+```
+
 ## Tests y checks
 
 No hace falta base de datos: los handlers usan `pgxmock` y clientes falsos.
@@ -59,10 +103,12 @@ El job se llama `checks`. Un archivo sin `gofmt` hace fallar el pipeline, y
 ## Logs
 
 - La API escribe JSON a **stdout** y a `LOG_DIR/app-YYYY-MM-DD.log`.
-- La TUI escribe solo a `LOG_DIR/tui.log` para no romper la interfaz.
-- `skad watch` escribe a `logs/watch.log` (o `--log`) para no mezclar los ciclos
-  con la salida estándar.
-- Cada request se registra con método, ruta, status y duración.
+- La TUI escribe a `LOG_DIR/tui.log`.
+- No romper la interfaz de terminal.
+- `skad watch` escribe a `logs/watch.log`.
+- `--log` cambia el archivo de salida.
+- No mezclar ciclos con salida estándar.
+- Registrar request: método, ruta, status y duración.
 
 ## Estructura
 

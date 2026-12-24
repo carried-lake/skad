@@ -1,17 +1,55 @@
 # IMPORTANTE
 
-NUNCA AGREGAR COMENTARIOS DE MAS DE 2 LINEAS DE TEXTO.
-Comentar solo lo importante, reglas de negocio, funciones muy complejas.
-Si se encuentra un comentario, eliminarlo o en su defecto solo dejar el titulo, la primera linea o la palabra o referencia necesaria.
+- Comentarios: máximo dos líneas.
+- Comentar solo reglas o funciones complejas.
+- Eliminar comentarios innecesarios.
+- Ante duda, borrar comentario.
 
+# CÓDIGO
 
-# PARA CODIGO
-SIEMPRE funciones atomicas, una cosa por funcion. Jamas utilizar recursivdad a no ser que sea pedido explicitamente por el lenguaje, el usuario o la documentacion de las tecnologias utilziadas en el proyecto.
+- Funciones atómicas: una tarea por función.
+- Sin recursividad salvo indicación explícita.
 
-## SDD y Testing
-Usar SDD (OpenSpec) en lugar de TDD: las specs, proposal y tasks guían el cambio. No se exige escribir el test antes del código ni verlo fallar primero; los tests se escriben junto con la implementación o después, y sí se exige ejecutar la verificación.
+## Flujo del cambio
+
+- Negocio: cargar skill `cambio-negocio`.
+- Cambio de negocio: SDD, DDD, BDD y TDD.
+- Cambio técnico acotado: código y verificación.
+- Duda: actuar como cambio de negocio.
+
+### Clasificación
+
+- Negocio: reglas, dominio, contratos o persistencia.
+- Negocio: auth, seguridad, estados o varios paquetes.
+- Negocio: supera aproximadamente diez archivos.
+- Técnico: CI, build, docs, estilos o refactor local.
+
+### Fases SDD
+
+1. Specify: `proposal.md` y `spec.md`.
+2. Design: `design.md` con dominio y alternativas.
+3. Plan: `tasks.md` pequeñas y verificables.
+4. Implement: código según spec y tareas.
+5. Verify: tests, diff y criterios.
+6. Archive: consolidar specs permanentes.
+
+### Reglas
+
+- TDD: rojo, verde y refactor.
+- Cada escenario BDD tiene test.
+- Cada tarea indica test y comando.
+- No marcar tarea sin evidencia.
+- Dominio sin detalles de HTTP o SQL.
+- Español como lenguaje ubicuo.
+- Un change OpenSpec equivale a un MR.
+- Cada regla: máximo nueve palabras.
 
 ## Design System
-Leer `DESIGN.md` antes de trabajar en UI o estilos: define fuentes, colores, espaciado y direccion visual. Preguntar al usuario antes de apartarse. Al revisar o hacer QA de UI, marcar codigo que no coincida con `DESIGN.md`.
 
-Responde siempre en español, incluidos planes, resúmenes y preguntas
+- Leer `DESIGN.md` antes de UI.
+- Preguntar antes de apartarse del diseño.
+- Marcar código que no coincida con `DESIGN.md`.
+
+## Idioma
+
+- Responder siempre en español.
