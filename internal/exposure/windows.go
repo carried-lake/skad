@@ -1,9 +1,11 @@
 package exposure
 
 import (
+	"bytes"
 	"context"
 	"encoding/xml"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -175,11 +177,6 @@ func (w WindowsAccess) LastAccessConDetalle(ctx context.Context, users []string)
 	return AccessLog{Source: windowsAccessSource, Records: indexAccess(records)}, nil
 }
 
-type securityEventsXML struct {
-	XMLName xml.Name           `xml:"Events"`
-	Events  []securityEventXML `xml:"Event"`
-}
-
 type securityEventXML struct {
 	System struct {
 		TimeCreated struct {
@@ -196,13 +193,13 @@ type securityEventXML struct {
 
 // parseSecurityLog4624 conserva el último acceso por usuario inactivo.
 func parseSecurityLog4624(data []byte, now time.Time, days int) ([]AccessRecord, error) {
-	var root securityEventsXML
-	if err := xml.Unmarshal(data, &root); err != nil {
+	events, err := decodeSecurityEvents(data)
+	if err != nil {
 		return nil, err
 	}
 
 	latest := make(map[string]time.Time)
-	for _, event := range root.Events {
+	for _, event := range events {
 		when, err := event.when()
 		if err != nil {
 			continue
@@ -229,6 +226,44 @@ func parseSecurityLog4624(data []byte, now time.Time, days int) ([]AccessRecord,
 	}
 	sort.Slice(records, func(i, j int) bool { return records[i].User < records[j].User })
 	return records, nil
+}
+
+func decodeSecurityEvents(data []byte) ([]securityEventXML, error) {
+	decoder := xml.NewDecoder(bytes.NewReader(data))
+	events := make([]securityEventXML, 0)
+	sawRoot := false
+	for {
+		token, err := decoder.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		start, ok := token.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		switch start.Name.Local {
+		case "Events":
+			sawRoot = true
+		case "Event":
+			sawRoot = true
+			var event securityEventXML
+			if err := decoder.DecodeElement(&event, &start); err != nil {
+				return nil, err
+			}
+			events = append(events, event)
+		default:
+			if !sawRoot {
+				return nil, fmt.Errorf("formato inesperado: elemento raíz <%s>", start.Name.Local)
+			}
+		}
+	}
+	if !sawRoot {
+		return nil, fmt.Errorf("formato inesperado: XML sin eventos")
+	}
+	return events, nil
 }
 
 func (e securityEventXML) when() (time.Time, error) {

@@ -10,8 +10,7 @@ import (
 	"time"
 )
 
-const securityLog4624 = `<Events>
-<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+const securityLog4624 = `<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
   <System><TimeCreated SystemTime="2024-01-01T10:00:00.000000000Z"/></System>
   <EventData><Data Name="TargetUserName">alice</Data><Data Name="TargetDomainName">LAB</Data></EventData>
 </Event>
@@ -38,8 +37,7 @@ const securityLog4624 = `<Events>
 <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
   <System><TimeCreated SystemTime="2022-01-01T10:00:00.000000000Z"/></System>
   <EventData><Data Name="TargetUserName">UMFD-1</Data></EventData>
-</Event>
-</Events>`
+</Event>`
 
 func TestParseSecurityLog4624(t *testing.T) {
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
