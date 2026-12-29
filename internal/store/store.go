@@ -114,20 +114,46 @@ type Store interface {
 	Close() error
 }
 
+type statFunc func(string) (os.FileInfo, error)
+
 // DefaultPath devuelve el archivo SQLite local del escáner.
 func DefaultPath() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("store: resolver el directorio de datos: %w", err)
 	}
-	path := defaultPath(runtime.GOOS, os.Getenv, home)
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		legacy := legacyPath(runtime.GOOS, os.Getenv, home)
-		if _, legacyErr := os.Stat(legacy); legacyErr == nil {
-			return legacy, nil
-		}
+	return resolveDefaultPath(runtime.GOOS, os.Getenv, home, os.Stat)
+}
+
+// resolveDefaultPath adopta el heredado si el nuevo falta o está vacío.
+func resolveDefaultPath(goos string, getenv func(string) string, home string, stat statFunc) (string, error) {
+	nuevo := defaultPath(goos, getenv, home)
+	heredado := legacyPath(goos, getenv, home)
+	nuevoInfo, err := stat(nuevo)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("store: revisar historial %s: %w", nuevo, err)
 	}
-	return path, nil
+	nuevoExiste := err == nil
+	if nuevoExiste && !nuevoInfo.Mode().IsRegular() {
+		return nuevo, nil
+	}
+	if nuevoExiste && nuevoInfo.Size() > 0 {
+		return nuevo, nil
+	}
+	heredadoInfo, err := stat(heredado)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nuevo, nil
+		}
+		return "", fmt.Errorf("store: revisar historial %s: %w", heredado, err)
+	}
+	if !heredadoInfo.Mode().IsRegular() {
+		return nuevo, nil
+	}
+	if nuevoExiste && heredadoInfo.Size() == 0 {
+		return nuevo, nil
+	}
+	return heredado, nil
 }
 
 // defaultPath resuelve la ruta por SO; es pura para poder testear Windows.
