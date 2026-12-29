@@ -72,27 +72,58 @@ func groupAffected(rows []AffectedProduct) []string {
 	return groups
 }
 
+type fixedCandidate struct {
+	build   string
+	article string
+}
+
 func lowestFixedBuild(rows []AffectedProduct, cveID string) (string, string, bool) {
 	best := ""
 	article := ""
 	for _, row := range rows {
-		if row.CVEID != cveID || strings.TrimSpace(row.FixedBuildNumber) == "" {
+		if row.CVEID != cveID {
 			continue
 		}
-		if _, err := parseBuild(row.FixedBuildNumber); err != nil {
-			continue
-		}
-		if best == "" {
-			best = row.FixedBuildNumber
-			article = row.ArticleID()
-			continue
-		}
-		if compared, err := CompareBuild(row.FixedBuildNumber, best); err == nil && compared < 0 {
-			best = row.FixedBuildNumber
-			article = row.ArticleID()
+		for _, candidate := range fixedCandidates(row) {
+			if _, err := parseBuild(candidate.build); err != nil {
+				continue
+			}
+			if best == "" {
+				best = candidate.build
+				article = candidate.article
+				continue
+			}
+			if compared, err := CompareBuild(candidate.build, best); err == nil && compared < 0 {
+				best = candidate.build
+				article = candidate.article
+			}
 		}
 	}
 	return best, article, best != ""
+}
+
+func fixedCandidates(row AffectedProduct) []fixedCandidate {
+	candidates := make([]fixedCandidate, 0, 1+len(row.KBArticles))
+	if strings.TrimSpace(row.FixedBuildNumber) != "" {
+		candidates = append(candidates, fixedCandidate{
+			build:   row.FixedBuildNumber,
+			article: row.ArticleID(),
+		})
+	}
+	for _, kbArticle := range row.KBArticles {
+		if strings.TrimSpace(kbArticle.FixedBuildNumber) == "" {
+			continue
+		}
+		article := kbArticle.ArticleID()
+		if article == "" {
+			article = row.ArticleID()
+		}
+		candidates = append(candidates, fixedCandidate{
+			build:   kbArticle.FixedBuildNumber,
+			article: article,
+		})
+	}
+	return candidates
 }
 
 func catalogEntry(vulnerability Vulnerability, fixed, article, status string) catalog.CVE {

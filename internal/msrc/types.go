@@ -117,7 +117,17 @@ func flexibleBool(raw json.RawMessage) (bool, error) {
 
 // KBArticle enlaza el boletín que corrige una fila afectada.
 type KBArticle struct {
-	Article string `json:"article"`
+	Article          string `json:"article,omitempty"`
+	ArticleName      string `json:"articleName,omitempty"`
+	FixedBuildNumber string `json:"fixedBuildNumber,omitempty"`
+}
+
+// ArticleID devuelve el KB del artículo anidado.
+func (a KBArticle) ArticleID() string {
+	if a.Article != "" {
+		return a.Article
+	}
+	return a.ArticleName
 }
 
 // AffectedProduct es una fila de affectedProduct para una línea/arquitectura.
@@ -137,7 +147,7 @@ func (a AffectedProduct) ArticleID() string {
 		return a.Article
 	}
 	if len(a.KBArticles) > 0 {
-		return a.KBArticles[0].Article
+		return a.KBArticles[0].ArticleID()
 	}
 	return ""
 }

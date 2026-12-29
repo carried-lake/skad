@@ -80,6 +80,9 @@ func parseBuild(value string) ([]int, error) {
 		return nil, fmt.Errorf("msrc: build vacío")
 	}
 	parts := strings.Split(value, ".")
+	if len(parts) > 2 && strings.TrimSpace(parts[0]) == "10" && strings.TrimSpace(parts[1]) == "0" {
+		parts = parts[2:]
+	}
 	out := make([]int, 0, len(parts))
 	for _, part := range parts {
 		number, err := strconv.Atoi(strings.TrimSpace(part))

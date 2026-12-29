@@ -191,6 +191,8 @@ func TestWindowsBuildCompare(t *testing.T) {
 		{"26100.200", "26100.200", 0},
 		{"26100.300", "26100.200", 1},
 		{"19045.3803", "19045.3803", 0},
+		{"26200.8037", "10.0.26200.10248", -1},
+		{"26200.10300", "10.0.26200.10248", 1},
 	}
 	for _, tc := range cases {
 		got, err := CompareBuild(tc.installed, tc.fixed)
@@ -225,6 +227,43 @@ func TestWindowsBuildMultiplesFilasUsaMenor(t *testing.T) {
 	}
 	if len(cves) != 1 || !strings.Contains(cves[0].FixedVersion, "26100.1800") {
 		t.Fatalf("fixed version = %+v", cves)
+	}
+}
+
+func TestMSRCAffectedKBArticlesAnidados(t *testing.T) {
+	dataset := Dataset{
+		FetchedAt: time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC),
+		Vulnerabilities: []Vulnerability{
+			{CVEID: "CVE-2026-1", Title: "uno", Severity: "Important"},
+		},
+		Affected: []AffectedProduct{{
+			CVEID:           "CVE-2026-1",
+			BaseProductName: "Windows 11 Version 25H2",
+			Architecture:    "x64",
+			KBArticles: []KBArticle{{
+				ArticleName:      "5135566",
+				FixedBuildNumber: "10.0.26200.10248",
+			}},
+		}},
+	}
+	cat, err := BuildCatalog(dataset, "26200.8037")
+	if err != nil {
+		t.Fatalf("BuildCatalog: %v", err)
+	}
+	counts, err := cat.Counts(context.Background())
+	if err != nil {
+		t.Fatalf("Counts: %v", err)
+	}
+	count := counts[Product]
+	if count.Reviewed != 1 || count.Affecting != 1 {
+		t.Fatalf("counts = %+v, quiero 1 revisada y 1 afectada", count)
+	}
+	cves, err := cat.ByProducts(context.Background(), []string{Product})
+	if err != nil {
+		t.Fatalf("ByProducts: %v", err)
+	}
+	if len(cves) != 1 || !strings.Contains(cves[0].FixedVersion, "KB5135566") {
+		t.Fatalf("cves = %+v", cves)
 	}
 }
 
