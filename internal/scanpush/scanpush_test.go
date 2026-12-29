@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"github.com/fabian/skad/internal/inventory"
 	"github.com/fabian/skad/internal/priority"
 	"github.com/fabian/skad/internal/store"
+	"github.com/fabian/skad/internal/store/sqlite"
 	"github.com/fabian/skad/internal/triage"
 )
 
@@ -538,5 +540,87 @@ func TestBuildPayloadTriageVacio(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), `"triage":[]`) {
 		t.Fatalf("triage vacío no se serializa: %s", raw)
+	}
+}
+
+func TestBuildPayloadWatchlistLocalExcluida(t *testing.T) {
+	ctx := context.Background()
+	local, err := sqlite.Open(filepath.Join(t.TempDir(), "local.db"))
+	if err != nil {
+		t.Fatalf("abrir SQLite local: %v", err)
+	}
+	defer local.Close()
+	if _, err := local.WatchlistAdd(ctx, "php", []string{"php8"}); err != nil {
+		t.Fatalf("poblar watchlist local: %v", err)
+	}
+	localItems, err := local.WatchlistAll(ctx)
+	if err != nil {
+		t.Fatalf("leer watchlist local: %v", err)
+	}
+	if len(localItems) != 1 || localItems[0].Label != "php" {
+		t.Fatalf("watchlist local = %+v", localItems)
+	}
+
+	scanned := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	output := inventory.Output{
+		Inventory: &discovery.Inventory{
+			Services: []discovery.Service{{
+				Name: "nginx", Kind: "systemd", Version: "1.24.0", Product: "nginx",
+				CPE: &discovery.CPE{Vendor: "nginx", Product: "nginx"},
+			}},
+			All: []discovery.Service{{
+				Name: "nginx", Kind: "systemd", Version: "1.24.0", Product: "nginx",
+				CPE: &discovery.CPE{Vendor: "nginx", Product: "nginx"},
+			}},
+			Distro: "debian", OSName: "Debian", OSVersion: "13",
+			OSBuild: "build-1", OSArchitecture: "amd64",
+			PackageBackend: "dpkg", PackageSource: "fixtures",
+		},
+		Host: "ci-web-01", AgentID: "agent-1", ScannedAt: scanned,
+		Sources: []store.Source{{Name: "osv", UpdatedAt: scanned.Add(-time.Hour)}},
+	}
+	states := map[string]store.TriageEntry{
+		"cve:CVE-2026-0001:nginx": {
+			Key: "cve:CVE-2026-0001:nginx", State: triage.Mitigado,
+			Note: "en revisión", UpdatedAt: scanned,
+		},
+	}
+
+	payload := BuildPayload(output, states)
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	allowed := map[string]bool{
+		"contract_version": true, "host": true, "agent_id": true,
+		"scanned_at": true, "services": true, "sources": true, "findings": true,
+		"triage": true, "distro": true, "os_name": true, "os_version": true,
+		"os_build": true, "os_architecture": true, "package_backend": true,
+		"package_source": true,
+	}
+	if len(top) != len(allowed) {
+		t.Fatalf("claves del payload = %v, quiero exactamente %d", top, len(allowed))
+	}
+	for key := range top {
+		if !allowed[key] {
+			t.Fatalf("clave inesperada %q en payload: %s", key, raw)
+		}
+	}
+	for key := range allowed {
+		if _, ok := top[key]; !ok {
+			t.Fatalf("falta clave %q en payload: %s", key, raw)
+		}
+	}
+	if payload.Triage == nil || len(*payload.Triage) != 1 {
+		t.Fatalf("triage = %v, quiero incluir el estado local", payload.Triage)
+	}
+	for _, banned := range []string{"watchlist", "php8", "php"} {
+		if strings.Contains(string(raw), banned) {
+			t.Fatalf("el payload no debe contener %q: %s", banned, raw)
+		}
 	}
 }

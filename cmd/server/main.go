@@ -17,6 +17,7 @@ import (
 
 	"github.com/fabian/skad/internal/config"
 	"github.com/fabian/skad/internal/cvesources"
+	"github.com/fabian/skad/internal/cvesync"
 	"github.com/fabian/skad/internal/hackernews"
 	"github.com/fabian/skad/internal/handlers"
 	ingestpostgres "github.com/fabian/skad/internal/ingest/postgres"
@@ -106,14 +107,15 @@ func runServer() int {
 		MaxItems: cfg.HNMaxItems,
 		Workers:  cfg.HNWorkers,
 	}
-	cveSyncHandler := &handlers.CVESyncHandler{
+	cveSyncService := cvesync.New(cvesync.Config{
 		Pool:          pool,
 		Client:        nvd.NewClient(cfg.NVDAPIKey),
 		Chain:         newCVESources(cfg),
 		CNA:           cvesources.NewCVEOrg(cfg.CNABaseURL, cfg.CVESourceTimeout),
 		SourceTimeout: cfg.CVESourceTimeout,
 		Days:          cfg.CVESyncDays,
-	}
+	})
+	cveSyncHandler := &handlers.CVESyncHandler{Service: cveSyncService}
 	scanStore := ingestpostgres.New(pool)
 	scansHandler := &handlers.ScansHandler{Store: scanStore}
 
@@ -156,7 +158,7 @@ func runServer() int {
 	var panel *handlers.PanelHandler
 	var panelAuth *handlers.PanelAuth
 	if cfg.PanelEnabled {
-		panel = handlers.NewPanelHandler(scanStore, cveSyncHandler, cfg.Timezone, cfg.PanelSince, cfg.HostStaleAfter)
+		panel = handlers.NewPanelHandler(scanStore, cveSyncService, cfg.Timezone, cfg.PanelSince, cfg.HostStaleAfter)
 		panelAuth = handlers.NewPanelAuth(cfg.APIKey, cfg.PanelCookieSecure)
 	}
 	registrarPanel(mux, cfg.PanelEnabled, panel, panelAuth)
@@ -179,7 +181,7 @@ func runServer() int {
 		}
 		return res.Sincronizadas, nil
 	})
-	schedulers.start(tickCtx, runCtx, "CVEs (NVD)", cfg.CVESyncInterval, cveSyncHandler.Run)
+	schedulers.start(tickCtx, runCtx, "CVEs (NVD)", cfg.CVESyncInterval, cveSyncService.Run)
 
 	slog.Info("Servidor iniciado", "addr", addr)
 
@@ -340,15 +342,15 @@ func runBackfill(args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	handler := &handlers.CVESyncHandler{
+	service := cvesync.New(cvesync.Config{
 		Pool:          pool,
 		Client:        nvd.NewClient(cfg.NVDAPIKey),
 		Chain:         newCVESources(cfg),
 		CNA:           cvesources.NewCVEOrg(cfg.CNABaseURL, cfg.CVESourceTimeout),
 		SourceTimeout: cfg.CVESourceTimeout,
 		Days:          cfg.CVESyncDays,
-	}
-	enriquecidas, err := handler.Backfill(ctx, *limit)
+	})
+	enriquecidas, err := service.Backfill(ctx, *limit)
 
 	fmt.Printf("CVEs enriquecidas: %d\n", enriquecidas)
 	if err != nil {

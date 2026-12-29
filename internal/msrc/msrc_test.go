@@ -89,6 +89,31 @@ func TestMSRCPaginacion(t *testing.T) {
 	}
 }
 
+func TestMSRCSinSelect(t *testing.T) {
+	recibioSelect := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("$select") {
+			recibioSelect = true
+			http.Error(w, "Service unavailable", http.StatusForbidden)
+			return
+		}
+		fmt.Fprint(w, `{"value":[{"cveNumber":"CVE-2026-1","cveTitle":"uno","severity":"Critical","baseScore":9.8}]}`)
+	}))
+	defer server.Close()
+
+	downloader := HTTPDownloader{BaseURL: server.URL}
+	vulns, err := downloader.Vulnerabilities(context.Background())
+	if err != nil {
+		t.Fatalf("Vulnerabilities: %v", err)
+	}
+	if recibioSelect {
+		t.Fatal("la consulta no debe enviar $select")
+	}
+	if len(vulns) != 1 || vulns[0].CVEID != "CVE-2026-1" {
+		t.Fatalf("vulnerabilidades = %+v", vulns)
+	}
+}
+
 func TestMSRCJSONInvalido(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"value":`)
@@ -110,6 +135,20 @@ func TestMSRCHTTPNo200EsError(t *testing.T) {
 	downloader := HTTPDownloader{BaseURL: server.URL}
 	if _, err := downloader.AffectedProducts(context.Background(), "Windows 11 Version 24H2", "x64"); err == nil {
 		t.Fatal("un HTTP 500 debe devolver error")
+	}
+}
+
+func TestMSRCHTTP403HTML(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusForbidden)
+		fmt.Fprint(w, "<html><title>Service unavailable</title></html>")
+	}))
+	defer server.Close()
+
+	downloader := HTTPDownloader{BaseURL: server.URL}
+	if _, err := downloader.Vulnerabilities(context.Background()); err == nil {
+		t.Fatal("un HTTP 403 HTML debe devolver error")
 	}
 }
 

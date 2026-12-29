@@ -18,9 +18,9 @@ import (
 	"github.com/fabian/skad/internal/inventory"
 	"github.com/fabian/skad/internal/priority"
 	"github.com/fabian/skad/internal/progress"
-	"github.com/fabian/skad/internal/remediation"
 	"github.com/fabian/skad/internal/runtimeenv"
 	"github.com/fabian/skad/internal/store"
+	"github.com/fabian/skad/internal/watchapp"
 	"github.com/fabian/skad/internal/watchlist"
 )
 
@@ -79,24 +79,36 @@ type resources struct {
 	mu      sync.Mutex
 }
 
-// Model es el estado completo de la TUI. Update devuelve copias para que las
-// transiciones sean puras y testeables; resources solo comparte el bundle abierto.
-type Model struct {
-	ctx  context.Context
-	opts Options
+// scanState agrupa los datos y el ciclo del escaneo.
+type scanState struct {
+	services        []discovery.Service
+	cves            []catalog.CVE
+	findings        []exposure.Finding
+	totals          discovery.Totals
+	candidates      []priority.Candidate
+	report          priority.Report
+	level           priority.Level
+	epssThreshold   float64
+	diff            *history.Diff
+	triage          map[string]store.TriageEntry
+	loading         bool
+	pingFrame       int
+	progress        loadProgress
+	err             error
+	snapshot        string
+	source          string
+	scannedAt       time.Time
+	sources         []store.Source
+	warnings        []string
+	distro          string
+	packageBackend  string
+	packageSource   string
+	runtime         runtimeenv.Environment
+	catalogProducts []string
+}
 
-	services []discovery.Service
-	cves     []catalog.CVE
-	findings []exposure.Finding
-	totals   discovery.Totals
-
-	candidates    []priority.Candidate
-	report        priority.Report
-	level         priority.Level
-	epssThreshold float64
-	diff          *history.Diff
-	triage        map[string]store.TriageEntry
-
+// navState agrupa la navegación y el layout.
+type navState struct {
 	view           viewMode
 	cursor         int
 	offset         int
@@ -108,58 +120,60 @@ type Model struct {
 	solutionOffset int
 	contextOffset  int
 	changesOffset  int
-	helpOffset     int
 	focus          focus
 	viewFocus      [5]focus
 	filter         string
 	filterDraft    string
 	filtering      bool
 	all            bool
+	width          int
+	height         int
+}
 
-	loading   bool
-	pingFrame int
-	progress  loadProgress
-	err       error
-
-	width  int
-	height int
-
-	snapshot  string
-	source    string
-	scannedAt time.Time
-	sources   []store.Source
-	warnings  []string
-
-	distro         string
-	packageBackend string
-	packageSource  string
-	runtime        runtimeenv.Environment
-
-	catalogProducts []string
-
-	watchlistItems     []watchlist.LocalItem
-	watchlistCVEs      []watchlistCVEMatch
-	watchlistErr       error
-	watchlistSeq       int
-	watchlistCursor    int
-	watchlistOffset    int
-	watchlistCVECursor int
-	watchlistCVEOffset int
-
-	survey       surveyState
-	surveyResult surveyResultState
-
+// overlayState agrupa los popups y la ayuda.
+type overlayState struct {
+	help             bool
+	helpOffset       int
 	popup            *catalog.CVE
 	popupCandidate   *priority.Candidate
 	popupPanel       popupPanelKind
 	popupNoticeTitle string
 	popupNotice      string
 	popupScroll      int
-	help             bool
+}
 
+// watchlistState agrupa la watchlist local y la encuesta.
+type watchlistState struct {
+	watchlistItems     []watchlist.LocalItem
+	watchlistCVEs      []watchapp.CVEMatch
+	watchlistErr       error
+	watchlistSeq       int
+	watchlistCursor    int
+	watchlistOffset    int
+	watchlistCVECursor int
+	watchlistCVEOffset int
+	survey             surveyState
+	surveyResult       surveyResultState
+}
+
+// contextPanelState agrupa el contexto externo por CVE.
+type contextPanelState struct {
 	contexts      map[string]contextState
 	contextSeq    int
 	contextCancel context.CancelFunc
+}
+
+// Model es el estado completo de la TUI. Update devuelve copias para que las
+// transiciones sean puras y testeables; resources solo comparte el bundle abierto.
+type Model struct {
+	ctx  context.Context
+	opts Options
+
+	scanState
+	navState
+	overlayState
+	watchlistState
+	contextPanelState
 
 	res *resources
 }
@@ -182,18 +196,24 @@ func NewModel(ctx context.Context, opts Options) Model {
 	}
 	opts.Inventory = inventoryOpts
 	return Model{
-		ctx:           ctx,
-		opts:          opts,
-		loading:       true,
-		focus:         focusServices,
-		width:         100,
-		height:        30,
-		level:         level,
-		epssThreshold: threshold,
-		triage:        opts.Triage,
-		view:          viewPriority,
-		contexts:      map[string]contextState{},
-		res:           res,
+		ctx:  ctx,
+		opts: opts,
+		scanState: scanState{
+			loading:       true,
+			level:         level,
+			epssThreshold: threshold,
+			triage:        opts.Triage,
+		},
+		navState: navState{
+			focus:  focusServices,
+			width:  100,
+			height: 30,
+			view:   viewPriority,
+		},
+		contextPanelState: contextPanelState{
+			contexts: map[string]contextState{},
+		},
+		res: res,
 	}
 }
 
@@ -358,50 +378,6 @@ func (m Model) selectedCandidate() (priority.Candidate, bool) {
 	}
 	cursor := clamp(m.priorityCursor, 0, len(candidates)-1)
 	return candidates[cursor], true
-}
-
-// remediationTarget resuelve el objetivo contenedor sin tocar la priorización.
-// Prefiere host si el mismo producto también está instalado en el host.
-func (m Model) remediationTarget(candidate priority.Candidate) remediation.Target {
-	product := strings.TrimSpace(candidate.Service)
-	if product == "" {
-		return remediation.Target{}
-	}
-	matchName := candidate.Kind != priority.KindCVE
-	var match discovery.Service
-	count := 0
-	for _, service := range m.services {
-		if !serviceMatchesKey(service, product, matchName) {
-			continue
-		}
-		if service.Kind != discovery.KindContainer {
-			return remediation.Target{}
-		}
-		match = service
-		count++
-	}
-	if count == 0 {
-		return remediation.Target{}
-	}
-	target := remediation.Target{Container: true}
-	if count == 1 {
-		target.Name = match.Name
-		target.Image = match.Image
-	}
-	return target
-}
-
-// serviceMatchesKey compara el hallazgo con el producto y, si aplica, el nombre.
-func serviceMatchesKey(service discovery.Service, key string, matchName bool) bool {
-	if strings.EqualFold(strings.TrimSpace(service.Product), key) {
-		return true
-	}
-	return matchName && strings.EqualFold(strings.TrimSpace(service.Name), key)
-}
-
-func (m Model) classify() Model {
-	m.report = priority.Build(m.candidates, m.level, m.epssThreshold)
-	return m.clampPriority()
 }
 
 func (m Model) clampPriority() Model {

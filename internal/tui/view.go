@@ -20,6 +20,7 @@ import (
 	"github.com/fabian/skad/internal/runtimeenv"
 	"github.com/fabian/skad/internal/store"
 	"github.com/fabian/skad/internal/triage"
+	"github.com/fabian/skad/internal/watchapp"
 	"github.com/fabian/skad/internal/watchlist"
 )
 
@@ -197,28 +198,35 @@ func (m Model) packageLabel() string {
 	return base + " · " + m.runtime.Label()
 }
 
-func (m Model) renderBanner() string {
+func (m Model) bannerLines() []string {
 	if !m.hasBanner() {
-		return ""
+		return nil
 	}
-
-	text := ""
-	switch {
-	case m.err != nil:
-		text = "error: " + m.err.Error() + " · r reintenta · q sale"
-	case len(m.warnings) > 0:
-		text = strings.Join(m.warnings, " · ")
-	case m.source == inventory.SourceFixtures:
-		text = "catálogo JSON (fixtures) · sin base de datos"
-	}
-
-	text = oneLine(text)
-	style := styleWarning
 	if m.err != nil {
-		style = styleDanger
+		text := "error: " + m.err.Error() + " · r reintenta · q sale"
+		return []string{m.bannerLine(oneLine(text), styleDanger)}
 	}
+	if len(m.warnings) > 0 {
+		lines := make([]string, 0, len(m.warnings))
+		for _, warning := range m.warnings {
+			lines = append(lines, m.bannerLine(oneLine(warning), styleWarning))
+		}
+		return lines
+	}
+	if m.source == inventory.SourceFixtures {
+		text := "catálogo JSON (fixtures) · sin base de datos"
+		return []string{m.bannerLine(oneLine(text), styleWarning)}
+	}
+	return nil
+}
+
+func (m Model) bannerLine(text string, style lipgloss.Style) string {
 	line := style.Render("⚠ " + truncate(text, max(m.width-3, 1)))
 	return truncate(line, m.width)
+}
+
+func (m Model) renderBanner() string {
+	return strings.Join(m.bannerLines(), "\n")
 }
 
 func (m Model) renderBody() string {
@@ -316,7 +324,7 @@ func (m Model) solutionTitle() string {
 	if !ok {
 		return " Solución "
 	}
-	plan, hasPlan := remediation.For(candidate, m.remediationEnv(), m.remediationTarget(candidate))
+	plan, hasPlan := remediation.For(candidate, m.remediationEnv(), remediation.TargetFor(candidate, m.services))
 	if !hasPlan || plan.Context == "" {
 		return " Solución "
 	}
@@ -568,7 +576,7 @@ func (m Model) solutionLines(width int) []string {
 	if !ok {
 		return []string{styleMuted.Render("ningún hallazgo seleccionado")}
 	}
-	plan, hasPlan := remediation.For(candidate, m.remediationEnv(), m.remediationTarget(candidate))
+	plan, hasPlan := remediation.For(candidate, m.remediationEnv(), remediation.TargetFor(candidate, m.services))
 	if !hasPlan {
 		return []string{styleMuted.Render("sin recomendación disponible")}
 	}
@@ -636,7 +644,7 @@ func (m Model) serviceLabel(candidate priority.Candidate) string {
 	if label == "" {
 		return "—"
 	}
-	target := m.remediationTarget(candidate)
+	target := remediation.TargetFor(candidate, m.services)
 	if !target.Container {
 		return label
 	}
@@ -869,10 +877,10 @@ func (m Model) renderTechnologiesDetail(width, height int) string {
 	return m.panel(width, height, active).Render(strings.Join(fill(lines, contentH, contentW), "\n"))
 }
 
-func (m Model) renderWatchlistCVERow(match watchlistCVEMatch, selected bool, width int) string {
-	severity := severityLabel(match.cve.Severity)
-	labels := strings.Join(match.labels, ", ")
-	line := fmt.Sprintf("%s %s %s", padRight(severity, 7), padRight(truncate(match.cve.CVEID, 15), 15), labels)
+func (m Model) renderWatchlistCVERow(match watchapp.CVEMatch, selected bool, width int) string {
+	severity := severityLabel(match.CVE.Severity)
+	labels := strings.Join(match.Labels, ", ")
+	line := fmt.Sprintf("%s %s %s", padRight(severity, 7), padRight(truncate(match.CVE.CVEID, 15), 15), labels)
 	line = truncate(line, width)
 	if selected {
 		return styleSelected.Width(width).MaxWidth(width).Render(line)
@@ -888,8 +896,8 @@ func (m Model) watchlistDetailLines(cve catalog.CVE, width int) []string {
 	}
 	labels := ""
 	for _, match := range m.watchlistCVEs {
-		if match.cve.CVEID == cve.CVEID {
-			labels = strings.Join(match.labels, ", ")
+		if match.CVE.CVEID == cve.CVEID {
+			labels = strings.Join(match.Labels, ", ")
 			break
 		}
 	}

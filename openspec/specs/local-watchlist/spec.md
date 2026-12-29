@@ -9,10 +9,11 @@ en SQLite local y ver desde la TUI qué CVEs del catálogo las afectan.
 
 ### Requirement: Persistencia local de la watchlist
 
-La TUI SHALL guardar la watchlist en SQLite local, con etiqueta normalizada
+La TUI SHALL guardar la watchlist en SQLite local con etiqueta normalizada
 única y aliases normalizados. La tabla SHALL crearse de forma aditiva e
-idempotente y SHALL sobrevivir al reinicio sin Postgres. Una etiqueta vacía o
-duplicada SHALL rechazarse con un error visible.
+idempotente y SHALL sobrevivir al reinicio sin Postgres. Etiquetas vacías,
+duplicadas o aliases en conflicto con otro ítem activo SHALL rechazarse con un
+error visible y sin escribir filas.
 
 #### Scenario: Alta válida
 
@@ -26,11 +27,25 @@ duplicada SHALL rechazarse con un error visible.
 - **THEN** el alta falla con un error que nombra la etiqueta duplicada
 - **AND** la watchlist conserva un solo ítem
 
+#### Scenario: Alias en conflicto con otro ítem
+
+- **WHEN** existe un ítem activo con alias `apache2`
+- **AND** se intenta añadir otro ítem con alias `apache2`
+- **THEN** el alta falla con un error de validación que nombra el alias
+- **AND** no se escribe ninguna fila
+
 #### Scenario: Etiqueta vacía
 
 - **WHEN** se intenta añadir una etiqueta con solo espacios
 - **THEN** el alta falla con un error de validación
 - **AND** no se escribe ninguna fila
+
+#### Scenario: Alias liberado al borrar un ítem
+
+- **WHEN** se borra el ítem dueño del alias `apache2`
+- **AND** otro ítem intenta añadir `apache2` como alias
+- **THEN** el alta tiene éxito
+- **AND** el ítem borrado no participa del matching
 
 #### Scenario: Reinicio sin Postgres
 
@@ -181,3 +196,42 @@ producto fuera de catálogo y producto sin CVEs, y SHALL abrir el popup de la CV
 - **WHEN** la consulta de CVEs falla
 - **THEN** la pestaña muestra un banner con el error
 - **AND** conserva la watchlist y las coincidencias anteriores
+
+### Requirement: Aislamiento de la watchlist local
+
+La watchlist local SHALL ser de ámbito por dispositivo, guardada en SQLite y
+usada solo por la TUI. La TUI SHALL NOT recibir ni mostrar ítems del panel
+central, y el servidor SHALL NOT ingerir ítems manuales locales.
+
+#### Scenario: Ítem local no viaja al servidor
+
+- **WHEN** la TUI añade `php` con alias `php8` a la watchlist local
+- **AND** se ejecuta un push de escaneo
+- **THEN** el payload no contiene `php`, `php8` ni una sección de watchlist
+- **AND** el panel central no muestra ese ítem local
+
+#### Scenario: Ítem del panel no aparece en la TUI
+
+- **WHEN** el panel central crea un ítem manual `nginx`
+- **THEN** la watchlist local de la TUI sigue sin `nginx`
+- **AND** el matching local no usa ese ítem
+
+#### Scenario: Misma etiqueta en ámbitos distintos
+
+- **WHEN** la TUI local vigila `php` y el panel central también tiene `php`
+- **THEN** ambos ítems existen en sus respectivos almacenes sin conflicto
+- **AND** editar o borrar uno no modifica el otro
+
+### Requirement: Validación del borrador de encuesta
+
+El borrador de la encuesta SHALL aplicar el mismo contrato de validación que el
+store local. Un conflicto SHALL impedir añadir el ítem al borrador sin escribir
+en SQLite.
+
+#### Scenario: Alias en conflicto en el borrador
+
+- **WHEN** la watchlist activa posee el alias `apache2`
+- **AND** el usuario intenta añadir en la encuesta otro ítem con alias `apache2`
+- **THEN** la encuesta muestra el error de validación del dominio
+- **AND** el borrador no incorpora el ítem
+- **AND** no se escribe en SQLite

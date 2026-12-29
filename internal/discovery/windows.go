@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -64,6 +65,45 @@ type WindowsData struct {
 	Warnings  []string          `json:"warnings,omitempty"`
 }
 
+// WindowsListenerReport expone un listener Windows con su ámbito.
+type WindowsListenerReport struct {
+	Port    int    `json:"port"`
+	Address string `json:"address"`
+	Scope   string `json:"scope"`
+	PID     uint32 `json:"pid"`
+}
+
+// WindowsReport es la vista del modelo crudo Windows para el contrato JSON.
+type WindowsReport struct {
+	Host      HostInfo                `json:"host"`
+	Services  []WindowsService        `json:"services"`
+	Software  []WindowsSoftware       `json:"software"`
+	Listeners []WindowsListenerReport `json:"listeners"`
+}
+
+// Report arma la vista de contrato sin mutar el modelo crudo.
+func (data WindowsData) Report() WindowsReport {
+	listeners := make([]WindowsListenerReport, 0, len(data.Listeners))
+	for _, listener := range data.Listeners {
+		address := strings.TrimSpace(listener.Address)
+		if address == "" {
+			address = "*"
+		}
+		listeners = append(listeners, WindowsListenerReport{
+			Port:    listener.Port,
+			Address: address,
+			Scope:   scopeForAddress(address),
+			PID:     listener.PID,
+		})
+	}
+	return WindowsReport{
+		Host:      data.Host,
+		Services:  append([]WindowsService{}, data.Services...),
+		Software:  append([]WindowsSoftware{}, data.Software...),
+		Listeners: listeners,
+	}
+}
+
 // LoadWindowsFixture lee demo/windows-fixtures.json.
 func LoadWindowsFixture(path string) (WindowsData, error) {
 	raw, err := os.ReadFile(path)
@@ -74,7 +114,24 @@ func LoadWindowsFixture(path string) (WindowsData, error) {
 	if err := json.Unmarshal(raw, &data); err != nil {
 		return WindowsData{}, fmt.Errorf("discovery: decodificar fixtures Windows %s: %w", path, err)
 	}
+	data.Host = normalizeWindowsHost(data.Host)
 	return data, nil
+}
+
+func normalizeWindowsHost(host HostInfo) HostInfo {
+	lower := strings.ToLower(host.ProductName)
+	index := strings.Index(lower, "windows 10")
+	if index < 0 {
+		return host
+	}
+	parts := strings.SplitN(strings.TrimSpace(host.Build), ".", 2)
+	major, err := strconv.Atoi(parts[0])
+	if err != nil || major < 22000 {
+		return host
+	}
+	host.ProductName = host.ProductName[:index] + "Windows 11" +
+		host.ProductName[index+len("windows 10"):]
+	return host
 }
 
 // DiscoverWindows ejecuta el colector nativo y arma el inventario.
@@ -101,6 +158,7 @@ func DiscoverWindowsWith(ctx context.Context, data WindowsData, mapping *Mapping
 	if mapping == nil {
 		return nil, errors.New("discovery: mapping nil")
 	}
+	data.Host = normalizeWindowsHost(data.Host)
 
 	listening := windowsListening(data.Listeners)
 	inv := &Inventory{

@@ -15,6 +15,7 @@ import (
 	"github.com/fabian/skad/internal/history"
 	"github.com/fabian/skad/internal/inventory"
 	"github.com/fabian/skad/internal/priority"
+	"github.com/fabian/skad/internal/watchapp"
 	"github.com/fabian/skad/internal/watchlist"
 )
 
@@ -140,7 +141,7 @@ func testModel() Model {
 func priorityTestModel() Model {
 	m := testModel()
 	m.view = viewPriority
-	m = m.classify()
+	m = m.classifyForTest()
 	return m
 }
 
@@ -164,7 +165,7 @@ func TestScrollDentroDelPanelPriorizado(t *testing.T) {
 			Severity: "MEDIA", Exposed: true, KEV: true,
 		})
 	}
-	model = model.classify()
+	model = model.classifyForTest()
 
 	for i := 0; i < 15; i++ {
 		model, _ = updateKey(t, model, "j")
@@ -190,7 +191,7 @@ func TestPopupEstadoCoincideConDetalle(t *testing.T) {
 			model.candidates[i].Status = "no_afecta"
 		}
 	}
-	model = model.classify()
+	model = model.classifyForTest()
 	for i, candidate := range model.visibleCandidates() {
 		if candidate.CVEID == "CVE-2026-0002" {
 			model.priorityCursor = i
@@ -332,7 +333,7 @@ func TestPaginacionPrioridadReversible(t *testing.T) {
 		}
 		model.priorityCursor = 0
 		model.priorityOffset = 0
-		model = model.classify()
+		model = model.classifyForTest()
 		page := model.priorityPageSize()
 		if page <= 0 || page >= 58 {
 			t.Fatalf("%dx%d página = %d", size[0], size[1], page)
@@ -353,7 +354,7 @@ func TestPaginacionPrioridadReversible(t *testing.T) {
 				hn: cvecontext.HNResult{Mentions: []cvecontext.Mention{{Title: "titular"}}},
 			},
 		}
-		model = model.classify()
+		model = model.classifyForTest()
 		if got := model.priorityPageSize(); got != page {
 			t.Fatalf("%dx%d la página cambió con el contenido: %d -> %d", size[0], size[1], page, got)
 		}
@@ -377,7 +378,7 @@ func TestResizeConservaSeleccionYAvisaPanelesOcultos(t *testing.T) {
 		})
 	}
 	model.priorityCursor = 15
-	model = model.classify()
+	model = model.classifyForTest()
 	model = model.clampPriority()
 	selected, ok := model.selectedCandidate()
 	if !ok {
@@ -501,7 +502,7 @@ func TestAgrandarTerminalRellenaListaPrioridad(t *testing.T) {
 		})
 	}
 	model.priorityCursor = 0
-	model = model.classify()
+	model = model.classifyForTest()
 	for i := 0; i < len(model.visibleCandidates())-1; i++ {
 		model = model.movePriority(1)
 	}
@@ -609,8 +610,8 @@ func TestAtajosSoloEnSuPestana(t *testing.T) {
 				{ID: 1, Label: "apache2"},
 				{ID: 2, Label: "samba"},
 			}
-			m.watchlistCVEs = []watchlistCVEMatch{
-				{cve: m.cves[0], labels: []string{"apache2"}},
+			m.watchlistCVEs = []watchapp.CVEMatch{
+				{CVE: m.cves[0], Labels: []string{"apache2"}},
 			}
 			return m
 		}(),
@@ -678,7 +679,7 @@ func TestEnterAbrePopupExposicion(t *testing.T) {
 			model.candidates[i].Evidence = strings.Repeat("evidencia larga ", 80) + "final-marcador"
 		}
 	}
-	model = model.classify()
+	model = model.classifyForTest()
 	model, _ = openExposure(model)
 	model, _ = updateKey(t, model, "enter")
 	if strings.Contains(renderASCII(model.render()), "final-marcador") {

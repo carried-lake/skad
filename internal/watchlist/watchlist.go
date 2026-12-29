@@ -74,11 +74,15 @@ func Normalizar(s string) string {
 }
 
 func PrepararAliases(raw string) ([]string, error) {
+	return prepararAliases(raw, "")
+}
+
+func prepararAliases(raw, etiqueta string) ([]string, error) {
 	vistos := make(map[string]bool)
 	aliases := make([]string, 0)
 	for _, parte := range strings.Split(raw, ",") {
 		alias := Normalizar(parte)
-		if alias == "" || vistos[alias] {
+		if alias == "" || alias == etiqueta || vistos[alias] {
 			continue
 		}
 		vistos[alias] = true
@@ -113,7 +117,7 @@ func PrepararItem(input ItemInput) (Item, error) {
 	}
 	vendor := Normalizar(input.Vendor)
 	product := Normalizar(input.Product)
-	aliases, err := PrepararAliases(input.Aliases)
+	aliases, err := prepararAliases(input.Aliases, label)
 	if err != nil {
 		return Item{}, err
 	}

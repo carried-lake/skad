@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fabian/skad/internal/discovery"
 	"github.com/fabian/skad/internal/priority"
 )
 
@@ -598,5 +599,71 @@ func TestPlanDeterminista(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestTargetForServicioVacio(t *testing.T) {
+	candidate := priority.Candidate{Service: "   ", Kind: priority.KindCVE}
+	services := []discovery.Service{{
+		Name: "compras-mysql8", Kind: discovery.KindContainer, Product: "mysql",
+		Image: "docker.io/library/mysql:8.0.31",
+	}}
+	if target := TargetFor(candidate, services); target != (Target{}) {
+		t.Fatalf("servicio vacío no debe resolver objetivo: %+v", target)
+	}
+}
+
+func TestTargetForUnContenedor(t *testing.T) {
+	candidate := priority.Candidate{Service: "mysql", Kind: priority.KindCVE}
+	services := []discovery.Service{{
+		Name: "compras-mysql8", Kind: discovery.KindContainer, Product: "mysql",
+		Image: "docker.io/library/mysql:8.0.31",
+	}}
+	target := TargetFor(candidate, services)
+	if !target.Container || target.Name != "compras-mysql8" || target.Image != "docker.io/library/mysql:8.0.31" {
+		t.Fatalf("objetivo de un contenedor = %+v", target)
+	}
+}
+
+func TestTargetForVariosContenedores(t *testing.T) {
+	candidate := priority.Candidate{Service: "mysql", Kind: priority.KindCVE}
+	services := []discovery.Service{
+		{Name: "compras-mysql8", Kind: discovery.KindContainer, Product: "mysql", Image: "mysql:8.0.31"},
+		{Name: "reportes-mysql8", Kind: discovery.KindContainer, Product: "mysql", Image: "mysql:8.0.30"},
+	}
+	target := TargetFor(candidate, services)
+	if !target.Container || target.Name != "" || target.Image != "" {
+		t.Fatalf("varios contenedores debe ser genérico: %+v", target)
+	}
+}
+
+func TestTargetForHostNoEsContenedor(t *testing.T) {
+	candidate := priority.Candidate{Service: "mysql", Kind: priority.KindCVE}
+	services := []discovery.Service{
+		{Name: "compras-mysql8", Kind: discovery.KindContainer, Product: "mysql", Image: "mysql:8.0.31"},
+		{Name: "mysqld", Kind: discovery.KindSystemd, Product: "mysql"},
+	}
+	if target := TargetFor(candidate, services); target != (Target{}) {
+		t.Fatalf("si el producto también está en host debe preferir host: %+v", target)
+	}
+	onlyHost := []discovery.Service{{Name: "mysqld", Kind: discovery.KindSystemd, Product: "mysql"}}
+	if target := TargetFor(candidate, onlyHost); target != (Target{}) {
+		t.Fatalf("un servicio de host no es contenedor: %+v", target)
+	}
+}
+
+func TestTargetForExposicionPorNombre(t *testing.T) {
+	candidate := priority.Candidate{Service: "web", Kind: "telnet"}
+	services := []discovery.Service{{
+		Name: "web", Kind: discovery.KindContainer, Product: "httpd",
+		Image: "docker.io/library/httpd:2.4.66",
+	}}
+	target := TargetFor(candidate, services)
+	if !target.Container || target.Name != "web" || target.Image != "docker.io/library/httpd:2.4.66" {
+		t.Fatalf("objetivo por nombre = %+v", target)
+	}
+	cve := priority.Candidate{Service: "web", Kind: priority.KindCVE}
+	if target := TargetFor(cve, services); target != (Target{}) {
+		t.Fatalf("una CVE no debe emparejar por nombre de servicio: %+v", target)
 	}
 }

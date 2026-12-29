@@ -708,6 +708,28 @@ posterior.
 - CI de GitLab: `go test ./...`, `go vet ./...`,
   `git ls-files -z '*.go' | xargs -0 gofmt -l` y `go build ./...`.
 
+## Alcance y sincronización de watchlists
+
+Hay dos watchlists independientes. No existe sincronización entre ellas ni un
+contrato de transporte para ítems manuales locales.
+
+| Ámbito | Almacén | Quién lo edita | Contenido |
+|---|---|---|---|
+| Watchlist local | SQLite del dispositivo (`watchlist_items`: `label`, `aliases`) | TUI (encuesta y pestaña Tecnologías) | Tecnologías seguidas manualmente en ese dispositivo |
+| Watchlist central | PostgreSQL del panel (`watchlist_items`: `origin`, `host`, `vendor`, `product`, `match_mode`, soft-delete) | Panel (manuales) e ingesta de escaneos (`origin=scan` derivados de servicios con CPE) | Manuales del panel más ítems `origin=scan` activos por host |
+
+Propiedad y frontera:
+
+- La **watchlist local** es por dispositivo, solo la lee y usa la TUI para su
+  matching local. El servidor no la ingesta ni la muestra en el panel.
+- La **watchlist central** es del panel y solo se alimenta de altas manuales del
+  panel y de ítems `origin=scan` derivados de servicios con CPE. La TUI no
+  recibe ni muestra la watchlist central.
+- El push solo transporta inventario, fuentes, hallazgos y triage; nunca envía
+  la watchlist local (no hay sección `watchlist` en el payload).
+- Una misma etiqueta puede coexistir en ambos ámbitos: los espacios de nombres
+  son distintos y editar o borrar en uno no modifica el otro.
+
 ## Open Questions
 
 - ¿La watchlist se siembra desde `.env` o solo desde el panel? Para el MVP,

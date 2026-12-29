@@ -32,32 +32,6 @@ generar otro.
 - **WHEN** se usa una base SQLite distinta
 - **THEN** el `agent_id` generado es distinto del de la primera base
 
-### Requirement: Payload de push v2 acotado
-
-El push SHALL enviar a `POST /api/scans` un JSON con `contract_version=2`,
-`host`, `agent_id`, `scanned_at`, `services` y `sources`; SHALL omitir
-`findings`, `priority`, `changes` y `warnings`. Cada servicio SHALL conservar
-nombre, tipo, versión, producto y CPE opcional, y `scanned_at` SHALL ir en RFC
-3339 UTC.
-
-#### Scenario: Payload mínimo
-
-- **WHEN** se arma el push de un inventario con hallazgos y prioridad
-- **THEN** el JSON enviado contiene solo los campos del contrato v2
-- **AND** no incluye `findings`, `priority`, `changes` ni `warnings`
-
-#### Scenario: Servicios con y sin CPE
-
-- **WHEN** el inventario tiene un servicio con CPE y otro sin CPE
-- **THEN** el payload conserva el CPE del primero
-- **AND** el segundo se envía sin `cpe`
-- **AND** se conservan nombre, tipo, versión y producto de ambos
-
-#### Scenario: Fecha del escaneo
-
-- **WHEN** el inventario tiene `scanned_at` en otra zona horaria
-- **THEN** el payload lo envía como RFC 3339 en UTC
-
 ### Requirement: `inventory --push` manual
 
 Cuando se pasa `--push`, `inventory` SHALL guardar el escaneo local y enviarlo
@@ -183,3 +157,79 @@ El push v3 SHALL incluir la lista completa de estados de triage local con `key`,
 - **WHEN** `watch` guarda un escaneo con push configurado y el triage local cambió antes del ciclo
 - **THEN** el payload enviado incluye el snapshot de triage vigente de esa base SQLite
 - **AND** un fallo de push sigue siendo un warning que no aborta el ciclo ni la outbox local
+
+### Requirement: Exclusión de watchlist local en el payload
+
+El payload de push SHALL contener solo los campos del contrato de escaneo
+vigente; SHALL NOT incluir ítems, etiquetas ni aliases de la watchlist local de
+la TUI.
+
+#### Scenario: Watchlist local presente en SQLite
+
+- **WHEN** la base local tiene ítems en `watchlist_items`
+- **AND** se arma un payload de push
+- **THEN** el payload no tiene sección `watchlist`
+- **AND** ninguna etiqueta o alias local aparece en `services`, `findings`,
+  `triage` ni en otro campo del payload
+
+#### Scenario: Triage local sí viaja en el payload
+
+- **WHEN** la base local tiene estados de triage y watchlist
+- **THEN** el payload incluye `triage`
+- **AND** la watchlist local sigue excluida
+
+### Requirement: Payload de push v3 con hallazgos
+
+El push SHALL enviar a `POST /api/scans` un JSON con `contract_version=3`,
+`host`, `agent_id`, `scanned_at`, `services`, `sources`, `findings` y metadatos
+opcionales de SO. Cada hallazgo SHALL llevar `key`, `cve_id`, `service`,
+`version`, `fixed_version` opcional, `severity`, `evidence` y `source`
+opcional.
+
+#### Scenario: Payload v3 con hallazgos
+
+- **WHEN** se arma el push de un inventario con candidatos CVE en `actuar` y
+  `revisar`
+- **THEN** el JSON enviado declara `contract_version=3`
+- **AND** el bloque `findings` incluye esos candidatos con `key`, `cve_id`,
+  `service`, `version`, `severity` y `evidence`
+- **AND** cada `fixed_version` y `source` disponible viaja en el hallazgo
+
+#### Scenario: Hallazgo con versión instalada y versión corregida
+
+- **WHEN** un candidato CVE tiene `InstalledVersion=2.4.62-1` y
+  `FixedVersion=2.4.66-1`
+- **THEN** el hallazgo enviado lleva `version=2.4.62-1`
+- **AND** lleva `fixed_version=2.4.66-1`
+
+#### Scenario: Solo CVEs visibles del agente
+
+- **WHEN** el inventario tiene un candidato CVE y un candidato de exposición
+- **THEN** el payload incluye el candidato CVE en `findings`
+- **AND** no incluye el candidato de exposición
+- **AND** no incluye CVEs ocultas por el nivel de severidad del agente
+
+#### Scenario: Sin hallazgos CVE
+
+- **WHEN** el inventario no tiene candidatos CVE visibles
+- **THEN** el JSON incluye `"findings":[]`
+- **AND** no omite el campo ni lo envía como `null`
+
+#### Scenario: Servicios con y sin CPE
+
+- **WHEN** el inventario tiene un servicio no interno con CPE y otro sin CPE
+- **THEN** el payload conserva el CPE del primero y envía sin `cpe` al segundo
+- **AND** excluye las unidades internas como `systemd-*` o `dbus`
+
+#### Scenario: Metadatos de SO y fecha
+
+- **WHEN** el inventario informa `distro`, `os_name`, `os_version` o
+  `package_backend` y un `scanned_at` en otra zona horaria
+- **THEN** el payload incluye los metadatos disponibles en el nivel superior
+- **AND** envía `scanned_at` en RFC 3339 UTC
+
+#### Scenario: Campos fuera del contrato
+
+- **WHEN** se arma el push de un inventario con `priority`, `changes` o
+  `warnings`
+- **THEN** el payload v3 no incluye esos campos como bloques de primer nivel

@@ -72,11 +72,13 @@ go build ./cmd/tui ./cmd/server
 Los tests de integración validan el SQL real del upsert, del backfill, de la
 paginación del panel, de las migraciones (incluida `000007_cve_sources`), de la
 ingesta de escaneos y sus lecturas. Se saltan si `TEST_DATABASE_URL` no está
-definida; apuntala a una base descartable con las migraciones aplicadas:
+definida; con `REQUIRE_INTEGRATION=1` fallan de forma explícita para no
+confundir una base ausente con una suite verde. Apuntala a una base descartable
+con las migraciones aplicadas:
 
 ```bash
 TEST_DATABASE_URL='postgresql://postgres:postgres@127.0.0.1:5432/cvetest?sslmode=disable' \
-  go test -p 1 -tags integration ./... -v
+  REQUIRE_INTEGRATION=1 go test -p 1 -tags integration ./... -v
 ```
 
 Usá `-p 1`: los paquetes comparten el esquema `public` y algunos tests aíslan
@@ -99,6 +101,45 @@ go list -deps ./cmd/tui | grep 'jackc/pgx'   # el job falla si aparece
 
 El job se llama `checks`. Un archivo sin `gofmt` hace fallar el pipeline, y
 `cmd/tui` no debe depender de `pgx`.
+
+El job `integration-postgres` corre en la misma etapa y reglas (merge requests y
+rama por defecto). Aprovisiona un servicio `postgres:16` descartable, espera que
+esté disponible, aplica `migrations/0*.up.sql`, exporta `TEST_DATABASE_URL` y
+`REQUIRE_INTEGRATION=1`, y ejecuta:
+
+```bash
+go test -p 1 -tags integration -count=1 \
+  ./internal/watchlist/postgres ./internal/ingest/postgres ./internal/handlers
+```
+
+Si la base no está disponible o algún test de integración se omite, el job
+falla.
+
+### Preflight de aliases duplicados
+
+Antes de desplegar la política global de nombres activos, ejecutá esta consulta
+de preflight en PostgreSQL y resolvé manualmente los conflictos:
+
+```sql
+SELECT 'alias_duplicado' AS conflicto, a.alias AS nombre,
+       string_agg(DISTINCT i.label, ', ' ORDER BY i.label) AS etiquetas
+FROM watchlist_aliases a
+JOIN watchlist_items i ON i.id = a.watchlist_item_id
+WHERE i.deleted_at IS NULL
+GROUP BY a.alias
+HAVING count(DISTINCT a.watchlist_item_id) > 1
+UNION ALL
+SELECT 'alias_igual_a_etiqueta', a.alias, i.label || ' / ' || l.label
+FROM watchlist_aliases a
+JOIN watchlist_items i ON i.id = a.watchlist_item_id AND i.deleted_at IS NULL
+JOIN watchlist_items l ON l.deleted_at IS NULL
+  AND l.label = a.alias AND l.id <> i.id;
+```
+
+Detecta aliases repetidos entre ítems activos y aliases que coinciden con la
+etiqueta de otro ítem activo. Las filas con `deleted_at` no participan. Corregí
+cada conflicto renombrando el alias o dando de baja el ítem; no hay migración
+destructiva.
 
 ## Logs
 
@@ -137,7 +178,6 @@ internal/enrich/            KEV y EPSS con caché local (demo)
 internal/news/              alertas del CSIRT y cruce por CVE (demo)
 internal/exposure/          Telnet, SSH sin uso y servicios expuestos (demo)
 internal/catalog/           catálogo JSON de CVEs (demo)
-internal/catalog/postgres/  backend Postgres del catálogo (servidor)
 internal/tui/               interfaz de terminal (demo)
 migrations/                 esquema sqlx (up/down)
 deploy/systemd/             unidad de ejemplo para `skad watch`
@@ -198,3 +238,10 @@ omiten y descartan el borrador. Tras enviar aparece "Datos enviados" y, tras
 omitir, "Encuesta omitida" con el aviso de que se usan los datos por defecto.
 `--no-survey` omite la encuesta en arranques automatizados y deja la watchlist
 disponible en la pestaña Tecnologías. No requiere Postgres ni el panel web.
+
+La watchlist local es por dispositivo y vive solo en SQLite de la TUI; la
+watchlist central es la del panel en PostgreSQL (manuales e ítems `origin=scan`
+derivados de servicios con CPE). No hay sincronización entre ambas: el push
+envía inventario, fuentes, hallazgos y triage, y nunca la watchlist local. La
+frontera completa está en
+[designs/watchlist-panel.md](designs/watchlist-panel.md).

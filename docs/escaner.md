@@ -67,7 +67,8 @@ El escáner corre en Windows 10 22H2, Windows 11 y Windows Server
   `WOW6432Node` y `HKCU`, que resuelve versiones y aliases del mapping;
 - sockets TCP en escucha IPv4/IPv6 con `GetExtendedTcpTable` y PID dueño;
 - producto host `windows` con versión, build (`CurrentBuildNumber` + `UBR`),
-  arquitectura y CPE.
+  arquitectura y CPE. El nombre legado `Windows 10` del registro se reporta
+  como `Windows 11` cuando el build es `>= 22000`.
 
 ```powershell
 go build -o skad.exe ./cmd/tui
@@ -75,6 +76,11 @@ go build -o skad.exe ./cmd/tui
 .\skad.exe inventory --distro=windows
 .\skad.exe
 ```
+
+Con `distro=windows`, `inventory --json` agrega el objeto `"windows"` con
+`host`, `services` (incluye `pid`), `software` del registro y `listeners`
+(`port`, `address`, `scope`, `pid`). El resto del contrato y
+`contract_version=2` no cambian.
 
 Permisos: servicios, software y puertos funcionan como usuario estándar en la
 medida en que el sistema permita leerlos. Si el SCM, el registro o una clave no
@@ -84,7 +90,9 @@ seguridad (evento 4624); sin administrador o sin auditoría de inicio de sesión
 queda incompleta y no se reportan usuarios como inactivos.
 
 CVEs: el host y su build se evalúan con **MSRC Security Update Guide**, no con
-la detección nativa de Linux ni con el catálogo Debian. La consulta se cachea en
+la detección nativa de Linux ni con el catálogo Debian. La consulta del índice
+de vulnerabilidades no envía `$select` (la API responde HTTP 403 con ese
+parámetro). La consulta se cachea en
 SQLite durante 24 horas (`msrc:meta:v1` y
 `msrc:affected:<línea>:<arquitectura>:v1`). Sin red se usa el caché, aunque esté
 vencido, y la TUI muestra la fecha usada; sin red ni caché los conteos quedan en
@@ -298,3 +306,10 @@ funcionando y muestra un aviso.
 escaneo anterior"}` en vez de marcar todo como nuevo. Un hallazgo se marca
 `cambiado` cuando cambia su severidad, su prioridad o su marca de explotación.
 La TUI muestra ese diff con `n`.
+
+## Evidencia auditable y brief
+
+Cada escaneo local guarda observaciones y evaluaciones versionadas con hash
+encadenado, y `skad brief` emite un brief autocontenido por evaluación en
+`no cumple` o `sin datos`. Ver [auditoria.md](auditoria.md) para uso, modelo de
+integridad, límites y alcance del catálogo curado.

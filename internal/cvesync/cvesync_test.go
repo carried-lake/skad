@@ -1,4 +1,4 @@
-package handlers
+package cvesync
 
 import (
 	"bytes"
@@ -82,7 +82,7 @@ func TestPersistCVEConfirmaLote(t *testing.T) {
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	mock.ExpectCommit()
 
-	h := &CVESyncHandler{Pool: mock}
+	h := New(Config{Pool: mock})
 	sincronizados, err := h.persist(ctx, cves)
 	if err != nil {
 		t.Fatalf("persist: %v", err)
@@ -131,7 +131,7 @@ func TestPersistCVEReemplazaProductos(t *testing.T) {
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	mock.ExpectCommit()
 
-	h := &CVESyncHandler{Pool: mock}
+	h := New(Config{Pool: mock})
 	sincronizados, err := h.persist(context.Background(), []nvd.CVE{cve})
 	if err != nil {
 		t.Fatalf("persist: %v", err)
@@ -167,7 +167,7 @@ func TestPersistCVESinProductosConservaCVE(t *testing.T) {
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	mock.ExpectCommit()
 
-	h := &CVESyncHandler{Pool: mock}
+	h := New(Config{Pool: mock})
 	sincronizados, err := h.persist(context.Background(), []nvd.CVE{cve})
 	if err != nil {
 		t.Fatalf("persist: %v", err)
@@ -236,7 +236,7 @@ func TestPersistCVERevierteLoteYRegistraError(t *testing.T) {
 		WillReturnError(fallo)
 	mock.ExpectRollback()
 
-	h := &CVESyncHandler{Pool: mock}
+	h := New(Config{Pool: mock})
 	sincronizados, err := h.persist(ctx, cves)
 	if err == nil {
 		t.Fatal("persist devolvió nil, esperado error")
@@ -267,7 +267,7 @@ func TestPersistCVELoteVacioNoAbreTransaccion(t *testing.T) {
 	}
 	defer mock.Close()
 
-	h := &CVESyncHandler{Pool: mock}
+	h := New(Config{Pool: mock})
 	sincronizados, err := h.persist(context.Background(), []nvd.CVE{{ID: ""}})
 	if err != nil {
 		t.Fatalf("persist: %v", err)
@@ -346,7 +346,7 @@ func TestBackfillEnriqueceYContinuaConErrores(t *testing.T) {
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	mock.ExpectCommit()
 
-	h := &CVESyncHandler{Pool: mock, Client: fuente}
+	h := New(Config{Pool: mock, Client: fuente})
 	enriquecidas, err := h.Backfill(context.Background(), 100)
 	if enriquecidas != 1 {
 		t.Fatalf("enriquecidas = %d, esperado 1", enriquecidas)
@@ -376,7 +376,7 @@ func TestBackfillSinFilasNoAbreTransaccion(t *testing.T) {
 		WithArgs(50).
 		WillReturnRows(pgxmock.NewRows([]string{"cve_id"}))
 
-	h := &CVESyncHandler{Pool: mock, Client: &fakeBackfillSource{}}
+	h := New(Config{Pool: mock, Client: &fakeBackfillSource{}})
 	enriquecidas, err := h.Backfill(context.Background(), 50)
 	if err != nil {
 		t.Fatalf("Backfill: %v", err)
@@ -402,7 +402,7 @@ func TestRunRegistraSyncRunOK(t *testing.T) {
 		WithArgs(int64(7), "ok", 0, "").
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 
-	h := &CVESyncHandler{Pool: mock, Client: &fakeBackfillSource{}}
+	h := New(Config{Pool: mock, Client: &fakeBackfillSource{}})
 	sincronizados, err := h.Run(context.Background())
 	if err != nil || sincronizados != 0 {
 		t.Fatalf("Run = %d, %v", sincronizados, err)
@@ -436,7 +436,7 @@ func TestRunRegistraSyncRunError(t *testing.T) {
 		WithArgs(int64(8), "error", 0, "NVD caído").
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 
-	h := &CVESyncHandler{Pool: mock, Client: fakeSyncError{err: fallo}}
+	h := New(Config{Pool: mock, Client: fakeSyncError{err: fallo}})
 	if _, err := h.Run(context.Background()); !errors.Is(err, fallo) {
 		t.Fatalf("Run = %v, esperado %v", err, fallo)
 	}
@@ -496,7 +496,7 @@ func TestEnriquecerProductosCNAEnCVEsSinProductos(t *testing.T) {
 		},
 	}}
 	chain := cvesources.NewChain(cvesources.Options{Sources: []cvesources.Source{fuente}})
-	h := &CVESyncHandler{Pool: mock, Chain: chain}
+	h := New(Config{Pool: mock, Chain: chain})
 
 	h.enriquecerProductosCNA(context.Background(), cves)
 
@@ -555,7 +555,7 @@ func TestEnriquecerFaltantesExistentesEnBase(t *testing.T) {
 		},
 	}}
 	chain := cvesources.NewChain(cvesources.Options{Sources: []cvesources.Source{fuente}})
-	h := &CVESyncHandler{Pool: mock, Chain: chain}
+	h := New(Config{Pool: mock, Chain: chain})
 	h.enriquecerFaltantesExistentes(context.Background())
 	if h.Report().Fuentes[cvesources.SourceCIRCL] != 1 {
 		t.Fatalf("fuentes reportadas = %+v", h.Report().Fuentes)
@@ -626,7 +626,7 @@ func TestRunEnriqueceNuevasConProductosCNA(t *testing.T) {
 		},
 	}}
 	chain := cvesources.NewChain(cvesources.Options{Sources: []cvesources.Source{fuente}})
-	h := &CVESyncHandler{
+	h := New(Config{
 		Pool: mock,
 		Client: fakeRecentSource{cves: []nvd.CVE{{
 			ID: "CVE-2026-9003", Description: "nueva", Severity: "HIGH",
@@ -634,12 +634,84 @@ func TestRunEnriqueceNuevasConProductosCNA(t *testing.T) {
 		}}},
 		Chain: chain,
 		Days:  7,
-	}
+	})
 	n, err := h.Run(context.Background())
 	if err != nil || n != 1 {
 		t.Fatalf("Run = %d, %v", n, err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("expectativas: %v", err)
+	}
+}
+
+type fakeRecentBloqueante struct {
+	iniciado chan struct{}
+	liberar  chan struct{}
+}
+
+func (f *fakeRecentBloqueante) GetRecent(context.Context, time.Time, int) ([]nvd.CVE, error) {
+	close(f.iniciado)
+	<-f.liberar
+	return nil, nil
+}
+
+func (f *fakeRecentBloqueante) GetByID(context.Context, string) (*nvd.CVE, error) {
+	return nil, nil
+}
+
+func TestRunRechazaEjecucionConcurrente(t *testing.T) {
+	fuente := &fakeRecentBloqueante{
+		iniciado: make(chan struct{}),
+		liberar:  make(chan struct{}),
+	}
+	s := New(Config{Client: fuente, Days: 7})
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.Run(context.Background())
+		done <- err
+	}()
+	select {
+	case <-fuente.iniciado:
+	case <-time.After(2 * time.Second):
+		t.Fatal("el primer Run no arrancó")
+	}
+
+	if _, err := s.Run(context.Background()); !errors.Is(err, ErrSyncEnCurso) {
+		t.Fatalf("segundo Run = %v, esperado %v", err, ErrSyncEnCurso)
+	}
+
+	close(fuente.liberar)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("primer Run = %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("el primer Run no terminó")
+	}
+}
+
+func TestReportDevuelveCopiaIndependiente(t *testing.T) {
+	s := New(Config{})
+	s.resetReport()
+	s.addSource("nvd", 2)
+	s.markDegraded("fuente caída")
+	s.setSynced(5)
+
+	primero := s.Report()
+	primero.Fuentes["nvd"] = 99
+	primero.Fuentes["otra"] = 1
+	primero.Avisos[0] = "mutado"
+
+	segundo := s.Report()
+	if segundo.Fuentes["nvd"] != 2 || len(segundo.Fuentes) != 1 {
+		t.Fatalf("fuentes = %+v, esperado copia intacta", segundo.Fuentes)
+	}
+	if len(segundo.Avisos) != 1 || segundo.Avisos[0] != "fuente caída" {
+		t.Fatalf("avisos = %+v, esperado copia intacta", segundo.Avisos)
+	}
+	if segundo.Sincronizados != 5 || !segundo.Degradado {
+		t.Fatalf("reporte = %+v", segundo)
 	}
 }

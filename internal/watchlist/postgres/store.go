@@ -15,6 +15,7 @@ import (
 )
 
 type DB interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
 	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
@@ -41,6 +42,18 @@ WITH nuevo AS (
     ON CONFLICT DO NOTHING
 )
 SELECT id::text, label, vendor, product, match_mode FROM nuevo`
+
+const watchlistLockKey = "watchlist:write"
+
+const ocupacionesActivasSQL = `
+SELECT i.label,
+       COALESCE(array_agg(a.alias ORDER BY a.alias)
+                FILTER (WHERE a.alias IS NOT NULL), '{}')
+FROM watchlist_items i
+LEFT JOIN watchlist_aliases a ON a.watchlist_item_id = i.id
+WHERE i.deleted_at IS NULL
+GROUP BY i.id
+ORDER BY i.label`
 
 const listarSQL = `
 SELECT i.id::text, i.label, COALESCE(i.vendor, ''), COALESCE(i.product, ''),
@@ -133,19 +146,27 @@ func (s *Store) Create(ctx context.Context, input watchlist.ItemInput) (watchlis
 	if err != nil {
 		return watchlist.Item{}, err
 	}
-	if len(preparado.Aliases) > 0 {
-		conflicto, err := s.etiquetaEnUso(ctx, preparado.Aliases)
-		if err != nil {
-			return watchlist.Item{}, err
-		}
-		if conflicto != "" {
-			return watchlist.Item{}, fmt.Errorf(
-				"%w: %q ya es una etiqueta de tu stack", watchlist.ErrValidacion, conflicto)
-		}
+
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return watchlist.Item{}, fmt.Errorf("watchlist: abrir transacción: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`,
+		watchlistLockKey); err != nil {
+		return watchlist.Item{}, fmt.Errorf("watchlist: advisory lock: %w", err)
+	}
+	ocupaciones, err := ocupacionesActivas(ctx, tx)
+	if err != nil {
+		return watchlist.Item{}, err
+	}
+	if err := watchlist.ValidarConflictos(ocupaciones, preparado.Label, preparado.Aliases); err != nil {
+		return watchlist.Item{}, err
 	}
 
 	var item watchlist.Item
-	err = s.db.QueryRow(ctx, crearItemSQL, preparado.Label, preparado.Vendor,
+	err = tx.QueryRow(ctx, crearItemSQL, preparado.Label, preparado.Vendor,
 		preparado.Product, preparado.Mode, preparado.Aliases).
 		Scan(&item.ID, &item.Label, &item.Vendor, &item.Product, &item.Mode)
 	if err != nil {
@@ -155,23 +176,32 @@ func (s *Store) Create(ctx context.Context, input watchlist.ItemInput) (watchlis
 		}
 		return watchlist.Item{}, fmt.Errorf("watchlist: crear ítem: %w", err)
 	}
+	if err := tx.Commit(ctx); err != nil {
+		return watchlist.Item{}, fmt.Errorf("watchlist: confirmar alta: %w", err)
+	}
 	item.Aliases = preparado.Aliases
 	return item, nil
 }
 
-func (s *Store) etiquetaEnUso(ctx context.Context, aliases []string) (string, error) {
-	var label string
-	err := s.db.QueryRow(ctx, `
-		SELECT label FROM watchlist_items
-		WHERE deleted_at IS NULL AND label = ANY($1::text[])
-		ORDER BY label LIMIT 1`, aliases).Scan(&label)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
+func ocupacionesActivas(ctx context.Context, tx pgx.Tx) ([]watchlist.OcupacionActiva, error) {
+	rows, err := tx.Query(ctx, ocupacionesActivasSQL)
 	if err != nil {
-		return "", fmt.Errorf("watchlist: comprobar aliases: %w", err)
+		return nil, fmt.Errorf("watchlist: leer ocupaciones activas: %w", err)
 	}
-	return label, nil
+	defer rows.Close()
+
+	ocupaciones := make([]watchlist.OcupacionActiva, 0)
+	for rows.Next() {
+		var ocupacion watchlist.OcupacionActiva
+		if err := rows.Scan(&ocupacion.Etiqueta, &ocupacion.Aliases); err != nil {
+			return nil, fmt.Errorf("watchlist: leer ocupación activa: %w", err)
+		}
+		ocupaciones = append(ocupaciones, ocupacion)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("watchlist: recorrer ocupaciones activas: %w", err)
+	}
+	return ocupaciones, nil
 }
 
 func (s *Store) List(ctx context.Context) ([]watchlist.Item, error) {

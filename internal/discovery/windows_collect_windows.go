@@ -63,6 +63,7 @@ func collectWindows(ctx context.Context) (WindowsData, error) {
 	if err != nil {
 		return data, err
 	}
+	data.Host = normalizeWindowsHost(data.Host)
 	annotateListenerOwners(&data)
 	return data, nil
 }

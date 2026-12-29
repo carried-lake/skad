@@ -225,8 +225,9 @@ emitir avisos de permisos de archivos reales.
 El sistema SHALL ofrecer `inventory` en `cmd/tui` con salida de texto y
 `--json`, sin exigir `DATABASE_URL`, con rutas configurables por `--mapping` y
 `--catalog`. El JSON SHALL conservar los campos actuales y agregar puertos,
-exposición, prioridad, alertas CSIRT, familia/backend y los datos de contrato
-del escaneo: versión, host y fecha. Cada servicio mapeado SHALL incluir su CPE.
+exposición, prioridad, alertas CSIRT, familia/backend, metadatos de SO y los
+datos de contrato del escaneo: versión, host y fecha. Cada servicio mapeado
+SHALL incluir su CPE.
 
 #### Scenario: Inventario JSON
 
@@ -235,6 +236,13 @@ del escaneo: versión, host y fecha. Cada servicio mapeado SHALL incluir su CPE.
 - **AND** cada servicio incluye nombre, tipo, versión, producto, puertos, CVEs y revisadas
 - **AND** cada puerto incluye su ámbito y cada hallazgo su prioridad
 - **AND** el nivel superior incluye `distro`, `package_backend` y `package_source`
+
+#### Scenario: Metadatos de SO en el JSON
+
+- **WHEN** se ejecuta `inventory --fixtures --json` o `inventory --fixtures --distro=windows --json`
+- **THEN** el nivel superior incluye `os_name` y `os_version` deterministas del fixture
+- **AND** en Windows incluye además `os_build` y `os_architecture`
+- **AND** un host sin datos de SO no inventa nombre ni versión
 
 #### Scenario: Contrato de escaneo
 
@@ -334,3 +342,32 @@ una base local distinta SHALL generar un `agent_id` diferente.
 
 - **WHEN** se ejecuta `inventory --json` con dos archivos `--db` distintos
 - **THEN** cada JSON devuelve un `agent_id` distinto
+
+### Requirement: Bloque Windows en el inventario JSON
+
+Cuando `distro=windows`, `inventory --json` SHALL incluir un objeto `windows`
+con `host`, `services` Win32 en ejecución (nombre, display, estado, ejecutable y
+`pid`), `software` del registro (nombre, versión, editor y ubicación) y
+`listeners` (puerto, dirección, ámbito y `pid`). SHALL conservar
+`contract_version=2` y los campos existentes, y SHALL omitir el bloque fuera de
+Windows.
+
+#### Scenario: JSON Windows con servicios, software y listeners
+
+- **WHEN** se ejecuta `inventory --fixtures --distro=windows --json`
+- **THEN** el JSON conserva `contract_version=2` y `services` curado
+- **AND** `windows.host` incluye build y arquitectura
+- **AND** `windows.services` incluye `sshd` con `pid`
+- **AND** `windows.software` incluye `OpenSSH for Windows`
+- **AND** `windows.listeners` incluye el puerto con ámbito `todas`
+
+#### Scenario: JSON no Windows sin bloque windows
+
+- **WHEN** se ejecuta `inventory --fixtures --json` en Linux
+- **THEN** el JSON no incluye el campo `windows`
+
+#### Scenario: Bloque Windows sin datos inventados
+
+- **WHEN** el colector Windows no puede leer servicios, software o listeners
+- **THEN** el bloque conserva los datos disponibles y los warnings del inventario
+- **AND** no completa colecciones con entradas inventadas

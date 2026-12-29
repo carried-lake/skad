@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fabian/skad/internal/audit"
 	"github.com/fabian/skad/internal/catalog"
 	"github.com/fabian/skad/internal/cvesources"
 	"github.com/fabian/skad/internal/detect"
@@ -93,6 +94,8 @@ type Options struct {
 	AgentID string
 	// ScannedAt fija la fecha del contrato; cero usa time.Now().UTC().
 	ScannedAt time.Time
+	// SkadVersion es la versión del binario que firma las observaciones.
+	SkadVersion string
 	// OnProgress recibe hitos informativos de la carga; nil desactiva el avance.
 	OnProgress progress.Observer
 }
@@ -117,8 +120,10 @@ type Bundle struct {
 	Source    string
 	Sources   []store.Source
 	Findings  []exposure.Finding
+	Revision  exposure.Revision
 	Diff      *history.Diff
 	Warnings  []string
+	Windows   *discovery.WindowsReport
 
 	// CatalogProducts son los productos del snapshot, para distinguir "sin datos".
 	CatalogProducts []string
@@ -136,6 +141,9 @@ type Bundle struct {
 	Host            string
 	AgentID         string
 	ScannedAt       time.Time
+	SkadVersion     string
+	Observations    []audit.Observacion
+	Evaluations     []audit.Evaluacion
 }
 
 // ContractVersion es la versión del contrato de `inventory --json`.
@@ -145,16 +153,17 @@ const ContractVersion = 2
 // hallazgos de exposición y el diff con el escaneo anterior.
 type Output struct {
 	*discovery.Inventory
-	ContractVersion int                `json:"contract_version"`
-	Host            string             `json:"host"`
-	AgentID         string             `json:"agent_id"`
-	ScannedAt       time.Time          `json:"scanned_at"`
-	Findings        []exposure.Finding `json:"findings"`
-	Sources         []store.Source     `json:"sources,omitempty"`
-	Changes         *history.Diff      `json:"changes,omitempty"`
-	Priority        priority.Report    `json:"priority"`
-	Hidden          priority.Hidden    `json:"hidden"`
-	Warnings        []string           `json:"warnings,omitempty"`
+	ContractVersion int                      `json:"contract_version"`
+	Host            string                   `json:"host"`
+	AgentID         string                   `json:"agent_id"`
+	ScannedAt       time.Time                `json:"scanned_at"`
+	Findings        []exposure.Finding       `json:"findings"`
+	Sources         []store.Source           `json:"sources,omitempty"`
+	Changes         *history.Diff            `json:"changes,omitempty"`
+	Priority        priority.Report          `json:"priority"`
+	Hidden          priority.Hidden          `json:"hidden"`
+	Warnings        []string                 `json:"warnings,omitempty"`
+	Windows         *discovery.WindowsReport `json:"windows,omitempty"`
 }
 
 // Output arma la vista JSON sin mutar el inventario.
@@ -181,7 +190,7 @@ func (b *Bundle) Output() Output {
 		Priority: report, Hidden: report.Hidden,
 		ContractVersion: b.ContractVersion, Host: b.Host, AgentID: b.AgentID,
 		ScannedAt: b.ScannedAt,
-		Warnings:  append([]string{}, b.Warnings...)}
+		Warnings:  append([]string{}, b.Warnings...), Windows: b.Windows}
 }
 
 // Close se mantiene para la TUI; el catálogo JSON no retiene recursos.
@@ -217,76 +226,27 @@ func Load(ctx context.Context, opts Options) (*Bundle, error) {
 	}
 	progress.Emit(ctx, progress.Event{Phase: progress.PhaseDiscovery, State: progress.StateConsulting})
 
-	mapping, err := loadMapping(opts)
+	inputs, err := resolveInputs(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
-
-	runner, selection, err := resolveSelection(ctx, opts)
+	inv, windowsData, err := discoverInventory(ctx, opts, inputs)
 	if err != nil {
 		return nil, err
 	}
-
-	var inv *discovery.Inventory
-	var windowsData discovery.WindowsData
-	if selection.Family == discovery.FamilyWindows {
-		inv, windowsData, err = discoverWindowsInventory(ctx, opts, mapping, selection)
-	} else {
-		inv, err = discovery.DiscoverWith(ctx, runner, mapping, selection)
+	bundle := newBundle(inv, opts)
+	if inputs.Selection.Family == discovery.FamilyWindows {
+		report := windowsData.Report()
+		bundle.Windows = &report
 	}
-	if err != nil {
+	if err := detectCatalog(ctx, bundle, opts, inputs, windowsData); err != nil {
 		return nil, err
 	}
 
-	bundle := &Bundle{
-		Inventory:       inv,
-		Source:          SourceNone,
-		Warnings:        append([]string{}, inv.Warnings...),
-		ContractVersion: ContractVersion,
-		Host:            resolveHost(opts.Host),
-		AgentID:         strings.TrimSpace(opts.AgentID),
-		ScannedAt:       resolveScannedAt(opts.ScannedAt),
-	}
-
-	if opts.Fixtures {
-		if selection.Family == discovery.FamilyWindows {
-			bundle.loadWindowsDetection(ctx, opts, windowsData, true)
-		} else if err := bundle.loadCatalog(ctx, opts, SourceFixtures); err != nil {
-			return nil, err
-		}
-	} else if selection.Family == discovery.FamilyWindows {
-		bundle.loadWindowsDetection(ctx, opts, windowsData, false)
-	} else if opts.CatalogExplicit {
-		if selection.Family != discovery.FamilyDebian {
-			bundle.Warnings = append(bundle.Warnings,
-				"catálogo explícito: puede no corresponder a la distro "+selection.Family)
-		}
-		if err := bundle.loadCatalog(ctx, opts, SourceCatalog); err != nil {
-			return nil, err
-		}
-	} else if err := bundle.loadNative(ctx, opts, mapping, runner); err != nil {
-		bundle.Warnings = append(bundle.Warnings,
-			"detección nativa no disponible: "+err.Error())
-		if err := bundle.loadFallbackCatalog(ctx, opts, selection.Family); err != nil {
-			return nil, err
-		}
-	}
-
-	bundle.enrich(ctx, opts.Enricher)
-	bundle.loadNews(ctx, opts.News)
-	bundle.resolveMetadata(ctx, opts.Metadata, opts.Fixtures)
-	if opts.Exposure != nil {
-		progress.Emit(ctx, progress.Event{Phase: progress.PhaseExposure, State: progress.StateConsulting})
-	}
-	bundle.reviewExposure(ctx, fixtureExposure(opts, selection.Family), runner)
-	progress.Emit(ctx, progress.Event{Phase: progress.PhasePriority, State: progress.StateConsulting})
-	bundle.buildPriority(ctx, opts)
-
-	if opts.Saver != nil {
-		if err := saveScan(ctx, opts.Saver, bundle); err != nil {
-			bundle.Warnings = append(bundle.Warnings, "no se pudo guardar el escaneo: "+err.Error())
-		}
-	}
+	enrichBundle(ctx, bundle, opts)
+	reviewBundle(ctx, bundle, opts, inputs.Selection.Family, inputs.Runner)
+	prioritizeBundle(ctx, bundle, opts)
+	persistScan(ctx, bundle, opts.Saver)
 	return bundle, nil
 }
 
@@ -752,33 +712,6 @@ func productUnits(inv *discovery.Inventory, product string) []string {
 	return units
 }
 
-func saveScan(ctx context.Context, saver Saver, bundle *Bundle) error {
-	current, err := buildScan(ctx, bundle)
-	if err != nil {
-		return err
-	}
-
-	previous, err := saver.LatestScan(ctx)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		previous = nil
-		bundle.Diff = history.Compare(nil, current)
-	case err != nil:
-		bundle.Warnings = append(bundle.Warnings,
-			"no se pudo leer el escaneo anterior: "+err.Error())
-	default:
-		bundle.Diff = history.Compare(previous, current)
-	}
-
-	id, err := saver.SaveScan(ctx, *current)
-	if err != nil {
-		return fmt.Errorf("inventory: guardar escaneo: %w", err)
-	}
-	bundle.ScanID = id
-	bundle.Saved = true
-	return nil
-}
-
 func buildScan(ctx context.Context, bundle *Bundle) (*store.Scan, error) {
 	payload, err := json.Marshal(bundle.Inventory)
 	if err != nil {
@@ -788,11 +721,19 @@ func buildScan(ctx context.Context, bundle *Bundle) (*store.Scan, error) {
 	if err != nil {
 		return nil, err
 	}
+	observations, evaluations := buildAuditEvidence(bundle)
+	scannedAt := time.Now().UTC()
+	if !bundle.ScannedAt.IsZero() {
+		scannedAt = bundle.ScannedAt.UTC()
+	}
 	return &store.Scan{
-		ScannedAt: time.Now().UTC(),
-		Inventory: payload,
-		Findings:  findings,
-		Sources:   append([]store.Source{}, bundle.Sources...),
+		ScannedAt:    scannedAt,
+		VersionSkad:  bundle.SkadVersion,
+		Inventory:    payload,
+		Findings:     findings,
+		Sources:      append([]store.Source{}, bundle.Sources...),
+		Observations: observations,
+		Evaluations:  evaluations,
 	}, nil
 }
 
@@ -896,9 +837,10 @@ func (b *Bundle) reviewExposure(ctx context.Context, opts *exposure.Options, run
 	if settings.Runner == nil {
 		settings.Runner = runner
 	}
-	findings, warnings := exposure.Review(ctx, b.Inventory, settings)
-	b.Findings = findings
-	b.Warnings = append(b.Warnings, warnings...)
+	rev := exposure.ReviewConDetalle(ctx, b.Inventory, settings)
+	b.Revision = rev
+	b.Findings = rev.Findings
+	b.Warnings = append(b.Warnings, rev.Warnings...)
 }
 
 // resolveMetadata completa severidad, CVSS y CPE desde la cadena de fuentes.

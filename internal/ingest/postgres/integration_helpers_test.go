@@ -18,6 +18,9 @@ func integrationPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	url := os.Getenv("TEST_DATABASE_URL")
 	if url == "" {
+		if os.Getenv("REQUIRE_INTEGRATION") == "1" {
+			t.Fatal("TEST_DATABASE_URL no está definida y REQUIRE_INTEGRATION=1")
+		}
 		t.Skip("TEST_DATABASE_URL no está definida; se omite la integración")
 	}
 	pool, err := pgxpool.New(context.Background(), url)

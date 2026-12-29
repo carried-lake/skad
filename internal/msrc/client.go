@@ -46,9 +46,7 @@ type HTTPDownloader struct {
 // Vulnerabilities descarga el índice de CVEs.
 func (d HTTPDownloader) Vulnerabilities(ctx context.Context) ([]Vulnerability, error) {
 	base := strings.TrimRight(d.baseURL(), "/")
-	query := url.Values{}
-	query.Set("$select", "cveNumber,cveTitle,severity,baseScore,vectorString,releaseDate,exploited")
-	next := base + "/vulnerability?" + query.Encode()
+	next := base + "/vulnerability"
 
 	out := make([]Vulnerability, 0)
 	for page := 0; next != "" && page < maxPages; page++ {

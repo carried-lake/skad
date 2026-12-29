@@ -213,6 +213,42 @@ func TestDiscoverWindowsConstruyeInventario(t *testing.T) {
 	}
 }
 
+func TestWindowsNormalizaNombrePorBuild(t *testing.T) {
+	mapping := loadWindowsMapping(t)
+	data := sampleWindowsData()
+	data.Host.ProductName = "Windows 10 Pro"
+	data.Host.DisplayVersion = "25H2"
+	data.Host.Build = "26200.8037"
+
+	inv, err := DiscoverWindowsWith(context.Background(), data, mapping)
+	if err != nil {
+		t.Fatalf("DiscoverWindowsWith: %v", err)
+	}
+	if inv.OSName != "Windows 11 Pro" || inv.OSVersion != "25H2" {
+		t.Fatalf("SO = %q %q, quiero Windows 11 Pro 25H2", inv.OSName, inv.OSVersion)
+	}
+	host := findService(inv.All, "windows")
+	if host == nil || host.Unit != "Windows 11 Pro" {
+		t.Fatalf("host = %+v", host)
+	}
+}
+
+func TestWindows10ConservaNombre(t *testing.T) {
+	mapping := loadWindowsMapping(t)
+	data := sampleWindowsData()
+	data.Host.ProductName = "Windows 10 Pro"
+	data.Host.DisplayVersion = "22H2"
+	data.Host.Build = "19045.3803"
+
+	inv, err := DiscoverWindowsWith(context.Background(), data, mapping)
+	if err != nil {
+		t.Fatalf("DiscoverWindowsWith: %v", err)
+	}
+	if inv.OSName != "Windows 10 Pro" {
+		t.Fatalf("os_name = %q, quiero Windows 10 Pro", inv.OSName)
+	}
+}
+
 func TestWindowsOSExpuesto(t *testing.T) {
 	mapping := loadWindowsMapping(t)
 	inv, err := DiscoverWindowsWith(context.Background(), sampleWindowsData(), mapping)

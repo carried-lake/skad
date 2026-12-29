@@ -328,8 +328,9 @@ panel y la ingestión de escaneos están hechos.
 - **Alcance:** `cmd/tui` y `cmd/server`; paquetes compartidos en `internal/`
   (`discovery` y `store` hoy; `detect`, `enrich`, `exposure` y `news` llegan en
   C2-C7); interfaz `store.Store` con implementación SQLite (driver sin CGO,
-  para un binario estático). El catálogo Postgres existente vive en
-  `internal/catalog/postgres`.
+  para un binario estático). El backend Postgres legado del catálogo fue
+  retirado; el catálogo vigente se sirve por las tablas y flujos de
+  sincronización actuales.
 - **Fuera:** cambiar la API HTTP o sus rutas.
 - **Criterio de salida:** `go build ./cmd/tui` y `go build ./cmd/server` pasan;
   `go list -deps ./cmd/tui` no incluye `pgx`; `go test ./...` sigue verde; CI

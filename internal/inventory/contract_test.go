@@ -92,6 +92,7 @@ func TestContratoInventoryJSONV2(t *testing.T) {
 		AgentID         string          `json:"agent_id"`
 		ScannedAt       time.Time       `json:"scanned_at"`
 		Services        json.RawMessage `json:"services"`
+		Windows         json.RawMessage `json:"windows"`
 	}
 	if err := json.Unmarshal(raw, &top); err != nil {
 		t.Fatalf("unmarshal: %v", err)
@@ -103,5 +104,8 @@ func TestContratoInventoryJSONV2(t *testing.T) {
 	}
 	if len(top.Services) == 0 || string(top.Services) == "null" {
 		t.Fatalf("services incompleto: %s", top.Services)
+	}
+	if len(top.Windows) != 0 {
+		t.Fatalf("inventario no Windows no debe incluir windows: %s", top.Windows)
 	}
 }

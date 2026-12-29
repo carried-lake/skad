@@ -31,6 +31,8 @@ func parseCommand(args []string) (string, []string) {
 		return "watch", args[1:]
 	case "--triage":
 		return "triage", args[1:]
+	case "--brief":
+		return "brief", args[1:]
 	case "-h", "--help":
 		return "help", args[1:]
 	case "--version":
@@ -69,6 +71,8 @@ func main() {
 		os.Exit(runInventory(args))
 	case "triage":
 		os.Exit(runTriage(args))
+	case "brief":
+		os.Exit(runBrief(args))
 	case "watch":
 		os.Exit(runWatch(args))
 	case "version":
@@ -83,16 +87,17 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprint(os.Stderr, `uso: skad [tui|demo|inventory|triage|watch] [flags]
+	fmt.Fprint(os.Stderr, `uso: skad [tui|demo|inventory|triage|watch|brief] [flags]
 
   tui        interfaz de terminal (por defecto; --fixtures, --no-color, --no-survey, --distro, --host, --min-severity)
   demo       TUI con el host y el catálogo de fixtures (agrega --fixtures)
   inventory  inventario local de servicios y CVEs (--json, --fixtures, --distro, --host, --min-severity)
   triage     lista o cambia el estado de un hallazgo (--set, --state, --note, --json)
+  brief      emite un brief por hallazgo (--list, --json, --key, --scan, --verify, --db)
   watch      vigilancia periódica con avisos al SIEM (--once, --interval, --webhook, --syslog, --distro)
   version    imprime el nombre y la versión del binario
 
-Alias: --run, --demo, --inventory, --watch, --triage, --version, -h/--help.
+Alias: --run, --demo, --inventory, --watch, --triage, --brief, --version, -h/--help.
 --distro acepta auto, debian, arch o windows (--distro=windows --fixtures corre la demo Windows).
 TUI: ? abre/cierra la ayuda; j/k, flechas y pgup/pgdn la desplazan y también desplazan el panel enfocado (Detalle, Solución, Contexto/Noticias).
 Mouse: clic izquierdo en pestañas, filas visibles y botones del pie; funciona en terminal y en ttyd dentro del navegador.

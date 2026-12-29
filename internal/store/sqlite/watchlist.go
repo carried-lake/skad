@@ -51,7 +51,14 @@ func (s *Store) WatchlistAdd(ctx context.Context, label string, aliases []string
 	if err != nil {
 		return watchlist.LocalItem{}, err
 	}
-	if err := checkWatchlistConflicts(existing, label, normalized); err != nil {
+	ocupaciones := make([]watchlist.OcupacionActiva, 0, len(existing))
+	for _, item := range existing {
+		ocupaciones = append(ocupaciones, watchlist.OcupacionActiva{
+			Etiqueta: item.Label,
+			Aliases:  item.Aliases,
+		})
+	}
+	if err := watchlist.ValidarConflictos(ocupaciones, label, normalized); err != nil {
 		return watchlist.LocalItem{}, err
 	}
 
@@ -88,29 +95,6 @@ func (s *Store) WatchlistDelete(ctx context.Context, id int64) error {
 	}
 	if affected == 0 {
 		return fmt.Errorf("%w: id %d", watchlist.ErrNoEncontrado, id)
-	}
-	return nil
-}
-
-func checkWatchlistConflicts(existing []watchlist.LocalItem, label string, aliases []string) error {
-	labels := make(map[string]bool, len(existing))
-	aliasSet := make(map[string]bool)
-	for _, item := range existing {
-		labels[item.Label] = true
-		for _, alias := range item.Aliases {
-			aliasSet[alias] = true
-		}
-	}
-	if labels[label] {
-		return fmt.Errorf("%w: %q", watchlist.ErrEtiquetaDuplicada, label)
-	}
-	for _, alias := range aliases {
-		if labels[alias] {
-			return fmt.Errorf("%w: el alias %q ya es una etiqueta", watchlist.ErrValidacion, alias)
-		}
-		if aliasSet[alias] {
-			return fmt.Errorf("%w: el alias %q ya pertenece a otro ítem", watchlist.ErrValidacion, alias)
-		}
 	}
 	return nil
 }

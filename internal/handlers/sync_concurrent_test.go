@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fabian/skad/internal/cvesync"
 	"github.com/fabian/skad/internal/hackernews"
 	"github.com/fabian/skad/internal/nvd"
 )
@@ -96,7 +97,7 @@ func TestCVESyncHandlerRechazaSyncSimultaneo(t *testing.T) {
 		iniciado: make(chan struct{}),
 		liberar:  make(chan struct{}),
 	}
-	h := &CVESyncHandler{Client: fuente, Days: 7}
+	h := &CVESyncHandler{Service: cvesync.New(cvesync.Config{Client: fuente, Days: 7})}
 
 	primera := httptest.NewRecorder()
 	primeraReq := httptest.NewRequest(http.MethodPost, "/api/cves/sync", nil)

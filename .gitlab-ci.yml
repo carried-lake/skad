@@ -48,6 +48,41 @@ checks:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
+integration-postgres:
+  stage: test
+  services:
+    - name: postgres:16
+      alias: postgres
+  variables:
+    POSTGRES_DB: cvetest
+    POSTGRES_USER: postgres
+    POSTGRES_PASSWORD: postgres
+    TEST_DATABASE_URL: "postgresql://postgres:postgres@postgres:5432/cvetest?sslmode=disable"
+    REQUIRE_INTEGRATION: "1"
+  before_script:
+    - go version
+    - apt-get update && apt-get install -y --no-install-recommends postgresql-client
+    - |
+      for i in $(seq 1 30); do
+        if pg_isready -h postgres -U "$POSTGRES_USER" -d "$POSTGRES_DB"; then
+          break
+        fi
+        if [ "$i" -eq 30 ]; then
+          echo "PostgreSQL no está disponible"
+          exit 1
+        fi
+        sleep 1
+      done
+    - |
+      for f in migrations/0*.up.sql; do
+        psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$f"
+      done
+  script:
+    - go test -p 1 -tags integration -count=1 ./internal/watchlist/postgres ./internal/ingest/postgres ./internal/handlers ./internal/cvesync
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
 windows-cross:
   stage: test
   script:

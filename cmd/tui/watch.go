@@ -95,6 +95,7 @@ func watchCommand(args []string, out, errOut io.Writer) int {
 				MinSeverity:     opts.MinSeverity,
 				Host:            host,
 				AgentID:         agentID,
+				SkadVersion:     version,
 			})
 		},
 		Store:         local,

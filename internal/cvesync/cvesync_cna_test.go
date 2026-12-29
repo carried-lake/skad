@@ -1,4 +1,4 @@
-package handlers
+package cvesync
 
 import (
 	"context"
@@ -72,7 +72,7 @@ func TestEnriquecerProductosCNAUsaFuenteCNA(t *testing.T) {
 	}}
 	lenta := &fuenteCNABloqueada{}
 	chain := cvesources.NewChain(cvesources.Options{Sources: []cvesources.Source{lenta}})
-	h := &CVESyncHandler{Pool: mock, CNA: rapida, Chain: chain}
+	h := New(Config{Pool: mock, CNA: rapida, Chain: chain})
 	cves := []nvd.CVE{{ID: "CVE-2026-9001"}}
 
 	h.enriquecerProductosCNA(context.Background(), cves)
@@ -92,7 +92,7 @@ func TestEnriquecerProductosCNAUsaFuenteCNA(t *testing.T) {
 }
 
 func TestPresupuestoCNADerivaDeSourceTimeout(t *testing.T) {
-	h := &CVESyncHandler{SourceTimeout: 50 * time.Millisecond}
+	h := New(Config{SourceTimeout: 50 * time.Millisecond})
 	if got := h.presupuestoEnriquecimientoCNA(1); got != 100*time.Millisecond {
 		t.Fatalf("presupuesto con 1 CVE = %s, esperado 100ms", got)
 	}
@@ -102,7 +102,7 @@ func TestPresupuestoCNADerivaDeSourceTimeout(t *testing.T) {
 	if got := h.presupuestoEnriquecimientoCNA(9); got != 150*time.Millisecond {
 		t.Fatalf("presupuesto con 9 CVEs = %s, esperado 150ms", got)
 	}
-	sinConfig := &CVESyncHandler{}
+	sinConfig := New(Config{})
 	if got := sinConfig.presupuestoEnriquecimientoCNA(1); got != 2*cnaSourceTimeoutDefault {
 		t.Fatalf("presupuesto por defecto = %s, esperado %s", got, 2*cnaSourceTimeoutDefault)
 	}
@@ -119,7 +119,7 @@ func TestEnriquecerCNAUsaPresupuestoConfigurado(t *testing.T) {
 		WillReturnRows(pgxmock.NewRows([]string{"cve_id"}))
 
 	bloqueada := &fuenteCNABloqueada{}
-	h := &CVESyncHandler{Pool: mock, CNA: bloqueada, SourceTimeout: 60 * time.Millisecond}
+	h := New(Config{Pool: mock, CNA: bloqueada, SourceTimeout: 60 * time.Millisecond})
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	cves := []nvd.CVE{{ID: "CVE-2026-9001"}}
@@ -165,11 +165,11 @@ func TestEnriquecerCNAEsperaRequestLentaDentroDelPresupuesto(t *testing.T) {
 		WithArgs([]string{"cve-2026-9004"}).
 		WillReturnRows(pgxmock.NewRows([]string{"cve_id"}))
 
-	h := &CVESyncHandler{
+	h := New(Config{
 		Pool:          mock,
 		CNA:           &fuenteCNALenta{demora: 50 * time.Millisecond},
 		SourceTimeout: 80 * time.Millisecond,
-	}
+	})
 	cves := []nvd.CVE{{ID: "CVE-2026-9004"}}
 	h.enriquecerProductosCNA(context.Background(), cves)
 	if len(cves[0].Products) != 1 || cves[0].Products[0].Product != "php" {
@@ -221,7 +221,7 @@ func TestBackfillResuelveCNAConfigurado(t *testing.T) {
 	mock.ExpectCommit()
 
 	cliente := &fakeBackfillSource{errs: map[string]error{"cve-2026-9500": errors.New("NVD caído")}}
-	h := &CVESyncHandler{Pool: mock, Client: cliente, CNA: cna}
+	h := New(Config{Pool: mock, Client: cliente, CNA: cna})
 	enriquecidas, err := h.Backfill(context.Background(), 100)
 	if err != nil || enriquecidas != 1 {
 		t.Fatalf("Backfill = %d, %v", enriquecidas, err)
@@ -281,7 +281,7 @@ func TestBackfillAportaProductosCNAANVD(t *testing.T) {
 			Published: publicado, LastModified: actualizado,
 		},
 	}}
-	h := &CVESyncHandler{Pool: mock, Client: cliente, CNA: cna}
+	h := New(Config{Pool: mock, Client: cliente, CNA: cna})
 	enriquecidas, err := h.Backfill(context.Background(), 100)
 	if err != nil || enriquecidas != 1 {
 		t.Fatalf("Backfill = %d, %v", enriquecidas, err)
@@ -328,7 +328,7 @@ func TestBackfillCaeACadenaSiCNAFalta(t *testing.T) {
 	mock.ExpectCommit()
 
 	cliente := &fakeBackfillSource{errs: map[string]error{"cve-2026-9502": errors.New("NVD caído")}}
-	h := &CVESyncHandler{Pool: mock, Client: cliente, CNA: cna, Chain: chain}
+	h := New(Config{Pool: mock, Client: cliente, CNA: cna, Chain: chain})
 	enriquecidas, err := h.Backfill(context.Background(), 100)
 	if err != nil || enriquecidas != 1 {
 		t.Fatalf("Backfill = %d, %v", enriquecidas, err)
@@ -357,7 +357,7 @@ func TestEnriquecerProductosCNAOmiteCVEsConProductosDeNVD(t *testing.T) {
 			Products: []cvesources.Product{{Vendor: "apache", Product: "http_server"}},
 		},
 	}}
-	h := &CVESyncHandler{Pool: mock, CNA: fuente}
+	h := New(Config{Pool: mock, CNA: fuente})
 	cves := []nvd.CVE{{
 		ID: "CVE-2026-9001",
 		Products: []nvd.Product{{

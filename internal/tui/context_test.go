@@ -53,7 +53,7 @@ func contextTestModel(loader ContextLoader) Model {
 	m.cves = testModel().cves
 	m.width, m.height = 100, 30
 	m.view = viewPriority
-	return m.classify()
+	return m.classifyForTest()
 }
 
 func collectMsgs(cmd tea.Cmd) []tea.Msg {

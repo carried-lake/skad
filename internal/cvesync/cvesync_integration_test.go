@@ -1,6 +1,6 @@
 //go:build integration
 
-package handlers
+package cvesync
 
 import (
 	"context"
@@ -22,7 +22,7 @@ func TestIntegracionPersistReemplazaProductos(t *testing.T) {
 
 	limpiarCVE(t, pool, id)
 
-	h := &CVESyncHandler{Pool: pool}
+	h := New(Config{Pool: pool})
 	publicado := time.Date(2099, 1, 2, 3, 4, 5, 0, time.UTC)
 	primera := nvd.CVE{
 		ID: id, Description: "primera", Severity: "high",
@@ -96,7 +96,7 @@ func TestIntegracionBackfillEnriqueceVieja(t *testing.T) {
 			Products:     []nvd.Product{{Vendor: "php", Product: "php", CPE: "cpe:2.3:a:php:php:8.2"}},
 		},
 	}}
-	h := &CVESyncHandler{Pool: pool, Client: fuente}
+	h := New(Config{Pool: pool, Client: fuente})
 
 	n, err := h.Backfill(ctx, 100)
 	if err != nil {
@@ -134,6 +134,9 @@ func integrationPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	url := os.Getenv("TEST_DATABASE_URL")
 	if url == "" {
+		if os.Getenv("REQUIRE_INTEGRATION") == "1" {
+			t.Fatal("TEST_DATABASE_URL no está definida y REQUIRE_INTEGRATION=1")
+		}
 		t.Skip("TEST_DATABASE_URL no está definida; se omite la integración")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

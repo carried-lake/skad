@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fabian/skad/internal/cvesync"
 	"github.com/fabian/skad/internal/handlers"
 )
 
@@ -50,7 +51,7 @@ func (g *schedulerGroup) start(tickCtx, runCtx context.Context, name, interval s
 				}
 				n, err := run(runCtx)
 				if err != nil {
-					if errors.Is(err, handlers.ErrSyncEnCurso) {
+					if errors.Is(err, handlers.ErrSyncEnCurso) || errors.Is(err, cvesync.ErrSyncEnCurso) {
 						slog.Info("Sincronización omitida: ya hay una en curso", "scheduler", name)
 						continue
 					}

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fabian/skad/internal/cvesync"
 	"github.com/fabian/skad/internal/watchlist"
 )
 
@@ -203,7 +204,7 @@ func TestPanelUltimaSyncCompactaNoEmpujaSalir(t *testing.T) {
 func TestPanelSyncConFuenteCaidaNoQuedaPegado(t *testing.T) {
 	store := &fakePanelStore{matches: watchlist.MatchResult{Total: 0}}
 	fallo := errors.New("NVD sin red")
-	syncHandler := &CVESyncHandler{Days: 7, Client: fakeSyncError{err: fallo}}
+	syncHandler := &CVESyncHandler{Service: cvesync.New(cvesync.Config{Days: 7, Client: fakeSyncError{err: fallo}})}
 	panel := NewPanelHandler(store, syncHandler, time.UTC, nil, 0)
 
 	rec := httptest.NewRecorder()

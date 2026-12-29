@@ -126,6 +126,199 @@ func TestOutputWindows(t *testing.T) {
 	}
 }
 
+func TestWindowsLegacyNormalizaLineaMSRC(t *testing.T) {
+	dir := t.TempDir()
+	windowsPath := filepath.Join(dir, "windows-fixtures.json")
+	msrcPath := filepath.Join(dir, "msrc-fixtures.json")
+	legacy := strings.Replace(windowsFixtureBody,
+		`"product_name": "Windows 11 Pro", "display_version": "24H2"`,
+		`"product_name": "Windows 10 Pro", "display_version": "25H2"`, 1)
+	legacy = strings.Replace(legacy, `"build": "26100.1500"`, `"build": "26200.8037"`, 1)
+	msrcBody := strings.ReplaceAll(windowsMSRCFixtureBody,
+		"Windows 11 Version 24H2", "Windows 11 Version 25H2")
+	msrcBody = strings.Replace(msrcBody, "26100.2000", "26200.9000", 1)
+	if err := os.WriteFile(windowsPath, []byte(legacy), 0o600); err != nil {
+		t.Fatalf("fixture windows: %v", err)
+	}
+	if err := os.WriteFile(msrcPath, []byte(msrcBody), 0o600); err != nil {
+		t.Fatalf("fixture msrc: %v", err)
+	}
+
+	bundle, err := Load(context.Background(), Options{
+		MappingPath:        "../../demo/mapping.json",
+		WindowsFixturePath: windowsPath,
+		MSRCFixturePath:    msrcPath,
+		Fixtures:           true,
+		Distro:             discovery.DistroWindows,
+		Host:               "win-lab",
+		ScannedAt:          time.Date(2026, 12, 29, 18, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	defer bundle.Close()
+
+	if bundle.Inventory.OSName != "Windows 11 Pro" {
+		t.Fatalf("os_name = %q, quiero Windows 11 Pro", bundle.Inventory.OSName)
+	}
+	if bundle.Source != SourceMSRC || bundle.Catalog == nil {
+		t.Fatalf("origen = %q, catálogo = %v; warnings = %v",
+			bundle.Source, bundle.Catalog, bundle.Warnings)
+	}
+	host := findInventoryService(bundle, "windows")
+	if host == nil || host.Reviewed != 1 {
+		t.Fatalf("host = %+v", host)
+	}
+}
+
+func TestOutputWindowsBloqueCrudo(t *testing.T) {
+	bundle := loadWindowsBundle(t, nil)
+	defer bundle.Close()
+
+	raw, err := json.Marshal(bundle.Output())
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var top struct {
+		ContractVersion int             `json:"contract_version"`
+		Services        json.RawMessage `json:"services"`
+		Windows         *struct {
+			Host struct {
+				Build        string `json:"build"`
+				Architecture string `json:"architecture"`
+			} `json:"host"`
+			Services []struct {
+				Name string `json:"name"`
+				PID  uint32 `json:"pid"`
+			} `json:"services"`
+			Software []struct {
+				Name    string `json:"name"`
+				Version string `json:"version"`
+			} `json:"software"`
+			Listeners []struct {
+				Port  int    `json:"port"`
+				Scope string `json:"scope"`
+				PID   uint32 `json:"pid"`
+			} `json:"listeners"`
+		} `json:"windows"`
+	}
+	if err := json.Unmarshal(raw, &top); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if top.ContractVersion != 2 || len(top.Services) == 0 {
+		t.Fatalf("contrato = %d services=%s", top.ContractVersion, top.Services)
+	}
+	if top.Windows == nil {
+		t.Fatalf("falta bloque windows: %s", raw)
+	}
+	if top.Windows.Host.Build != "26100.1500" || top.Windows.Host.Architecture != "x64" {
+		t.Fatalf("host windows = %+v", top.Windows.Host)
+	}
+	sshd := false
+	for _, service := range top.Windows.Services {
+		if service.Name == "sshd" && service.PID == 1234 {
+			sshd = true
+		}
+	}
+	if !sshd {
+		t.Fatalf("windows.services sin sshd/pid: %+v", top.Windows.Services)
+	}
+	software := false
+	for _, entry := range top.Windows.Software {
+		if entry.Name == "OpenSSH for Windows" && entry.Version == "9.5.0.0" {
+			software = true
+		}
+	}
+	if !software {
+		t.Fatalf("windows.software sin OpenSSH: %+v", top.Windows.Software)
+	}
+	listener := false
+	for _, entry := range top.Windows.Listeners {
+		if entry.Port == 22 && entry.Scope == "todas" && entry.PID == 1234 {
+			listener = true
+		}
+	}
+	if !listener {
+		t.Fatalf("windows.listeners sin 22/todas/1234: %+v", top.Windows.Listeners)
+	}
+}
+
+func TestOutputWindowsBloqueSinDatosInventados(t *testing.T) {
+	const partial = `{
+  "host": {"product_name": "Windows 11 Pro", "display_version": "24H2", "build": "26100.1500", "architecture": "x64", "edition": "Professional"},
+  "services": [],
+  "software": [],
+  "listeners": [{"port": 22, "address": "0.0.0.0", "pid": 7}],
+  "warnings": [
+    "SCM sin permiso para enumerar servicios: acceso denegado",
+    "registro sin permiso para leer software: acceso denegado"
+  ]
+}`
+	dir := t.TempDir()
+	windowsPath := filepath.Join(dir, "windows-partial.json")
+	msrcPath := filepath.Join(dir, "msrc-fixtures.json")
+	if err := os.WriteFile(windowsPath, []byte(partial), 0o600); err != nil {
+		t.Fatalf("fixture windows parcial: %v", err)
+	}
+	if err := os.WriteFile(msrcPath, []byte(windowsMSRCFixtureBody), 0o600); err != nil {
+		t.Fatalf("fixture msrc: %v", err)
+	}
+
+	bundle, err := Load(context.Background(), Options{
+		MappingPath:        "../../demo/mapping.json",
+		WindowsFixturePath: windowsPath,
+		MSRCFixturePath:    msrcPath,
+		Fixtures:           true,
+		Distro:             discovery.DistroWindows,
+		Host:               "win-lab",
+		ScannedAt:          time.Date(2026, 12, 29, 18, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	defer bundle.Close()
+
+	raw, err := json.Marshal(bundle.Output())
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var top struct {
+		Warnings []string `json:"warnings"`
+		Windows  *struct {
+			Services  []json.RawMessage `json:"services"`
+			Software  []json.RawMessage `json:"software"`
+			Listeners []struct {
+				Port  int    `json:"port"`
+				Scope string `json:"scope"`
+				PID   uint32 `json:"pid"`
+			} `json:"listeners"`
+		} `json:"windows"`
+	}
+	if err := json.Unmarshal(raw, &top); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if top.Windows == nil {
+		t.Fatalf("falta bloque windows: %s", raw)
+	}
+	if len(top.Windows.Services) != 0 {
+		t.Fatalf("windows.services debe estar vacío sin inventar: %s", raw)
+	}
+	if len(top.Windows.Software) != 0 {
+		t.Fatalf("windows.software debe estar vacío sin inventar: %s", raw)
+	}
+	if len(top.Windows.Listeners) != 1 ||
+		top.Windows.Listeners[0].Port != 22 ||
+		top.Windows.Listeners[0].Scope != "todas" ||
+		top.Windows.Listeners[0].PID != 7 {
+		t.Fatalf("windows.listeners = %+v", top.Windows.Listeners)
+	}
+	if len(top.Warnings) != 2 ||
+		!warningsContain(bundle.Warnings, "SCM") ||
+		!warningsContain(bundle.Warnings, "registro") {
+		t.Fatalf("warnings = %+v", top.Warnings)
+	}
+}
+
 func TestWindowsUsaMSRC(t *testing.T) {
 	bundle := loadWindowsBundle(t, nil)
 	defer bundle.Close()

@@ -33,7 +33,7 @@ func TestFilaYDetalleMarcanAlertaCSIRT(t *testing.T) {
 	model.sources = []store.Source{
 		{Name: store.CacheCSIRT, UpdatedAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)},
 	}
-	model = model.classify()
+	model = model.classifyForTest()
 
 	view := renderASCII(model.render())
 	if !contains(view, "CL") {
@@ -76,7 +76,7 @@ func TestDetalleSinFuenteCSIRTNoAfirmaSinAlerta(t *testing.T) {
 			model.priorityCursor = i
 		}
 	}
-	model = model.classify()
+	model = model.classifyForTest()
 	model.detailOffset = model.detailMaxScroll()
 	view := renderASCII(model.render())
 	if contains(view, "CSIRT Chile: no") {

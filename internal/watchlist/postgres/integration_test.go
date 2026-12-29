@@ -19,6 +19,9 @@ func integrationPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	url := os.Getenv("TEST_DATABASE_URL")
 	if url == "" {
+		if os.Getenv("REQUIRE_INTEGRATION") == "1" {
+			t.Fatal("TEST_DATABASE_URL no está definida y REQUIRE_INTEGRATION=1")
+		}
 		t.Skip("TEST_DATABASE_URL no está definida; se omite la integración")
 	}
 	pool, err := pgxpool.New(context.Background(), url)
@@ -47,6 +50,56 @@ func aplicarSeed(t *testing.T, pool *pgxpool.Pool) {
 		if _, err := pool.Exec(context.Background(), sentencia); err != nil {
 			t.Fatalf("aplicar seed: %v\n%s", err, sentencia)
 		}
+	}
+}
+
+func TestParidadWatchlistAliasContraAliasActivo(t *testing.T) {
+	pool := integrationPool(t)
+	ctx := context.Background()
+	store := New(pool)
+	etiquetas := []string{"paridad alias origen", "paridad alias conflictivo"}
+	const alias = "paridad-alias-compartido"
+	limpiar := func() {
+		pool.Exec(ctx, `DELETE FROM watchlist_items WHERE label = ANY($1::text[])`, etiquetas)
+	}
+	limpiar()
+	t.Cleanup(limpiar)
+
+	if _, err := store.Create(ctx, watchlist.ItemInput{
+		Label: "Paridad Alias Origen", Vendor: "paridad", Product: "origen",
+		Aliases: alias,
+	}); err != nil {
+		t.Fatalf("Create origen: %v", err)
+	}
+	_, err := store.Create(ctx, watchlist.ItemInput{
+		Label: "Paridad Alias Conflictivo", Aliases: " PARIDAD-ALIAS-COMPARTIDO ",
+	})
+	if !errors.Is(err, watchlist.ErrValidacion) {
+		t.Fatalf("alias en conflicto = %v, esperado ErrValidacion", err)
+	}
+	if !strings.Contains(err.Error(), alias) {
+		t.Fatalf("err = %q, esperado que nombre %q", err, alias)
+	}
+
+	var activos int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*) FROM watchlist_items
+		WHERE label = ANY($1::text[]) AND deleted_at IS NULL`, etiquetas).Scan(&activos); err != nil {
+		t.Fatalf("contar activos: %v", err)
+	}
+	if activos != 1 {
+		t.Fatalf("activos = %d, esperado 1 sin escrituras parciales", activos)
+	}
+	var aliases int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*) FROM watchlist_aliases a
+		JOIN watchlist_items i ON i.id = a.watchlist_item_id
+		WHERE i.label = ANY($1::text[]) AND i.deleted_at IS NULL
+		  AND a.alias = $2`, etiquetas, alias).Scan(&aliases); err != nil {
+		t.Fatalf("contar aliases: %v", err)
+	}
+	if aliases != 1 {
+		t.Fatalf("aliases = %d, esperado 1", aliases)
 	}
 }
 
@@ -375,9 +428,9 @@ func TestIntegracionPanelPaginacionSinOmitir(t *testing.T) {
 	if err != nil {
 		t.Fatalf("filtro HIGH: %v", err)
 	}
-	if filtrado.Total != 50 || len(filtrado.Items) != 50 {
-		t.Fatalf("filtro HIGH = %d/%d, esperado 50/50",
-			len(filtrado.Items), filtrado.Total)
+	if filtrado.Total != 50 || len(filtrado.Items) != watchlist.LimitePanel {
+		t.Fatalf("filtro HIGH = %d/%d, esperado %d/50",
+			len(filtrado.Items), filtrado.Total, watchlist.LimitePanel)
 	}
 
 	detalle, err := store.DetalleCVE(ctx, "CVE-2099-81000")

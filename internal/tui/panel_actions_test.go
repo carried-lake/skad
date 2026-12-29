@@ -6,6 +6,7 @@ import (
 
 	"github.com/fabian/skad/internal/catalog"
 	"github.com/fabian/skad/internal/cvecontext"
+	"github.com/fabian/skad/internal/watchapp"
 	"github.com/fabian/skad/internal/watchlist"
 )
 
@@ -29,7 +30,7 @@ func TestTecnologiasConDatosConocidosNoDiceFueraDeCatalogo(t *testing.T) {
 		{ID: 1, Label: "apache2"},
 		{ID: 2, Label: "openssh"},
 	}
-	model.watchlistCVEs = matchWatchlist(model.watchlistItems, []catalog.CVE{
+	model.watchlistCVEs = watchapp.Match(model.watchlistItems, []catalog.CVE{
 		{CVEID: "CVE-2026-0002", Product: "apache2", Severity: "ALTA",
 			Summary: "Fallo apache2", FixedVersion: "2.4.67-1"},
 		{CVEID: "CVE-2026-123158", Product: "openssh", Severity: "ALTA",
@@ -257,7 +258,7 @@ func TestResumenSinMarcadoresMarkdown(t *testing.T) {
 			model.cves[i].Summary = markdown
 		}
 	}
-	model = model.classify()
+	model = model.classifyForTest()
 
 	detail := renderASCII(strings.Join(model.priorityDetailLines(80), "\n"))
 	if strings.Contains(detail, "**") || strings.Contains(detail, "__") {

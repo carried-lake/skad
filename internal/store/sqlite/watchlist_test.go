@@ -106,6 +106,25 @@ func TestWatchlistRechazaAliasDeOtraEtiqueta(t *testing.T) {
 	}
 }
 
+func TestWatchlistRechazaEtiquetaQueEsAliasActivo(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+
+	if _, err := s.WatchlistAdd(ctx, "apache http server", []string{"apache2"}); err != nil {
+		t.Fatalf("WatchlistAdd apache: %v", err)
+	}
+	if _, err := s.WatchlistAdd(ctx, "apache2", nil); !errors.Is(err, watchlist.ErrValidacion) {
+		t.Fatalf("error = %v, quiero ErrValidacion", err)
+	}
+	items, err := s.WatchlistAll(ctx)
+	if err != nil {
+		t.Fatalf("WatchlistAll: %v", err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("ítems = %d, quiero 1", len(items))
+	}
+}
+
 func TestWatchlistBorra(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()

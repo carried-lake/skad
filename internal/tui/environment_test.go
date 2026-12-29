@@ -6,6 +6,7 @@ import (
 
 	"github.com/fabian/skad/internal/discovery"
 	"github.com/fabian/skad/internal/priority"
+	"github.com/fabian/skad/internal/remediation"
 	"github.com/fabian/skad/internal/runtimeenv"
 )
 
@@ -89,7 +90,7 @@ func TestSolucionMuestraContextoYEntorno(t *testing.T) {
 		Port: "23/todas", Severity: "ALTA",
 	}}
 	windows.priorityCursor = 0
-	windows = windows.classify()
+	windows = windows.classifyForTest()
 	windows.width, windows.height = 160, 40
 	view = renderASCII(windows.render())
 	solution = view[strings.Index(view, "Solución"):]
@@ -109,7 +110,7 @@ func TestSolucionMuestraContextoYEntorno(t *testing.T) {
 		FixedVersion: "8.0.32", Source: "mysql",
 	}}
 	container.priorityCursor = 0
-	container = container.classify()
+	container = container.classifyForTest()
 	container.width, container.height = 200, 60
 	view = renderASCII(container.render())
 	solution = view[strings.Index(view, "Solución"):]
@@ -136,7 +137,7 @@ func TestSolucionCVEReiniciaUnidadesDelProducto(t *testing.T) {
 		Source: "samba", Units: []string{"nmbd", "smbd"},
 	}}
 	model.priorityCursor = 0
-	model = model.classify()
+	model = model.classifyForTest()
 	model.width, model.height = 160, 50
 
 	view := renderASCII(model.render())
@@ -159,7 +160,7 @@ func TestDetalleServicioContenedor(t *testing.T) {
 		FixedVersion: "8.0.32", Source: "mysql",
 	}}
 	model.priorityCursor = 0
-	model = model.classify()
+	model = model.classifyForTest()
 	model.width, model.height = 200, 60
 
 	view := renderASCII(model.render())
@@ -177,14 +178,14 @@ func TestObjetivoContenedorPorNombre(t *testing.T) {
 		Service: "compras-mysql8", Port: "23/todas", Severity: "ALTA",
 	}}
 	model.priorityCursor = 0
-	model = model.classify()
+	model = model.classifyForTest()
 	model.width, model.height = 160, 50
 
 	candidate, ok := model.selectedCandidate()
 	if !ok {
 		t.Fatal("sin candidato seleccionado")
 	}
-	target := model.remediationTarget(candidate)
+	target := remediation.TargetFor(candidate, model.services)
 	if !target.Container || target.Name != "compras-mysql8" {
 		t.Fatalf("objetivo por nombre = %+v", target)
 	}
@@ -203,7 +204,7 @@ func TestProductoHostYContenedorPrefiereHost(t *testing.T) {
 	model := testModel()
 	candidate := priority.Candidate{Service: "mysql"}
 
-	target := model.remediationTarget(candidate)
+	target := remediation.TargetFor(candidate, model.services)
 	if !target.Container {
 		t.Fatalf("el servicio solo vive en un contenedor: %+v", target)
 	}
@@ -214,7 +215,7 @@ func TestProductoHostYContenedorPrefiereHost(t *testing.T) {
 	model.services = append(model.services, discovery.Service{
 		Name: "mysqld", Kind: discovery.KindSystemd, Product: "mysql", Mapped: true,
 	})
-	if target := model.remediationTarget(candidate); target.Container {
+	if target := remediation.TargetFor(candidate, model.services); target.Container {
 		t.Fatalf("con el producto también en host debe preferir host: %+v", target)
 	}
 }

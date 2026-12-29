@@ -190,7 +190,7 @@ func TestVozRenderEstados(t *testing.T) {
 			model.candidates[i].KEV = true
 		}
 	}
-	model = model.classify()
+	model = model.classifyForTest()
 	model = selectCandidateByCVE(t, model, "CVE-2026-0002")
 	model.contexts = map[string]contextState{
 		"CVE-2026-0002": {
@@ -225,7 +225,7 @@ func TestVozColoresDeLaGuia(t *testing.T) {
 			}}
 		}
 	}
-	model = model.classify()
+	model = model.classifyForTest()
 	model = selectCandidateByCVE(t, model, "CVE-2026-0002")
 	content := renderTrueColor(strings.Join(model.contextLines(160), "\n"))
 	for name, codigo := range map[string]string{
@@ -256,7 +256,7 @@ func TestVozColumnasYSellosDeLaGuia(t *testing.T) {
 			}}
 		}
 	}
-	model = model.classify()
+	model = model.classifyForTest()
 	model = selectCandidateByCVE(t, model, "CVE-2026-0002")
 	content := renderASCII(strings.Join(model.contextLines(160), "\n"))
 	exigirLineaVoz(t, content, "Expuesto en este host", "▲", "SÍ (todas)", "local")
@@ -336,7 +336,7 @@ func TestVozAlertaCSIRTOficial(t *testing.T) {
 			}}
 		}
 	}
-	model = model.classify()
+	model = model.classifyForTest()
 	model = selectCandidateByCVE(t, model, "CVE-2026-0002")
 	content := renderASCII(strings.Join(model.contextLines(160), "\n"))
 	exigirLineaVoz(t, content, "Alerta CSIRT", "▲", "SÍ", "oficial")
@@ -382,7 +382,7 @@ func TestVozProductoSoloLoopback(t *testing.T) {
 			model.candidates[i].Exposed = false
 		}
 	}
-	model = model.classify()
+	model = model.classifyForTest()
 	model = selectCandidateByCVE(t, model, "CVE-2026-0002")
 	ev, ok := model.evidenciaSeleccion()
 	if !ok || ev.Escucha != "loopback" {
@@ -402,7 +402,7 @@ func TestVozKEVFueraYEPSSConPuntaje(t *testing.T) {
 			model.candidates[i].EPSS = &score
 		}
 	}
-	model = model.classify()
+	model = model.classifyForTest()
 	model = selectCandidateByCVE(t, model, "CVE-2026-0002")
 	content := renderASCII(strings.Join(model.contextLines(120), "\n"))
 	exigirLineaVoz(t, content, "En KEV", "○", "no", "oficial")
@@ -414,7 +414,7 @@ func TestVozKEVFueraYEPSSConPuntaje(t *testing.T) {
 			model.candidates[i].KEVDateAdded = "2025-05-01"
 		}
 	}
-	model = model.classify()
+	model = model.classifyForTest()
 	model = selectCandidateByCVE(t, model, "CVE-2026-0002")
 	content = renderASCII(strings.Join(model.contextLines(120), "\n"))
 	exigirLineaVoz(t, content, "En KEV", "▲", "SÍ", "oficial")
@@ -431,7 +431,7 @@ func TestVozOrdenYDentroDelPanel(t *testing.T) {
 			model.candidates[i].EPSS = &score
 		}
 	}
-	model = model.classify()
+	model = model.classifyForTest()
 	model = selectCandidateByCVE(t, model, "CVE-2026-0002")
 	content := renderASCII(strings.Join(model.contextLines(160), "\n"))
 	orden := []string{"Expuesto en este host", "Actualización disponible", "En KEV", "EPSS", "NVD", "Hacker News"}
@@ -458,7 +458,7 @@ func TestVozSoloComunidadNoAfirmaExplotacion(t *testing.T) {
 			model.candidates[i].EPSS = nil
 		}
 	}
-	model = model.classify()
+	model = model.classifyForTest()
 	model = selectCandidateByCVE(t, model, "CVE-2026-0002")
 	content := renderASCII(strings.Join(model.contextLines(160), "\n"))
 	if strings.Contains(content, "explotación activa") || strings.Contains(content, "explotación confirmada") {
@@ -493,7 +493,7 @@ func TestVozAusenciaExplicitaSinMensajeDeSeguridad(t *testing.T) {
 			vacio.candidates[i].KEV = false
 		}
 	}
-	vacio = vacio.classify()
+	vacio = vacio.classifyForTest()
 	vacio = selectCandidateByCVE(t, vacio, "CVE-2026-0002")
 	content = renderASCII(strings.Join(vacio.contextLines(160), "\n"))
 	exigirLineaVoz(t, content, "En KEV", "?", "sin datos", "oficial")

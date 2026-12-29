@@ -133,6 +133,51 @@ func TestBannerMSRCNoDisponible(t *testing.T) {
 	}
 }
 
+func TestBannerMuestraTodosLosWarnings(t *testing.T) {
+	model := windowsServiceModel(windowsHostService())
+	model.warnings = []string{
+		"MSRC no disponible: GET https://api.msrc.microsoft.com/sug/v2.0/en-US/vulnerability: HTTP 403: Service unavailable",
+		"SSH: registro de seguridad 4624 no disponible; la revisión quedó incompleta",
+	}
+
+	view := renderASCII(model.render())
+	msrcLine, sshLine := -1, -1
+	for index, line := range strings.Split(view, "\n") {
+		if strings.Contains(line, "MSRC no disponible") {
+			msrcLine = index
+		}
+		if strings.Contains(line, "SSH: registro de seguridad 4624") {
+			sshLine = index
+		}
+	}
+	if msrcLine < 0 || sshLine < 0 {
+		t.Fatalf("faltan warnings visibles (msrc=%d ssh=%d):\n%s", msrcLine, sshLine, view)
+	}
+	if msrcLine == sshLine {
+		t.Fatalf("los warnings deben ir en líneas distintas:\n%s", view)
+	}
+	if model.bannerHeight() != 2 {
+		t.Fatalf("bannerHeight = %d, quiero 2", model.bannerHeight())
+	}
+	wantBody := model.height - model.headerHeight() - 2 - model.footerHeight()
+	if model.bodyHeight() != wantBody {
+		t.Fatalf("bodyHeight = %d, quiero %d", model.bodyHeight(), wantBody)
+	}
+}
+
+func TestBannerUnWarningUnaLinea(t *testing.T) {
+	model := windowsServiceModel(windowsHostService())
+	model.warnings = []string{"base de datos no disponible: connection refused"}
+
+	view := renderASCII(model.render())
+	if !strings.Contains(view, "connection refused") {
+		t.Fatalf("falta el warning:\n%s", view)
+	}
+	if model.bannerHeight() != 1 {
+		t.Fatalf("bannerHeight = %d, quiero 1", model.bannerHeight())
+	}
+}
+
 func TestDetalleWindowsSinMSRC(t *testing.T) {
 	host := windowsHostService()
 	host.Catalog = false

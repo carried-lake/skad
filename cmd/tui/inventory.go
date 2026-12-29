@@ -145,6 +145,7 @@ func inventoryCommand(args []string, stdout, stderr io.Writer,
 		Host:            host,
 		AgentID:         agentID,
 		ScannedAt:       time.Now().UTC(),
+		SkadVersion:     version,
 	})
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)

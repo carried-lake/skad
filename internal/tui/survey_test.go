@@ -240,6 +240,47 @@ func TestSurveyEditValidacionVisible(t *testing.T) {
 	}
 }
 
+func TestSurveyRechazaAliasEnConflictoEnBorrador(t *testing.T) {
+	fake := &fakeWatchlist{items: []watchlist.LocalItem{{
+		ID: 1, Label: "apache http server", Aliases: []string{"apache2"},
+	}}}
+	model := surveyModel(fake)
+
+	model = addSurveyDraft(t, model, "php", "apache2")
+	if !errors.Is(model.survey.err, watchlist.ErrValidacion) {
+		t.Fatalf("error = %v, esperado ErrValidacion", model.survey.err)
+	}
+	if !strings.Contains(model.survey.err.Error(), "apache2") {
+		t.Fatalf("error = %q, esperado que nombre el alias", model.survey.err)
+	}
+	if len(model.survey.items) != 1 || len(model.survey.pendingAdds) != 0 {
+		t.Fatalf("el borrador incorporó el ítem en conflicto: items=%+v adds=%+v",
+			model.survey.items, model.survey.pendingAdds)
+	}
+	if len(fake.items) != 1 {
+		t.Fatalf("se escribió en SQLite: %+v", fake.items)
+	}
+}
+
+func TestSurveyRechazaEtiquetaEnConflictoConAliasActivo(t *testing.T) {
+	fake := &fakeWatchlist{items: []watchlist.LocalItem{{
+		ID: 1, Label: "apache http server", Aliases: []string{"apache2"},
+	}}}
+	model := surveyModel(fake)
+
+	model = addSurveyDraft(t, model, "apache2", "")
+	if !errors.Is(model.survey.err, watchlist.ErrValidacion) {
+		t.Fatalf("error = %v, esperado ErrValidacion", model.survey.err)
+	}
+	if len(model.survey.items) != 1 || len(model.survey.pendingAdds) != 0 {
+		t.Fatalf("el borrador incorporó la etiqueta en conflicto: items=%+v adds=%+v",
+			model.survey.items, model.survey.pendingAdds)
+	}
+	if len(fake.items) != 1 {
+		t.Fatalf("se escribió en SQLite: %+v", fake.items)
+	}
+}
+
 func TestSurveyErrorDeBasePermiteOmitir(t *testing.T) {
 	fake := &fakeWatchlist{listErr: errors.New("base local caída")}
 	model := surveyModel(fake)

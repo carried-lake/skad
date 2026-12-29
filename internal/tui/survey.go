@@ -298,26 +298,14 @@ func (m Model) surveyAdd(label string, aliases []string) (Model, tea.Cmd) {
 }
 
 func (m Model) surveyConflict(label string, aliases []string) error {
-	labels := make(map[string]bool, len(m.survey.items))
-	aliasSet := make(map[string]bool)
+	ocupaciones := make([]watchlist.OcupacionActiva, 0, len(m.survey.items))
 	for _, item := range m.survey.items {
-		labels[item.Label] = true
-		for _, alias := range item.Aliases {
-			aliasSet[alias] = true
-		}
+		ocupaciones = append(ocupaciones, watchlist.OcupacionActiva{
+			Etiqueta: item.Label,
+			Aliases:  item.Aliases,
+		})
 	}
-	if labels[label] {
-		return fmt.Errorf("%w: %q", watchlist.ErrEtiquetaDuplicada, label)
-	}
-	for _, alias := range aliases {
-		if labels[alias] {
-			return fmt.Errorf("%w: el alias %q ya es una etiqueta", watchlist.ErrValidacion, alias)
-		}
-		if aliasSet[alias] {
-			return fmt.Errorf("%w: el alias %q ya pertenece a otro ítem", watchlist.ErrValidacion, alias)
-		}
-	}
-	return nil
+	return watchlist.ValidarConflictos(ocupaciones, label, aliases)
 }
 
 func (m Model) deleteSurveyItem() (Model, tea.Cmd) {

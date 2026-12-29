@@ -10,15 +10,36 @@ import (
 	"time"
 )
 
-const securityLog4624 = `[
-  {"Event":{"System":{"TimeCreated":{"#attributes":{"SystemTime":"2024-01-01T10:00:00Z"}}},"EventData":{"Data":[{"#attributes":{"Name":"TargetUserName"},"#text":"alice"},{"#attributes":{"Name":"TargetDomainName"},"#text":"LAB"}]}}},
-  {"Event":{"System":{"TimeCreated":{"#attributes":{"SystemTime":"2023-01-01T10:00:00Z"}}},"EventData":{"Data":[{"#attributes":{"Name":"TargetUserName"},"#text":"alice"}]}}},
-  {"Event":{"System":{"TimeCreated":{"#attributes":{"SystemTime":"2026-11-01T10:00:00Z"}}},"EventData":{"Data":[{"#attributes":{"Name":"TargetUserName"},"#text":"bob"}]}}},
-  {"Event":{"System":{"TimeCreated":{"#attributes":{"SystemTime":"2022-01-01T10:00:00Z"}}},"EventData":{"Data":[{"#attributes":{"Name":"TargetUserName"},"#text":"WIN-LAB$"}]}}},
-  {"Event":{"System":{"TimeCreated":{"#attributes":{"SystemTime":"2022-01-01T10:00:00Z"}}},"EventData":{"Data":[{"#attributes":{"Name":"TargetUserName"},"#text":"SYSTEM"}]}}},
-  {"Event":{"System":{"TimeCreated":{"#attributes":{"SystemTime":"2022-01-01T10:00:00Z"}}},"EventData":{"Data":[{"#attributes":{"Name":"TargetUserName"},"#text":"DWM-1"}]}}},
-  {"Event":{"System":{"TimeCreated":{"#attributes":{"SystemTime":"2022-01-01T10:00:00Z"}}},"EventData":{"Data":[{"#attributes":{"Name":"TargetUserName"},"#text":"UMFD-1"}]}}}
-]`
+const securityLog4624 = `<Events>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+  <System><TimeCreated SystemTime="2024-01-01T10:00:00.000000000Z"/></System>
+  <EventData><Data Name="TargetUserName">alice</Data><Data Name="TargetDomainName">LAB</Data></EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+  <System><TimeCreated SystemTime="2023-01-01T10:00:00.000000000Z"/></System>
+  <EventData><Data Name="TargetUserName">alice</Data></EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+  <System><TimeCreated SystemTime="2026-11-01T10:00:00.000000000Z"/></System>
+  <EventData><Data Name="TargetUserName">bob</Data></EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+  <System><TimeCreated SystemTime="2022-01-01T10:00:00.000000000Z"/></System>
+  <EventData><Data Name="TargetUserName">WIN-LAB$</Data></EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+  <System><TimeCreated SystemTime="2022-01-01T10:00:00.000000000Z"/></System>
+  <EventData><Data Name="TargetUserName">SYSTEM</Data></EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+  <System><TimeCreated SystemTime="2022-01-01T10:00:00.000000000Z"/></System>
+  <EventData><Data Name="TargetUserName">DWM-1</Data></EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+  <System><TimeCreated SystemTime="2022-01-01T10:00:00.000000000Z"/></System>
+  <EventData><Data Name="TargetUserName">UMFD-1</Data></EventData>
+</Event>
+</Events>`
 
 func TestParseSecurityLog4624(t *testing.T) {
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
@@ -38,8 +59,11 @@ func TestParseSecurityLog4624(t *testing.T) {
 }
 
 func TestParseSecurityLog4624Invalido(t *testing.T) {
-	if _, err := parseSecurityLog4624([]byte(`{"Event":`), time.Now(), DefaultInactiveDays); err == nil {
-		t.Fatal("un JSON inválido debe devolver error")
+	if _, err := parseSecurityLog4624([]byte(`<Events><Event>`), time.Now(), DefaultInactiveDays); err == nil {
+		t.Fatal("un XML inválido debe devolver error")
+	}
+	if _, err := parseSecurityLog4624([]byte(`<Otro/>`), time.Now(), DefaultInactiveDays); err == nil {
+		t.Fatal("un XML con raíz inesperada debe devolver error")
 	}
 }
 
@@ -137,7 +161,7 @@ func TestReviewSSHWindowsIncompleto(t *testing.T) {
 
 func TestWindowsAccessSource(t *testing.T) {
 	runner := &fakeRunner{outputs: map[string][]byte{
-		"wevtutil qe Security /q:*[System[(EventID=4624)]] /rd:true /c:1000 /f:json": []byte(securityLog4624),
+		"wevtutil qe Security /q:*[System[(EventID=4624)]] /rd:true /c:1000 /f:xml": []byte(securityLog4624),
 	}}
 	source := WindowsAccess{Runner: runner, Days: DefaultInactiveDays,
 		Now: func() time.Time { return time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC) }}
@@ -151,6 +175,40 @@ func TestWindowsAccessSource(t *testing.T) {
 	}
 	if _, ok := access.Records["alice"]; !ok {
 		t.Fatalf("registros = %+v", access.Records)
+	}
+}
+
+func TestWindowsAccessSourceFormatoInvalido(t *testing.T) {
+	runner := &fakeRunner{outputs: map[string][]byte{
+		"wevtutil qe Security /q:*[System[(EventID=4624)]] /rd:true /c:1000 /f:xml": []byte(`<Events><Event>`),
+	}}
+	source := WindowsAccess{Runner: runner, Days: DefaultInactiveDays,
+		Now: func() time.Time { return time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC) }}
+
+	access, warnings := source.LastAccess(context.Background(), []string{"alice"})
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "4624") {
+		t.Fatalf("warnings = %v", warnings)
+	}
+	if len(access.Records) != 0 {
+		t.Fatalf("no debe inventar registros: %+v", access.Records)
+	}
+}
+
+func TestWindowsAccessSourceErrorRunner(t *testing.T) {
+	runner := &fakeRunner{errs: map[string]error{
+		"wevtutil qe Security /q:*[System[(EventID=4624)]] /rd:true /c:1000 /f:xml": errors.New("exit status 87"),
+	}}
+	source := WindowsAccess{Runner: runner, Days: DefaultInactiveDays}
+
+	findings, warnings := ReviewSSH(context.Background(), nil, Options{
+		Keys:   fakeKeys{keys: []KeyUser{{User: "alice", Keys: 1, Path: "x"}}},
+		Access: source,
+	})
+	if len(findings) != 0 {
+		t.Fatalf("findings = %+v", findings)
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "4624") || !strings.Contains(warnings[0], "exit status 87") {
+		t.Fatalf("warnings = %+v", warnings)
 	}
 }
 

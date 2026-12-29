@@ -2,7 +2,7 @@ package watchlist
 
 import (
 	"fmt"
-	"sort"
+	"strings"
 	"time"
 )
 
@@ -20,22 +20,10 @@ func PrepararLocal(label string, aliases []string) (string, []string, error) {
 	if label == "" {
 		return "", nil, fmt.Errorf("%w: la etiqueta no puede estar vacía", ErrValidacion)
 	}
-
-	vistos := make(map[string]bool)
-	salida := make([]string, 0, len(aliases))
-	for _, raw := range aliases {
-		alias := Normalizar(raw)
-		if alias == "" || alias == label || vistos[alias] {
-			continue
-		}
-		vistos[alias] = true
-		salida = append(salida, alias)
+	salida, err := prepararAliases(strings.Join(aliases, ","), label)
+	if err != nil {
+		return "", nil, err
 	}
-	if len(salida) > MaxAliases {
-		return "", nil, fmt.Errorf("%w: máximo %d aliases, recibidos %d",
-			ErrValidacion, MaxAliases, len(salida))
-	}
-	sort.Strings(salida)
 	return label, salida, nil
 }
 

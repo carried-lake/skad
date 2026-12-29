@@ -1,4 +1,4 @@
-package handlers
+package cvesync
 
 import (
 	"context"
@@ -66,7 +66,7 @@ func TestSyncRespaldoListadoCIRCL(t *testing.T) {
 		WithArgs(int64(9), "ok", 1, "").
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 
-	h := &CVESyncHandler{Pool: mock, Client: fakeSyncError{err: errors.New("NVD caído")}, Chain: chain}
+	h := New(Config{Pool: mock, Client: fakeSyncError{err: errors.New("NVD caído")}, Chain: chain})
 	if n, err := h.Run(context.Background()); err != nil || n != 1 {
 		t.Fatalf("Run = %d, %v", n, err)
 	}
@@ -117,7 +117,7 @@ func TestBackfillUsaCadena(t *testing.T) {
 	mock.ExpectCommit()
 
 	fuente := &fakeBackfillSource{errs: map[string]error{"cve-2026-9100": errors.New("NVD caído")}}
-	h := &CVESyncHandler{Pool: mock, Client: fuente, Chain: chain}
+	h := New(Config{Pool: mock, Client: fuente, Chain: chain})
 
 	enriquecidas, err := h.Backfill(context.Background(), 100)
 	if err != nil || enriquecidas != 1 {

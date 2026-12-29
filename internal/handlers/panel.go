@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/fabian/skad/internal/cvesync"
 	"github.com/fabian/skad/internal/ingest"
 	"github.com/fabian/skad/internal/triage"
 	"github.com/fabian/skad/internal/watchlist"
@@ -502,7 +503,7 @@ func (h *PanelHandler) SyncStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		h.render(w, h.syncPage, "layout", vista, http.StatusOK)
 	case estado.done && estado.err != nil:
-		if errors.Is(estado.err, ErrSyncEnCurso) {
+		if errors.Is(estado.err, ErrSyncEnCurso) || errors.Is(estado.err, cvesync.ErrSyncEnCurso) {
 			h.renderHome(w, r, nil, panelForm{ReturnTo: returnTo}, map[string]string{}, "", "", "Ya hay una sincronización de CVEs en curso", http.StatusConflict, nil)
 			return
 		}

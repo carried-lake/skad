@@ -1,6 +1,6 @@
 //go:build integration
 
-package handlers
+package cvesync
 
 import (
 	"context"
@@ -121,7 +121,7 @@ func TestPersistProcedenciaIdempotente(t *testing.T) {
 			"description": "circl", "severity": "circl", "cvss": "nvd",
 		},
 	}
-	h := &CVESyncHandler{Pool: pool}
+	h := New(Config{Pool: pool})
 	if n, err := h.persistBatch(ctx, []nvd.CVE{cve}); err != nil || n != 1 {
 		t.Fatalf("persistBatch = %d, %v", n, err)
 	}

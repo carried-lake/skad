@@ -23,16 +23,30 @@ func nuevoMock(t *testing.T) pgxmock.PgxPoolIface {
 	return mock
 }
 
+func esperarInicioAlta(mock pgxmock.PgxPoolIface, ocupaciones ...watchlist.OcupacionActiva) {
+	rows := pgxmock.NewRows([]string{"label", "aliases"})
+	for _, ocupacion := range ocupaciones {
+		rows.AddRow(ocupacion.Etiqueta, ocupacion.Aliases)
+	}
+	mock.ExpectBegin()
+	mock.ExpectExec(regexp.QuoteMeta("SELECT pg_advisory_xact_lock(hashtext($1))")).
+		WithArgs("watchlist:write").
+		WillReturnResult(pgxmock.NewResult("SELECT", 1))
+	mock.ExpectQuery(regexp.QuoteMeta("FROM watchlist_items i")).
+		WillReturnRows(rows)
+}
+
 func TestCreateNormalizaYDevuelveAliases(t *testing.T) {
 	mock := nuevoMock(t)
-	mock.ExpectQuery(regexp.QuoteMeta("SELECT label FROM watchlist_items WHERE deleted_at IS NULL AND label = ANY")).
-		WithArgs([]string{"apache2", "httpd"}).
-		WillReturnRows(pgxmock.NewRows([]string{"label"}))
+	esperarInicioAlta(mock, watchlist.OcupacionActiva{
+		Etiqueta: "php", Aliases: []string{"php8"},
+	})
 	mock.ExpectQuery(regexp.QuoteMeta("INSERT INTO watchlist_items")).
 		WithArgs("apache http server", "apache", "http_server",
 			watchlist.ModoExact, []string{"apache2", "httpd"}).
 		WillReturnRows(pgxmock.NewRows([]string{"id", "label", "vendor", "product", "match_mode"}).
 			AddRow("uuid-1", "apache http server", "apache", "http_server", watchlist.ModoExact))
+	mock.ExpectCommit()
 
 	item, err := New(mock).Create(context.Background(), watchlist.ItemInput{
 		Label: "  Apache   HTTP Server ", Vendor: "Apache", Product: "HTTP_Server",
@@ -54,9 +68,11 @@ func TestCreateNormalizaYDevuelveAliases(t *testing.T) {
 
 func TestCreateEtiquetaDuplicada(t *testing.T) {
 	mock := nuevoMock(t)
+	esperarInicioAlta(mock)
 	mock.ExpectQuery(regexp.QuoteMeta("INSERT INTO watchlist_items")).
 		WithArgs("php", "php", "php", watchlist.ModoExact, []string{}).
 		WillReturnError(&pgconn.PgError{Code: "23505"})
+	mock.ExpectRollback()
 
 	_, err := New(mock).Create(context.Background(), watchlist.ItemInput{
 		Label: "PHP", Vendor: "php", Product: "php",
@@ -68,9 +84,8 @@ func TestCreateEtiquetaDuplicada(t *testing.T) {
 
 func TestCreateAliasEnConflicto(t *testing.T) {
 	mock := nuevoMock(t)
-	mock.ExpectQuery(regexp.QuoteMeta("SELECT label FROM watchlist_items WHERE deleted_at IS NULL AND label = ANY")).
-		WithArgs([]string{"php8"}).
-		WillReturnRows(pgxmock.NewRows([]string{"label"}).AddRow("php8"))
+	esperarInicioAlta(mock, watchlist.OcupacionActiva{Etiqueta: "php8"})
+	mock.ExpectRollback()
 
 	_, err := New(mock).Create(context.Background(), watchlist.ItemInput{
 		Label: "PHP", Aliases: "php8",
@@ -80,6 +95,30 @@ func TestCreateAliasEnConflicto(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "php8") {
 		t.Fatalf("err = %v, esperado que nombre el alias", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectativas: %v", err)
+	}
+}
+
+func TestCreateAliasEnConflictoConAliasActivo(t *testing.T) {
+	mock := nuevoMock(t)
+	esperarInicioAlta(mock, watchlist.OcupacionActiva{
+		Etiqueta: "apache", Aliases: []string{"apache2"},
+	})
+	mock.ExpectRollback()
+
+	_, err := New(mock).Create(context.Background(), watchlist.ItemInput{
+		Label: "PHP", Aliases: "apache2",
+	})
+	if !errors.Is(err, watchlist.ErrValidacion) {
+		t.Fatalf("err = %v, esperado ErrValidacion", err)
+	}
+	if !strings.Contains(err.Error(), "apache2") {
+		t.Fatalf("err = %v, esperado que nombre el alias", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectativas: %v", err)
 	}
 }
 

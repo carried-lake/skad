@@ -151,7 +151,7 @@ func TestPanelSolucionSiempreVisible(t *testing.T) {
 			"related to misinterpretation of whether a string is a password hash.",
 	}}
 	model.priorityCursor = 0
-	model = model.classify()
+	model = model.classifyForTest()
 	model.width, model.height = 74, 30
 
 	solutionText := func(view string) string {
@@ -217,7 +217,7 @@ func TestDetalleYPopupExplicanMotivoMusl(t *testing.T) {
 		Summary: "sshd in OpenSSH before 10.6p2 on Linux, when musl libc is used without PAM, lacks a workaround.",
 	}}
 	model.priorityCursor = 0
-	model = model.classify()
+	model = model.classifyForTest()
 	detail := renderASCII(model.render())
 	for _, needle := range []string{"Estado: no aplica", "Motivo:", "musl", "glibc"} {
 		if !strings.Contains(detail, needle) {
@@ -273,7 +273,7 @@ func TestDetalleSinRecomendacion(t *testing.T) {
 		Key: "exposure:desconocido", Kind: "desconocido", Severity: "ALTA",
 	}}
 	model.priorityCursor = 0
-	model = model.classify()
+	model = model.classifyForTest()
 	model.width, model.height = 100, 30
 
 	view := renderASCII(model.render())
@@ -308,7 +308,7 @@ func TestPrioridadCVEKEVConSeveridad(t *testing.T) {
 		},
 	}
 	model.priorityCursor = 0
-	model = model.classify()
+	model = model.classifyForTest()
 	candidates := model.visibleCandidates()
 	if len(candidates) == 0 || candidates[0].CVEID != "CVE-2020-1472" {
 		t.Fatalf("la severidad resuelta no ordenó primero: %+v", candidates)
@@ -355,7 +355,7 @@ func TestPrioridadCVEKEVConSeveridad(t *testing.T) {
 		Summary: "Zerologon", Source: "samba",
 	}}
 	sinDato.priorityCursor = 0
-	sinDato = sinDato.classify()
+	sinDato = sinDato.classifyForTest()
 	view = renderASCII(sinDato.render())
 	if !strings.Contains(view, "sin dato") {
 		t.Fatalf("sin fuente debe conservar sin dato:\n%s", view)
@@ -507,7 +507,7 @@ func TestFilaPrioridadIDCompleto(t *testing.T) {
 	model := priorityTestModel()
 	model.candidates = candidates
 	model.priorityCursor = 0
-	model = model.classify()
+	model = model.classifyForTest()
 	model.width, model.height = 80, 24
 
 	view := renderASCII(model.render())
@@ -557,7 +557,7 @@ func TestLayoutPrioridadProporcional(t *testing.T) {
 				hn: cvecontext.HNResult{Mentions: []cvecontext.Mention{{Title: "titular", Points: 1}}},
 			},
 		}
-		model = model.classify()
+		model = model.classifyForTest()
 		topAfter, bottomAfter, showAfter := model.priorityLayout(model.bodyHeight())
 		if topAfter != topH || bottomAfter != bottomH || showAfter != show {
 			t.Fatalf("%dx%d las alturas cambian con el contenido: %d/%d/%v vs %d/%d/%v",
@@ -620,7 +620,7 @@ func TestRelevantesIncluyenHallazgosPriorizados(t *testing.T) {
 		Key: "exposure:telnet:customprod", Kind: exposure.KindTelnet,
 		Service: "customprod", Severity: exposure.SeverityAlta,
 	})
-	model = model.classify()
+	model = model.classifyForTest()
 	model = model.clamp()
 
 	relevant := make(map[string]bool)
@@ -652,7 +652,7 @@ func TestDetallePrioridadEstadoDelCatalogo(t *testing.T) {
 			model.candidates[i].Status = ""
 		}
 	}
-	model = model.classify()
+	model = model.classifyForTest()
 	candidateIndex := -1
 	for i, candidate := range model.visibleCandidates() {
 		if candidate.CVEID == "CVE-2026-0002" {
@@ -855,7 +855,7 @@ func TestVistaInventarioConAtajoV(t *testing.T) {
 func TestDetalleMuestraSeveridadPorFuenteYVersionQueCorrige(t *testing.T) {
 	model := priorityTestModel()
 	model.candidates[0].SeverityBySource = map[string]string{"debian": "ALTA", "nvd": "CRÍTICA"}
-	model = model.classify()
+	model = model.classifyForTest()
 	view := renderASCII(model.render())
 	for _, needle := range []string{"debian: ALTA", "nvd: CRÍTICA", "Versión corregida: 2.4.67-1"} {
 		if !contains(view, needle) {

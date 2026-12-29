@@ -104,27 +104,8 @@ func Review(ctx context.Context, inv *discovery.Inventory, opts Options) ([]Find
 	if inv == nil {
 		return nil, nil
 	}
-	if opts.InactiveDays <= 0 {
-		opts.InactiveDays = DefaultInactiveDays
-	}
-	if opts.Runner == nil {
-		opts.Runner = discovery.ExecRunner{}
-	}
-	if opts.Keys == nil {
-		opts.Keys = defaultKeys()
-	}
-	if opts.Now == nil {
-		opts.Now = time.Now
-	}
-
-	findings := ReviewTelnet(inv.All, inv.Listening)
-	findings = append(findings, ReviewAllInterfaces(inv.All, inv.Listening)...)
-
-	ssh, warnings := ReviewSSH(ctx, inv.All, opts)
-	findings = append(findings, ssh...)
-
-	sortFindings(findings)
-	return findings, warnings
+	rev := ReviewConDetalle(ctx, inv, opts)
+	return rev.Findings, rev.Warnings
 }
 
 // ReviewTelnet reporta un hallazgo por socket en TCP 23. La severidad es alta
@@ -233,51 +214,7 @@ func ReviewAllInterfaces(services []discovery.Service, listening []discovery.Lis
 // ReviewSSH reporta usuarios con llaves en authorized_keys y sin conexión en
 // más de InactiveDays. Indica la fuente de últimos accesos usada.
 func ReviewSSH(ctx context.Context, services []discovery.Service, opts Options) ([]Finding, []string) {
-	if opts.InactiveDays <= 0 {
-		opts.InactiveDays = DefaultInactiveDays
-	}
-	if opts.Keys == nil {
-		opts.Keys = defaultKeys()
-	}
-	if opts.Now == nil {
-		opts.Now = time.Now
-	}
-
-	keys, warnings := opts.Keys.Keys(ctx)
-	if len(keys) == 0 {
-		return nil, warnings
-	}
-
-	users := make([]string, 0, len(keys))
-	for _, key := range keys {
-		users = append(users, key.User)
-	}
-	access, accessWarnings := accessSource(opts).LastAccess(ctx, users)
-	warnings = append(warnings, accessWarnings...)
-	if access.Source == "" {
-		return nil, warnings
-	}
-
-	service := sshServiceName(services)
-	findings := make([]Finding, 0, len(keys))
-	for _, key := range keys {
-		record, ok := access.Records[key.User]
-		if !ok {
-			continue
-		}
-		evidence := fmt.Sprintf("authorized_keys %s · %s", key.Path, record.Raw)
-		if record.Never {
-			evidence = fmt.Sprintf("authorized_keys %s · sin conexiones registradas", key.Path)
-		}
-		findings = append(findings, Finding{
-			ID:       fmt.Sprintf("exposure:%s:%s", KindSSHUnused, key.User),
-			Kind:     KindSSHUnused,
-			Severity: SeverityMedia,
-			Service:  service,
-			Evidence: evidence,
-			Source:   access.Source,
-		})
-	}
+	findings, warnings, _, _, _, _ := reviewSSHDetalle(ctx, services, opts)
 	return findings, warnings
 }
 
@@ -332,8 +269,20 @@ type LinuxAccess struct {
 
 // LastAccess implementa AccessSource en Linux.
 func (l LinuxAccess) LastAccess(ctx context.Context, users []string) (AccessLog, []string) {
+	access, avisos := l.LastAccessConDetalle(ctx, users)
+	return access, mensajesAvisos(avisos)
+}
+
+// LastAccessConDetalle implementa accessConDetalle en Linux.
+func (l LinuxAccess) LastAccessConDetalle(ctx context.Context, users []string) (AccessLog, []Aviso) {
 	if l.Runner == nil {
-		return AccessLog{}, []string{"SSH: sin runner para leer los últimos accesos"}
+		aviso := Aviso{
+			ChequeoID: ChequeoSSHAcceso, Fuente: "últimos accesos",
+			FuenteFaltante: "lastlog,lastlog2,wtmp",
+			MotivoFaltante: "sin runner de últimos accesos",
+			Mensaje:        "SSH: sin runner para leer los últimos accesos",
+		}
+		return AccessLog{}, []Aviso{aviso}
 	}
 	now := l.Now
 	if now == nil {
@@ -343,10 +292,10 @@ func (l LinuxAccess) LastAccess(ctx context.Context, users []string) (AccessLog,
 	if days <= 0 {
 		days = DefaultInactiveDays
 	}
-	return loadAccess(ctx, l.Runner, days, now)
+	return loadAccessDetalle(ctx, l.Runner, days, now)
 }
 
-func loadAccess(ctx context.Context, runner discovery.Runner, days int, now func() time.Time) (AccessLog, []string) {
+func loadAccessDetalle(ctx context.Context, runner discovery.Runner, days int, now func() time.Time) (AccessLog, []Aviso) {
 	daysArg := strconv.Itoa(days)
 	var failures []string
 
@@ -366,10 +315,22 @@ func loadAccess(ctx context.Context, runner discovery.Runner, days int, now func
 		failures = append(failures, "wtmp: "+err.Error())
 	}
 
-	return AccessLog{}, []string{
-		"SSH: sin fuente de últimos accesos; la revisión de usuarios inactivos quedó incompleta (" +
-			strings.Join(failures, "; ") + ")",
-	}
+	detalle := strings.Join(failures, "; ")
+	return AccessLog{}, []Aviso{{
+		ChequeoID:       ChequeoSSHAcceso,
+		Fuente:          "últimos accesos",
+		FuenteFaltante:  "lastlog,lastlog2,wtmp",
+		PermisoFaltante: detalle,
+		MotivoFaltante:  "sin fuente de últimos accesos",
+		Mensaje: "SSH: sin fuente de últimos accesos; la revisión de usuarios inactivos quedó incompleta (" +
+			detalle + ")",
+	}}
+}
+
+// loadAccess conserva el contrato de texto para tests existentes.
+func loadAccess(ctx context.Context, runner discovery.Runner, days int, now func() time.Time) (AccessLog, []string) {
+	access, avisos := loadAccessDetalle(ctx, runner, days, now)
+	return access, mensajesAvisos(avisos)
 }
 
 func indexAccess(records []AccessRecord) map[string]AccessRecord {
@@ -491,21 +452,35 @@ func monthNumber(token string) (time.Month, bool) {
 
 // Keys implementa KeySource leyendo authorized_keys de los home declarados.
 func (h HomeKeys) Keys(ctx context.Context) ([]KeyUser, []string) {
+	keys, avisos := h.KeysConDetalle(ctx)
+	return keys, mensajesAvisos(avisos)
+}
+
+// KeysConDetalle implementa keysConDetalle en Linux.
+func (h HomeKeys) KeysConDetalle(ctx context.Context) ([]KeyUser, []Aviso) {
 	homes := h.Homes
 	if len(homes) == 0 {
 		homes = []string{"/root", "/home/*"}
 	}
 
 	keys := make([]KeyUser, 0)
-	var warnings []string
+	var avisos []Aviso
 	for _, pattern := range homes {
 		if err := ctx.Err(); err != nil {
-			warnings = append(warnings, "SSH: revisión interrumpida: "+err.Error())
+			avisos = append(avisos, Aviso{
+				ChequeoID: ChequeoSSHLlaves, Fuente: "authorized_keys",
+				MotivoFaltante: "revisión interrumpida",
+				Mensaje:        "SSH: revisión interrumpida: " + err.Error(),
+			})
 			break
 		}
 		matches, err := filepath.Glob(pattern)
 		if err != nil {
-			warnings = append(warnings, fmt.Sprintf("SSH: patrón inválido %s: %v", pattern, err))
+			avisos = append(avisos, Aviso{
+				ChequeoID: ChequeoSSHLlaves, Fuente: "authorized_keys",
+				MotivoFaltante: fmt.Sprintf("patrón inválido %s", pattern),
+				Mensaje:        fmt.Sprintf("SSH: patrón inválido %s: %v", pattern, err),
+			})
 			continue
 		}
 		for _, home := range matches {
@@ -515,7 +490,11 @@ func (h HomeKeys) Keys(ctx context.Context) ([]KeyUser, []string) {
 				if os.IsNotExist(err) {
 					continue
 				}
-				warnings = append(warnings, fmt.Sprintf("SSH: no se pudo leer %s: %v", path, err))
+				avisos = append(avisos, Aviso{
+					ChequeoID: ChequeoSSHLlaves, Fuente: "authorized_keys",
+					PermisoFaltante: err.Error(),
+					Mensaje:         fmt.Sprintf("SSH: no se pudo leer %s: %v", path, err),
+				})
 				continue
 			}
 			count := countKeys(data)
@@ -527,7 +506,7 @@ func (h HomeKeys) Keys(ctx context.Context) ([]KeyUser, []string) {
 	}
 
 	sort.Slice(keys, func(i, j int) bool { return keys[i].User < keys[j].User })
-	return keys, warnings
+	return keys, avisos
 }
 
 func countKeys(data []byte) int {

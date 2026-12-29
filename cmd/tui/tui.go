@@ -116,6 +116,7 @@ func runTUI(args []string) int {
 			MinSeverity:     level,
 			Host:            host,
 			AgentID:         agentID,
+			SkadVersion:     version,
 			ScannedAt:       time.Now().UTC(),
 		},
 		Hostname:    host,

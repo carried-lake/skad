@@ -2,7 +2,7 @@ package exposure
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/xml"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -30,12 +30,25 @@ type WindowsKeys struct {
 
 // Keys implementa KeySource con las rutas de OpenSSH for Windows.
 func (w WindowsKeys) Keys(ctx context.Context) ([]KeyUser, []string) {
+	keys, avisos := w.KeysConDetalle(ctx)
+	return keys, mensajesAvisos(avisos)
+}
+
+// KeysConDetalle implementa keysConDetalle en Windows.
+func (w WindowsKeys) KeysConDetalle(ctx context.Context) ([]KeyUser, []Aviso) {
 	profiles := []Profile{}
-	warnings := []string{}
+	profileWarnings := []string{}
 	if w.Profiles != nil {
-		profiles, warnings = w.Profiles()
+		profiles, profileWarnings = w.Profiles()
 	} else {
-		profiles, warnings = windowsProfiles()
+		profiles, profileWarnings = windowsProfiles()
+	}
+	avisos := make([]Aviso, 0, len(profileWarnings))
+	for _, warning := range profileWarnings {
+		avisos = append(avisos, Aviso{
+			ChequeoID: ChequeoSSHLlaves, Fuente: "ProfileList",
+			MotivoFaltante: warning, Mensaje: warning,
+		})
 	}
 	read := w.ReadFile
 	if read == nil {
@@ -45,7 +58,11 @@ func (w WindowsKeys) Keys(ctx context.Context) ([]KeyUser, []string) {
 	keys := make([]KeyUser, 0, len(profiles)+1)
 	for _, candidate := range windowsKeyCandidates(profiles, w.programData()) {
 		if err := ctx.Err(); err != nil {
-			warnings = append(warnings, "SSH: revisión interrumpida: "+err.Error())
+			avisos = append(avisos, Aviso{
+				ChequeoID: ChequeoSSHLlaves, Fuente: "authorized_keys",
+				MotivoFaltante: "revisión interrumpida",
+				Mensaje:        "SSH: revisión interrumpida: " + err.Error(),
+			})
 			break
 		}
 		data, err := read(candidate.Path)
@@ -53,7 +70,11 @@ func (w WindowsKeys) Keys(ctx context.Context) ([]KeyUser, []string) {
 			if os.IsNotExist(err) {
 				continue
 			}
-			warnings = append(warnings, fmt.Sprintf("SSH: no se pudo leer %s: %v", candidate.Path, err))
+			avisos = append(avisos, Aviso{
+				ChequeoID: ChequeoSSHLlaves, Fuente: "authorized_keys",
+				PermisoFaltante: err.Error(),
+				Mensaje:         fmt.Sprintf("SSH: no se pudo leer %s: %v", candidate.Path, err),
+			})
 			continue
 		}
 		count := countKeys(data)
@@ -63,7 +84,7 @@ func (w WindowsKeys) Keys(ctx context.Context) ([]KeyUser, []string) {
 		keys = append(keys, KeyUser{User: candidate.User, Path: candidate.Path, Keys: count})
 	}
 	sort.Slice(keys, func(i, j int) bool { return keys[i].User < keys[j].User })
-	return keys, warnings
+	return keys, avisos
 }
 
 func (w WindowsKeys) programData() string {
@@ -106,15 +127,32 @@ type WindowsAccess struct {
 
 // LastAccess implementa AccessSource en Windows.
 func (w WindowsAccess) LastAccess(ctx context.Context, users []string) (AccessLog, []string) {
+	access, avisos := w.LastAccessConDetalle(ctx, users)
+	return access, mensajesAvisos(avisos)
+}
+
+// LastAccessConDetalle implementa accessConDetalle en Windows.
+func (w WindowsAccess) LastAccessConDetalle(ctx context.Context, users []string) (AccessLog, []Aviso) {
 	if w.Runner == nil {
-		return AccessLog{}, []string{"SSH: sin runner para leer el registro de seguridad 4624"}
+		aviso := Aviso{
+			ChequeoID: ChequeoSSHAcceso, Fuente: windowsAccessSource,
+			FuenteFaltante: windowsAccessSource,
+			MotivoFaltante: "sin runner de registro 4624",
+			Mensaje:        "SSH: sin runner para leer el registro de seguridad 4624",
+		}
+		return AccessLog{}, []Aviso{aviso}
 	}
 	out, err := w.Runner.Run(ctx, "wevtutil", "qe", "Security",
-		`/q:*[System[(EventID=4624)]]`, "/rd:true", "/c:1000", "/f:json")
+		`/q:*[System[(EventID=4624)]]`, "/rd:true", "/c:1000", "/f:xml")
 	if err != nil {
-		return AccessLog{}, []string{
-			"SSH: registro de seguridad 4624 no disponible; la revisión de usuarios inactivos quedó incompleta: " + err.Error(),
-		}
+		return AccessLog{}, []Aviso{{
+			ChequeoID: ChequeoSSHAcceso, Fuente: windowsAccessSource,
+			FuenteFaltante:  windowsAccessSource,
+			PermisoFaltante: err.Error(),
+			MotivoFaltante:  "registro de seguridad 4624 no disponible",
+			Mensaje: "SSH: registro de seguridad 4624 no disponible; la revisión de usuarios inactivos quedó incompleta: " +
+				err.Error(),
+		}}
 	}
 	now := w.Now
 	if now == nil {
@@ -126,44 +164,45 @@ func (w WindowsAccess) LastAccess(ctx context.Context, users []string) (AccessLo
 	}
 	records, err := parseSecurityLog4624(out, now(), days)
 	if err != nil {
-		return AccessLog{}, []string{
-			"SSH: registro de seguridad 4624 con formato inesperado; la revisión quedó incompleta: " + err.Error(),
-		}
+		return AccessLog{}, []Aviso{{
+			ChequeoID: ChequeoSSHAcceso, Fuente: windowsAccessSource,
+			FuenteFaltante: windowsAccessSource,
+			MotivoFaltante: err.Error(),
+			Mensaje: "SSH: registro de seguridad 4624 con formato inesperado; la revisión quedó incompleta: " +
+				err.Error(),
+		}}
 	}
 	return AccessLog{Source: windowsAccessSource, Records: indexAccess(records)}, nil
 }
 
-type securityEvent struct {
-	Event struct {
-		System struct {
-			TimeCreated struct {
-				Attributes struct {
-					SystemTime string `json:"SystemTime"`
-				} `json:"#attributes"`
-				SystemTime string `json:"SystemTime"`
-			} `json:"TimeCreated"`
-		} `json:"System"`
-		EventData struct {
-			Data []struct {
-				Attributes struct {
-					Name string `json:"Name"`
-				} `json:"#attributes"`
-				Text  string `json:"#text"`
-				Value string `json:"Value"`
-			} `json:"Data"`
-		} `json:"EventData"`
-	} `json:"Event"`
+type securityEventsXML struct {
+	XMLName xml.Name           `xml:"Events"`
+	Events  []securityEventXML `xml:"Event"`
+}
+
+type securityEventXML struct {
+	System struct {
+		TimeCreated struct {
+			SystemTime string `xml:"SystemTime,attr"`
+		} `xml:"TimeCreated"`
+	} `xml:"System"`
+	EventData struct {
+		Data []struct {
+			Name  string `xml:"Name,attr"`
+			Value string `xml:",chardata"`
+		} `xml:"Data"`
+	} `xml:"EventData"`
 }
 
 // parseSecurityLog4624 conserva el último acceso por usuario inactivo.
 func parseSecurityLog4624(data []byte, now time.Time, days int) ([]AccessRecord, error) {
-	events, err := decodeSecurityEvents(data)
-	if err != nil {
+	var root securityEventsXML
+	if err := xml.Unmarshal(data, &root); err != nil {
 		return nil, err
 	}
 
 	latest := make(map[string]time.Time)
-	for _, event := range events {
+	for _, event := range root.Events {
 		when, err := event.when()
 		if err != nil {
 			continue
@@ -192,35 +231,17 @@ func parseSecurityLog4624(data []byte, now time.Time, days int) ([]AccessRecord,
 	return records, nil
 }
 
-func decodeSecurityEvents(data []byte) ([]securityEvent, error) {
-	var events []securityEvent
-	if err := json.Unmarshal(data, &events); err == nil {
-		return events, nil
-	}
-	var single securityEvent
-	if err := json.Unmarshal(data, &single); err != nil {
-		return nil, err
-	}
-	return []securityEvent{single}, nil
-}
-
-func (e securityEvent) when() (time.Time, error) {
-	raw := strings.TrimSpace(e.Event.System.TimeCreated.Attributes.SystemTime)
-	if raw == "" {
-		raw = strings.TrimSpace(e.Event.System.TimeCreated.SystemTime)
-	}
+func (e securityEventXML) when() (time.Time, error) {
+	raw := strings.TrimSpace(e.System.TimeCreated.SystemTime)
 	if raw == "" {
 		return time.Time{}, fmt.Errorf("evento sin TimeCreated")
 	}
-	return time.Parse(time.RFC3339, raw)
+	return time.Parse(time.RFC3339Nano, raw)
 }
 
-func (e securityEvent) user() string {
-	for _, field := range e.Event.EventData.Data {
-		if strings.EqualFold(field.Attributes.Name, "TargetUserName") {
-			if field.Text != "" {
-				return strings.TrimSpace(field.Text)
-			}
+func (e securityEventXML) user() string {
+	for _, field := range e.EventData.Data {
+		if strings.EqualFold(strings.TrimSpace(field.Name), "TargetUserName") {
 			return strings.TrimSpace(field.Value)
 		}
 	}

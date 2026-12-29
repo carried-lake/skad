@@ -22,6 +22,7 @@ var _ store.Store = (*Store)(nil)
 const schemaScans = `CREATE TABLE IF NOT EXISTS scans (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	scanned_at TEXT NOT NULL,
+	version_skad TEXT NOT NULL DEFAULT '',
 	inventory_json BLOB NOT NULL
 )`
 
@@ -111,11 +112,17 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("sqlite: abrir %s: %w", path, err)
 	}
 
-	for _, statement := range []string{schemaScans, schemaFindings, schemaSources, schemaCache, schemaIndex, schemaTriage, schemaOutbox, schemaOutboxIndex, schemaWatchlist, schemaCVECache, schemaAgentIdentity} {
+	statements := []string{schemaScans, schemaFindings, schemaSources, schemaCache, schemaIndex, schemaTriage, schemaOutbox, schemaOutboxIndex, schemaWatchlist, schemaCVECache, schemaAgentIdentity}
+	statements = append(statements, evidenceSchema...)
+	for _, statement := range statements {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("sqlite: aplicar esquema en %s: %w", path, err)
 		}
+	}
+	if err := ensureVersionSkadColumn(ctx, db); err != nil {
+		db.Close()
+		return nil, err
 	}
 	return &Store{db: db}, nil
 }
@@ -136,8 +143,8 @@ func (s *Store) SaveScan(ctx context.Context, scan store.Scan) (int64, error) {
 	defer tx.Rollback()
 
 	result, err := tx.ExecContext(ctx,
-		`INSERT INTO scans (scanned_at, inventory_json) VALUES (?, ?)`,
-		formatTime(scan.ScannedAt), []byte(scan.Inventory))
+		`INSERT INTO scans (scanned_at, version_skad, inventory_json) VALUES (?, ?, ?)`,
+		formatTime(scan.ScannedAt), scan.VersionSkad, []byte(scan.Inventory))
 	if err != nil {
 		return 0, fmt.Errorf("sqlite: guardar escaneo: %w", err)
 	}
@@ -175,6 +182,10 @@ func (s *Store) SaveScan(ctx context.Context, scan store.Scan) (int64, error) {
 		}
 	}
 
+	if err := saveEvidence(ctx, tx, id, scan.Observations, scan.Evaluations); err != nil {
+		return 0, err
+	}
+
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("sqlite: confirmar escaneo: %w", err)
 	}
@@ -184,14 +195,14 @@ func (s *Store) SaveScan(ctx context.Context, scan store.Scan) (int64, error) {
 // LatestScan devuelve el escaneo más reciente.
 func (s *Store) LatestScan(ctx context.Context) (*store.Scan, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, scanned_at, inventory_json FROM scans ORDER BY id DESC LIMIT 1`)
+		`SELECT id, scanned_at, version_skad, inventory_json FROM scans ORDER BY id DESC LIMIT 1`)
 	return scanFromRow(ctx, s.db, row)
 }
 
 // Scan devuelve un escaneo por id.
 func (s *Store) Scan(ctx context.Context, id int64) (*store.Scan, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, scanned_at, inventory_json FROM scans WHERE id = ?`, id)
+		`SELECT id, scanned_at, version_skad, inventory_json FROM scans WHERE id = ?`, id)
 	return scanFromRow(ctx, s.db, row)
 }
 
@@ -201,7 +212,7 @@ func scanFromRow(ctx context.Context, db *sql.DB, row *sql.Row) (*store.Scan, er
 		scannedAt string
 		inventory []byte
 	)
-	if err := row.Scan(&scan.ID, &scannedAt, &inventory); err != nil {
+	if err := row.Scan(&scan.ID, &scannedAt, &scan.VersionSkad, &inventory); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, store.ErrNotFound
 		}
@@ -219,6 +230,9 @@ func scanFromRow(ctx context.Context, db *sql.DB, row *sql.Row) (*store.Scan, er
 		return nil, err
 	}
 	if scan.Sources, err = loadSources(ctx, db, scan.ID); err != nil {
+		return nil, err
+	}
+	if scan.Observations, scan.Evaluations, err = loadEvidence(ctx, db, scan.ID); err != nil {
 		return nil, err
 	}
 	return &scan, nil

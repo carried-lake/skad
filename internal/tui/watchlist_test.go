@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/fabian/skad/internal/catalog"
+	"github.com/fabian/skad/internal/discovery"
+	"github.com/fabian/skad/internal/watchapp"
 	"github.com/fabian/skad/internal/watchlist"
 )
 
@@ -60,13 +62,13 @@ func TestWatchlistMatchPorEtiquetaYAlias(t *testing.T) {
 		{CVEID: "CVE-2023-0003", Product: "openssl", Severity: "CRITICA"},
 	}
 
-	matches := matchWatchlist(items, cves)
+	matches := watchapp.Match(items, cves)
 	if len(matches) != 2 {
 		t.Fatalf("matches = %#v, quiero 2", matches)
 	}
 	porID := map[string][]string{}
 	for _, match := range matches {
-		porID[match.cve.CVEID] = match.labels
+		porID[match.CVE.CVEID] = match.Labels
 	}
 	if want := []string{"apache http server"}; !reflect.DeepEqual(porID["CVE-2024-0001"], want) {
 		t.Fatalf("etiquetas = %#v, quiero %#v", porID["CVE-2024-0001"], want)
@@ -89,18 +91,18 @@ func TestWatchlistMatchDedupYOrden(t *testing.T) {
 		{CVEID: "CVE-2026-0004", Product: "apache2", Severity: "sin dato"},
 	}
 
-	matches := matchWatchlist(items, cves)
+	matches := watchapp.Match(items, cves)
 	if len(matches) != 4 {
 		t.Fatalf("matches = %#v, quiero 4 filas", matches)
 	}
 	want := []string{"CVE-2026-0002", "CVE-2025-0003", "CVE-2024-0001", "CVE-2026-0004"}
 	for i, id := range want {
-		if matches[i].cve.CVEID != id {
-			t.Fatalf("matches[%d] = %s, quiero %s", i, matches[i].cve.CVEID, id)
+		if matches[i].CVE.CVEID != id {
+			t.Fatalf("matches[%d] = %s, quiero %s", i, matches[i].CVE.CVEID, id)
 		}
 	}
-	if wantLabels := []string{"apache", "apache http server"}; !reflect.DeepEqual(matches[2].labels, wantLabels) {
-		t.Fatalf("etiquetas de la CVE deduplicada = %#v, quiero %#v", matches[2].labels, wantLabels)
+	if wantLabels := []string{"apache", "apache http server"}; !reflect.DeepEqual(matches[2].Labels, wantLabels) {
+		t.Fatalf("etiquetas de la CVE deduplicada = %#v, quiero %#v", matches[2].Labels, wantLabels)
 	}
 }
 
@@ -123,11 +125,11 @@ func TestWatchlistKnownSinDatosYConProducto(t *testing.T) {
 func TestWatchlistSeqIgnoraRespuestaVieja(t *testing.T) {
 	model := testModel()
 	model.watchlistItems = []watchlist.LocalItem{{ID: 1, Label: "php"}}
-	model.watchlistCVEs = matchWatchlist(model.watchlistItems, []catalog.CVE{
+	model.watchlistCVEs = watchapp.Match(model.watchlistItems, []catalog.CVE{
 		{CVEID: "CVE-2025-0001", Product: "php", Severity: "ALTA"},
 	})
 	model.watchlistSeq = 2
-	before := append([]watchlistCVEMatch{}, model.watchlistCVEs...)
+	before := append([]watchapp.CVEMatch{}, model.watchlistCVEs...)
 
 	next, _ := model.Update(watchlistMsg{seq: 1, cves: []catalog.CVE{
 		{CVEID: "CVE-2024-9999", Product: "php", Severity: "CRITICA"},
@@ -141,7 +143,7 @@ func TestWatchlistSeqIgnoraRespuestaVieja(t *testing.T) {
 		{CVEID: "CVE-2026-9999", Product: "php", Severity: "CRITICA"},
 	}})
 	got = next.(Model)
-	if len(got.watchlistCVEs) != 1 || got.watchlistCVEs[0].cve.CVEID != "CVE-2026-9999" {
+	if len(got.watchlistCVEs) != 1 || got.watchlistCVEs[0].CVE.CVEID != "CVE-2026-9999" {
 		t.Fatalf("la respuesta vigente no se aplicó: %#v", got.watchlistCVEs)
 	}
 }
@@ -168,7 +170,7 @@ func TestTechnologiesConCoincidenciasYPopup(t *testing.T) {
 		{ID: 1, Label: "apache http server", Aliases: []string{"apache2"}},
 		{ID: 2, Label: "postgresql"},
 	}
-	model.watchlistCVEs = matchWatchlist(model.watchlistItems, []catalog.CVE{
+	model.watchlistCVEs = watchapp.Match(model.watchlistItems, []catalog.CVE{
 		{CVEID: "CVE-2026-0002", Product: "apache2", Severity: "ALTA",
 			Summary: "Fallo de ejemplo en Apache", FixedVersion: "2.4.67-1"},
 	})
@@ -207,7 +209,7 @@ func TestTechnologiesBannerDeErrorConservaCoincidencias(t *testing.T) {
 	model := testModel()
 	model.view = viewTechnologies
 	model.watchlistItems = []watchlist.LocalItem{{ID: 1, Label: "php"}}
-	model.watchlistCVEs = matchWatchlist(model.watchlistItems, []catalog.CVE{
+	model.watchlistCVEs = watchapp.Match(model.watchlistItems, []catalog.CVE{
 		{CVEID: "CVE-2025-0001", Product: "php", Severity: "ALTA"},
 	})
 	model.watchlistSeq = 1
@@ -223,5 +225,46 @@ func TestTechnologiesBannerDeErrorConservaCoincidencias(t *testing.T) {
 	view := renderASCII(got.render())
 	if !strings.Contains(view, "catálogo caído") {
 		t.Fatalf("falta el banner de error:\n%s", view)
+	}
+}
+
+func TestWatchlistInventarioNoMezclaItemsCentrales(t *testing.T) {
+	model := testModel()
+	local := []watchlist.LocalItem{
+		{ID: 1, Label: "php", Aliases: []string{"php8"}},
+	}
+	model.watchlistItems = append([]watchlist.LocalItem{}, local...)
+
+	bundle := testBundle()
+	bundle.Inventory.Services = append(bundle.Inventory.Services, discovery.Service{
+		Name: "nginx", Kind: discovery.KindSystemd, Version: "1.24.0",
+		Product: "nginx", Mapped: true, Catalog: true,
+	})
+	bundle.Inventory.All = append(bundle.Inventory.All, discovery.Service{
+		Name: "nginx", Kind: discovery.KindSystemd, Version: "1.24.0",
+		Product: "nginx", Mapped: true, Catalog: true,
+	})
+	next, _ := model.Update(inventoryMsg{bundle: bundle})
+	model = next.(Model)
+	if !reflect.DeepEqual(model.watchlistItems, local) {
+		t.Fatalf("cargar inventario modificó la watchlist local: %#v", model.watchlistItems)
+	}
+	for _, item := range model.watchlistItems {
+		if item.Label == "nginx" {
+			t.Fatalf("ítem central entró al modelo: %#v", model.watchlistItems)
+		}
+	}
+
+	next, _ = model.Update(watchlistMsg{seq: model.watchlistSeq, cves: []catalog.CVE{
+		{CVEID: "CVE-2026-9001", Product: "nginx", Severity: "ALTA"},
+		{CVEID: "CVE-2026-9002", Product: "php8", Severity: "ALTA"},
+	}})
+	model = next.(Model)
+	if len(model.watchlistCVEs) != 1 ||
+		model.watchlistCVEs[0].CVE.CVEID != "CVE-2026-9002" {
+		t.Fatalf("matching local usó ítems centrales: %#v", model.watchlistCVEs)
+	}
+	if !reflect.DeepEqual(model.watchlistItems, local) {
+		t.Fatalf("watchlist local cambió tras el catálogo: %#v", model.watchlistItems)
 	}
 }

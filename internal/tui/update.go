@@ -12,6 +12,7 @@ import (
 	"github.com/fabian/skad/internal/inventory"
 	"github.com/fabian/skad/internal/priority"
 	"github.com/fabian/skad/internal/store"
+	"github.com/fabian/skad/internal/watchapp"
 )
 
 // Update aplica una transición pura: nunca muta el modelo recibido, siempre
@@ -59,7 +60,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.setWatchlistError(msg.err), nil
 		}
 		m.watchlistErr = nil
-		m.watchlistCVEs = matchWatchlist(m.watchlistItems, msg.cves)
+		m.watchlistCVEs = watchapp.Match(m.watchlistItems, msg.cves)
 		m = m.clampWatchlist()
 		return m, nil
 
@@ -256,7 +257,8 @@ func (m Model) withInventory(bundle *inventory.Bundle) Model {
 	m.priorityOffset = 0
 	m.detailOffset = 0
 	m.changesOffset = 0
-	m = m.classify()
+	m.report = priority.Build(m.candidates, m.level, m.epssThreshold)
+	m = m.clampPriority()
 	m = m.restoreSelection(previous)
 	return m.clamp()
 }
@@ -364,7 +366,8 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.detailOffset = 0
 			m.solutionOffset = 0
 			m.contextOffset = 0
-			m = m.classify()
+			m.report = priority.Build(m.candidates, m.level, m.epssThreshold)
+			m = m.clampPriority()
 			after, hasAfter := m.selectedCandidate()
 			if hasAfter && (!hadBefore || after.Key != before.Key) {
 				return m.requestContext()
@@ -1091,10 +1094,7 @@ func (m Model) headerHeight() int {
 }
 
 func (m Model) bannerHeight() int {
-	if m.hasBanner() {
-		return 1
-	}
-	return 0
+	return len(m.bannerLines())
 }
 
 func (m Model) hasBanner() bool {

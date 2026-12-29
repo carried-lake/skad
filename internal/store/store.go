@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	auditmodel "github.com/fabian/skad/internal/audit/model"
 	"github.com/fabian/skad/internal/triage"
 )
 
@@ -52,11 +53,14 @@ type Source struct {
 
 // Scan es un escaneo completo: inventario, hallazgos y fuentes usadas.
 type Scan struct {
-	ID        int64           `json:"id"`
-	ScannedAt time.Time       `json:"scanned_at"`
-	Inventory json.RawMessage `json:"inventory"`
-	Findings  []Finding       `json:"findings"`
-	Sources   []Source        `json:"sources"`
+	ID           int64                    `json:"id"`
+	ScannedAt    time.Time                `json:"scanned_at"`
+	VersionSkad  string                   `json:"version_skad,omitempty"`
+	Inventory    json.RawMessage          `json:"inventory"`
+	Findings     []Finding                `json:"findings"`
+	Sources      []Source                 `json:"sources"`
+	Observations []auditmodel.Observacion `json:"observations,omitempty"`
+	Evaluations  []auditmodel.Evaluacion  `json:"evaluations,omitempty"`
 }
 
 // Cache guarda la última descarga de una fuente externa.
