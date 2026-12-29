@@ -13,8 +13,8 @@ estadística distinto de «no existe» saltea el fallback sin aviso.
 ## What Changes
 
 - Adoptar el historial heredado `api-noticias-y-cves/scans.db` cuando el
-  archivo nuevo no existe o existe vacío y el heredado es un archivo regular
-  poblado.
+  archivo nuevo no existe y el heredado es un archivo regular, o cuando el
+  nuevo está vacío y el heredado es un archivo regular con contenido.
 - Preferir siempre un historial nuevo regular con contenido.
 - Rechazar como candidato heredado cualquier ruta que no sea un archivo
   regular, sin dejar de devolver la ruta nueva.
