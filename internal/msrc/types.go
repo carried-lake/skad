@@ -2,7 +2,13 @@
 // comparando el build instalado con el que corrige.
 package msrc
 
-import "time"
+import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+)
 
 // Source identifica la opinión de MSRC en el catálogo.
 const Source = "msrc"
@@ -19,6 +25,94 @@ type Vulnerability struct {
 	Vector      string  `json:"vectorString,omitempty"`
 	ReleaseDate string  `json:"releaseDate,omitempty"`
 	Exploited   bool    `json:"exploited,omitempty"`
+}
+
+// UnmarshalJSON acepta baseScore como número o texto y exploited como bool o texto.
+func (v *Vulnerability) UnmarshalJSON(data []byte) error {
+	type rawVulnerability struct {
+		CVEID       string          `json:"cveNumber"`
+		Title       string          `json:"cveTitle"`
+		Severity    string          `json:"severity"`
+		BaseScore   json.RawMessage `json:"baseScore"`
+		Vector      string          `json:"vectorString,omitempty"`
+		ReleaseDate string          `json:"releaseDate,omitempty"`
+		Exploited   json.RawMessage `json:"exploited,omitempty"`
+	}
+	var raw rawVulnerability
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	score, err := flexibleScore(raw.BaseScore)
+	if err != nil {
+		return err
+	}
+	exploited, err := flexibleBool(raw.Exploited)
+	if err != nil {
+		return err
+	}
+	*v = Vulnerability{
+		CVEID:       raw.CVEID,
+		Title:       raw.Title,
+		Severity:    raw.Severity,
+		BaseScore:   score,
+		Vector:      raw.Vector,
+		ReleaseDate: raw.ReleaseDate,
+		Exploited:   exploited,
+	}
+	return nil
+}
+
+func flexibleScore(raw json.RawMessage) (float64, error) {
+	text := strings.TrimSpace(string(raw))
+	if text == "" || text == "null" {
+		return 0, nil
+	}
+	if strings.HasPrefix(text, `"`) {
+		var value string
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return 0, err
+		}
+		value = strings.TrimSpace(value)
+		if value == "" {
+			return 0, nil
+		}
+		score, err := strconv.ParseFloat(value, 64)
+		if err != nil {
+			return 0, fmt.Errorf("msrc: baseScore inválido %q: %w", value, err)
+		}
+		return score, nil
+	}
+	var score float64
+	if err := json.Unmarshal(raw, &score); err != nil {
+		return 0, fmt.Errorf("msrc: baseScore inválido: %w", err)
+	}
+	return score, nil
+}
+
+func flexibleBool(raw json.RawMessage) (bool, error) {
+	text := strings.TrimSpace(string(raw))
+	if text == "" || text == "null" {
+		return false, nil
+	}
+	if strings.HasPrefix(text, `"`) {
+		var value string
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return false, err
+		}
+		switch strings.ToLower(strings.TrimSpace(value)) {
+		case "", "no", "false", "0":
+			return false, nil
+		case "yes", "true", "1":
+			return true, nil
+		default:
+			return false, fmt.Errorf("msrc: exploited inválido %q", value)
+		}
+	}
+	var value bool
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return false, fmt.Errorf("msrc: exploited inválido: %w", err)
+	}
+	return value, nil
 }
 
 // KBArticle enlaza el boletín que corrige una fila afectada.

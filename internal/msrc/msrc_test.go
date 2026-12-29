@@ -114,6 +114,35 @@ func TestMSRCSinSelect(t *testing.T) {
 	}
 }
 
+func TestMSRCCamposFlexibles(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"value":[
+			{"cveNumber":"CVE-2026-1","cveTitle":"uno","severity":"Important","baseScore":"7.5","exploited":"No"},
+			{"cveNumber":"CVE-2026-2","cveTitle":"dos","baseScore":null,"exploited":"Yes"},
+			{"cveNumber":"CVE-2026-3","cveTitle":"tres","baseScore":9.8,"exploited":true}
+		]}`)
+	}))
+	defer server.Close()
+
+	downloader := HTTPDownloader{BaseURL: server.URL}
+	vulns, err := downloader.Vulnerabilities(context.Background())
+	if err != nil {
+		t.Fatalf("Vulnerabilities: %v", err)
+	}
+	if len(vulns) != 3 {
+		t.Fatalf("vulnerabilidades = %+v", vulns)
+	}
+	if vulns[0].BaseScore != 7.5 || vulns[0].Exploited {
+		t.Fatalf("vuln[0] = %+v", vulns[0])
+	}
+	if vulns[1].BaseScore != 0 || !vulns[1].Exploited {
+		t.Fatalf("vuln[1] = %+v", vulns[1])
+	}
+	if vulns[2].BaseScore != 9.8 || !vulns[2].Exploited {
+		t.Fatalf("vuln[2] = %+v", vulns[2])
+	}
+}
+
 func TestMSRCJSONInvalido(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"value":`)
