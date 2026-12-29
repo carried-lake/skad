@@ -1,0 +1,1 @@
+{"nodes": [{"id": "$graphify-root$_migrations_000013_findings_cve_index_down_sql", "label": "000013_findings_cve_index.down.sql", "file_type": "code", "source_file": "migrations/000013_findings_cve_index.down.sql", "source_location": null}], "edges": []}

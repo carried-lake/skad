@@ -1,0 +1,1 @@
+{"nodes": [{"id": "$graphify-root$_migrations_000009_normalize_cna_products_down_sql", "label": "000009_normalize_cna_products.down.sql", "file_type": "code", "source_file": "migrations/000009_normalize_cna_products.down.sql", "source_location": null}], "edges": []}
