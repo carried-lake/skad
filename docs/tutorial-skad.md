@@ -194,7 +194,7 @@ skad tui --db "$SKAD_HOST"   # o simplemente skad
 
 `skad` sin argumentos equivale a `skad tui`. Detecta la familia y elige el
 backend nativo: `dpkg` en Debian/Ubuntu, `pacman` en Arch y derivadas, registro
-y SCM en Windows (experimental). El descubrimiento incluye systemd, puertos en
+y SCM en Windows. El descubrimiento incluye systemd, puertos en
 escucha y contenedores activos.
 
 La primera carga puede tardar unos segundos porque consulta la fuente de CVEs.

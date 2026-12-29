@@ -58,12 +58,12 @@ merge. El plan completo vive en
   archivo descomprimido en un directorio vacío; `bash -n` de los scripts en el
   job `checks`.
 - **Aceptación:** el tag `v0.0.1` produce 3 paquetes y `SHA256SUMS` (4 archivos), y el `.zip`
-  de Windows corre sin Go instalado (experimental). La evidencia se completa
-  después del merge y del push del tag.
+  de Windows corre sin Go instalado. La evidencia se completa después del merge
+  y del push del tag.
 
 ### [ ] R4 Documentación de instalación
 
-- **Alcance:** README con sección «Instalación» (Windows experimental, Linux,
+- **Alcance:** README con sección «Instalación» (Windows, Linux,
   `PATH`) y separación instalado / desarrollo; ejemplos `go run ./cmd/tui` →
   `./scripts/run` y `tui watch` → `skad watch`; tutorial con
   `./scripts/install`; `docs/resumen.md`, estructura del README y este archivo.

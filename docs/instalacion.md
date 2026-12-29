@@ -59,10 +59,10 @@ La demo (`--demo` y `--fixtures`) lee `demo/`: ejecutala desde el repo o copiá
 esa carpeta junto al binario. El resto de los comandos no necesita el
 repositorio.
 
-## Windows (experimental)
+## Windows
 
-El soporte de Windows es **experimental** hasta completar la aceptación en
-hardware real (C10). No hay instalador: descomprimí
+Windows 11 amd64 tiene aceptación manual PASS (C10, 2026-12-29) en VM real,
+con y sin administrador. No hay instalador: descomprimí
 `skad_<versión>_windows_amd64.zip` en una carpeta, agregala al `PATH` e invocá
 `skad.exe`.
 
@@ -107,8 +107,8 @@ servicio debe quedar fuera del repositorio y solo legible por su usuario.
 
 ### Windows
 
-En Windows (soporte experimental) podés registrar el agente como Windows
-Service con NSSM o `sc.exe` apuntando a un proceso que invoque
+En Windows podés registrar el agente como Windows Service con NSSM o `sc.exe`
+apuntando a un proceso que invoque
 `skad.exe watch --once`/`skad.exe watch` y cargue las variables
 `SKAD_SERVER_URL`, `SKAD_API_KEY`, `SKAD_HOST` y `WATCH_WEBHOOK_URL` desde el
 entorno del servicio (por ejemplo un archivo `.env` con ACL restringida al
