@@ -59,9 +59,8 @@ operativo y qué límites siguen abiertos.
   una prueba. `API_KEY` es única para API y panel; el rate limit usa
   `RemoteAddr`; el detalle de error crudo debería ocultarse con bind público
   (T13). F2 y F4 están parciales: la ingestión de escaneos y el deploy opcional
-  se detallan en sus fases. La aceptación manual de C10 en una VM Windows sigue
-  pendiente; el código de exposición (llaves y `wevtutil`) ya está cerrado con
-  builds y vet cruzados, y solo espera esa corrida como evidencia.
+  se detallan en sus fases. La aceptación manual de C10 en una VM Windows se
+  cerró el 2026-12-29; ver [`docs/done/2026-12-29-c10-vm-windows.md`](docs/done/2026-12-29-c10-vm-windows.md).
 
 ## Principios
 
@@ -502,12 +501,12 @@ panel y la ingestión de escaneos están hechos.
 
 ### C10 · Escáner nativo en Windows
 
-- **Estado:** implementado 2026-12-06 con el change `add-windows-scanner`;
-  builds cruzados verdes y demo determinista en CI. El código de exposición
-  (5.4: `ProfileList`, `authorized_keys` y `wevtutil` elegidos por
-  `runtime.GOOS`) está cerrado con `GOOS=windows go build`/`go vet` y tests
-  puros. La aceptación manual en una VM Windows 11 amd64, con y sin
-  administrador, queda pendiente de ejecutar y guardar como evidencia.
+- **Estado:** cerrado 2026-12-29 con el change `add-windows-scanner`, builds
+  cruzados verdes y demo determinista en CI. La aceptación manual en una VM
+  Windows 11 amd64, con y sin administrador, quedó PASS; evidencia en
+  [`docs/done/2026-12-29-c10-vm-windows.md`](docs/done/2026-12-29-c10-vm-windows.md).
+  Los defectos de la primera corrida se corrigieron en
+  `openspec/changes/archive/2026-12-29-fix-windows-scanner-findings/`.
 - **Objetivo:** paridad C1–C6 en Windows: qué está expuesto, qué CVEs explotables
   tiene y qué cambió desde el último escaneo, sin escaneo remoto.
 - **Alcance:** familia `windows` por `GOOS` y override; descubrimiento nativo de
@@ -573,7 +572,7 @@ panel y la ingestión de escaneos están hechos.
 | Hecho | F3 | Panel local server-rendered (`cmd/server`), con watchlist, filtros, detalle y frescura. |
 | Hecho | C8 | Ejecución continua, avisos y envío a Wazuh. |
 | Hecho | C9 | Descubrimiento nativo en Arch (`pacman`) y demo determinista. |
-| Hecho; VM pendiente | C10 | Escáner nativo en Windows, MSRC y demo con fixtures; aceptación manual en VM Windows 11 pendiente. |
+| Hecho | C10 | Escáner nativo en Windows, MSRC y demo con fixtures; aceptación manual en VM Windows 11 PASS (2026-12-29). |
 | Parcial (opcional) | F4 | Auth, CSRF, rate limit y headers listos; Dockerfile, systemd, backup y métricas quedan opcionales. |
 | Hecho | F7 | Ingestión de escaneos en el servidor (Postgres) y alimentación de la watchlist; cerró F2. |
 | Después | F8 | Colector central: push de escaneos y luego sync de watchlist del agente. |

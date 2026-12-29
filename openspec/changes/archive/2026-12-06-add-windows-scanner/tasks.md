@@ -170,10 +170,12 @@
   `gofmt -l cmd internal`, `GOOS=windows GOARCH=amd64 go build ./...`,
   `GOOS=windows GOARCH=arm64 go build ./...`, `GOOS=windows go vet ./...` y
   `openspec validate add-windows-scanner --strict`.
-- [ ] 8.5 Aceptación manual en VM Windows 11 amd64: ejecutar `inventory --json`,
+- [x] 8.5 Aceptación manual en VM Windows 11 amd64: ejecutar `inventory --json`,
   la TUI, `--fixtures --distro=windows`, `triage` y dos escaneos para el diff;
   repetir una corrida sin administrador. Guardar comandos y salida como
-  evidencia.
+  evidencia. Evidencia:
+  `docs/done/2026-12-29-c10-vm-windows.md` (primera corrida en
+  `docs/done/2026-12-24-c10-vm-windows.md`).
 
 ## Workflow follow-up
 

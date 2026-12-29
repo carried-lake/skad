@@ -85,13 +85,14 @@ plan archivado en
 ## C10: escáner nativo en Windows
 
 Implementado 2026-12-06 con el change `add-windows-scanner` (descubrimiento
-nativo, MSRC, fixtures, TUI y CI de compilación cruzada). La verificación
-automática está verde; falta la aceptación manual en hardware real. El código
-de 5.4 (lectores nativos de llaves y `wevtutil`, elegidos por `runtime.GOOS`)
-está cerrado con build y vet cruzados; su prueba en VM se incluye en esta
-aceptación.
+nativo, MSRC, fixtures, TUI y CI de compilación cruzada). La aceptación manual
+en VM Windows 11 amd64 se cerró el 2026-12-29 tras corregir los hallazgos de la
+primera corrida. Evidencia:
+[`docs/done/2026-12-29-c10-vm-windows.md`](docs/done/2026-12-29-c10-vm-windows.md)
+(primera corrida en
+[`docs/done/2026-12-24-c10-vm-windows.md`](docs/done/2026-12-24-c10-vm-windows.md)).
 
-### [ ] Aceptación manual en VM Windows 11 amd64
+### [x] Aceptación manual en VM Windows 11 amd64
 
 - **Alcance:** ejecutar `tui.exe inventory --json`, la TUI, `--fixtures
   --distro=windows`, `triage` y dos escaneos para el diff; repetir una corrida

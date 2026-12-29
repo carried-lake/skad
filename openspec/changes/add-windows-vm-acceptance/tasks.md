@@ -22,12 +22,12 @@
   el archivo no existe; después el JSON parsea con
   `Get-Content inv-noadmin.json -Raw | ConvertFrom-Json` y muestra
   `distro=windows`, `package_backend=registry` y `package_source=goos`.
-- [ ] 2.2 Revisar en ese JSON servicios, software, puertos y producto host:
+- [x] 2.2 Revisar en ese JSON servicios, software, puertos y producto host:
   al menos un servicio Win32 con PID, paquetes desde registro (64 bits,
   `WOW6432Node` o `HKCU`), listeners con ámbito `loopback`/`red`/`todas` y el
   host `windows` con build y arquitectura. Verificación: los campos existen y
   los conteos no son cero; se citan extractos saneados.
-- [ ] 2.3 Abrir la TUI con `.\tui.exe --db .\c10-noadmin.db` y recorrer
+- [x] 2.3 Abrir la TUI con `.\tui.exe --db .\c10-noadmin.db` y recorrer
   Actuar ahora, Revisar después, inventario (`v`) y detalle. Verificación:
   captura o registro textual donde la cabecera muestre `windows/registry`, la
   fuente MSRC y los avisos de revisión SSH incompleta; se guarda como evidencia
@@ -45,12 +45,12 @@
 
 ## 3. MSRC online y caché offline
 
-- [ ] 3.1 Con red, ejecutar de nuevo `.\tui.exe inventory --json --db
+- [x] 3.1 Con red, ejecutar de nuevo `.\tui.exe inventory --json --db
   .\c10-msrc.db > inv-msrc-online.json` y registrar los conteos MSRC
   (revisadas/afectadas), la línea de producto y la fecha de fuente.
   Verificación: los conteos son numéricos o `—` con aviso, nunca `0` por
   defecto; la fuente es `msrc`.
-- [ ] 3.2 Desconectar la red de la VM y repetir con la misma base:
+- [x] 3.2 Desconectar la red de la VM y repetir con la misma base:
   `.\tui.exe inventory --json --db .\c10-msrc.db > inv-msrc-offline.json`.
   Verificación: los conteos coinciden con la corrida online, se usa el caché y
   la salida/TUI indica la fecha de la fuente cacheada.
@@ -78,12 +78,12 @@
 
 ## 5. Corrida con administrador
 
-- [ ] 5.1 Abrir PowerShell como administrador y ejecutar
+- [x] 5.1 Abrir PowerShell como administrador y ejecutar
   `.\tui.exe inventory --json --db .\c10-admin.db > inv-admin.json` con el
   mismo `tui.exe`. Verificación: el JSON parsea, conserva
   `distro=windows`/`registry` y agrega o completa la revisión SSH (4624 y
   llaves) cuando la auditoría está habilitada.
-- [ ] 5.2 Comparar `inv-admin.json` contra `inv-noadmin.json`: servicios,
+- [x] 5.2 Comparar `inv-admin.json` contra `inv-noadmin.json`: servicios,
   software y puertos no deben desaparecer por elevar permisos; la diferencia
   esperada es la revisión SSH completa o un warning distinto. Verificación:
   tabla comparativa en la evidencia con conteos y warnings de ambas corridas.
