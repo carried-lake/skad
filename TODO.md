@@ -15,7 +15,7 @@ antes, test que pasa después o comando ejecutado con su salida.
 
 Objetivo: un solo `skad` (binario) para quien usa el escáner y `./scripts/run`
 para desarrollo; `./scripts/install` compila e instala. Un nombre, un
-comportamiento. Windows queda experimental hasta cerrar la aceptación de C10.
+comportamiento. Windows cuenta con aceptación manual PASS (C10, 2026-12-29).
 
 Decisiones: stage shell (sin GoReleaser), mapping embebido como respaldo, tags
 `vX.Y.Z` a mano, primer release `v0.0.1` y unidad systemd renombrada a
@@ -104,7 +104,8 @@ primera corrida. Evidencia:
   `distro=windows` y `package_backend=registry`; MSRC cuenta CVEs por build;
   sin administrador la revisión SSH se declara incompleta y el inventario sigue.
 - **Prerrequisito:** C9.
-- **Nota:** no bloquea el resto de F4/F5; es la evidencia pendiente de C10.
+- **Nota:** no bloquea el resto de F4/F5; cerrada con evidencia en
+  [`docs/done/2026-12-29-c10-vm-windows.md`](docs/done/2026-12-29-c10-vm-windows.md).
 
 ## F7: ingestión de escaneos en el servidor
 
