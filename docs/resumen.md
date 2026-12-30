@@ -56,8 +56,13 @@ obligatorios.
   de CVE con CVSS/CPE y una fila divisoria “Nuevas desde…”.
 - La frescura se muestra por separado: última sync global de CVEs (`sync_runs`)
   y último escaneo por host (`scans`).
+- **Actividad reciente y refresco en vivo:** bloque con últimos escaneos y
+  cambios de triaje (`triage_history`), más SSE en `GET /panel/events` que
+  recarga la página ante un escaneo nuevo (script propio `/static/panel-live.js`).
 - Puede escuchar fuera de loopback, pero solo debe exponerse detrás de TLS con
-  `PANEL_COOKIE_SECURE=true`.
+  `PANEL_COOKIE_SECURE=true`; con bind no loopback omite el detalle técnico crudo.
+- Operación: `GET /metrics` Prometheus autenticado con Bearer, unit `systemd`,
+  proxy HTTPS de referencia y backup/restore en [`despliegue.md`](despliegue.md).
 
 ### Ingestión de escaneos
 
@@ -238,7 +243,8 @@ marcada como incompleta con un aviso; nunca se presenta como “sin hallazgos”
 ## Persistencia
 
 - **Postgres** (`cmd/server`): noticias, CVEs, `cve_products`, watchlist,
-  aliases, `sync_runs`, `scans`, `scan_sources`. Migraciones aditivas con `sqlx`.
+  aliases, `sync_runs`, `scans`, `scan_sources`, `triage_history`. Migraciones
+  aditivas con `sqlx`.
 - **SQLite** (`cmd/tui`): escaneos, hallazgos, fuentes, cachés, triage y outbox.
   Driver sin CGO; el binario no importa `pgx`.
 - **Fixtures**: `demo/` contiene host Debian y Windows sintéticos, catálogo,
@@ -270,11 +276,13 @@ go run ./cmd/server backfill-cves --limit 100
 
 ## Seguridad
 
-- `API_KEY` es el Bearer de los `POST` y la credencial del panel. Si está vacía,
-  los `POST` responden `503`; con el panel activo el arranque falla.
+- `API_KEY` es el Bearer de los `POST` y `/metrics`, y la credencial del panel.
+  Si está vacía, los `POST` responden `503`; con el panel activo el arranque
+  falla.
 - Panel: sesión HttpOnly de 12 h, CSRF por formulario, rate limit de login y de
-  panel, CSP sin JavaScript, `nosniff`, `X-Frame-Options`, `Referrer-Policy`,
-  `Permissions-Policy` y `Cache-Control: no-store`.
+  panel, CSP estricta con script propio same-origin (`script-src 'self'` y
+  `connect-src 'self'` para SSE), `nosniff`, `X-Frame-Options`,
+  `Referrer-Policy`, `Permissions-Policy` y `Cache-Control: no-store`.
 - Límite de body de 1 MiB (8 MiB en `/api/scans`), timeouts HTTP y drenaje
   ordenado al apagar.
 - Los tokens y credenciales no se escriben en logs ni en el HTML.
@@ -282,20 +290,21 @@ go run ./cmd/server backfill-cves --limit 100
 
 ## Estado y límites
 
-- **Operativo:** API, syncs, enriquecimiento, watchlist, panel, ingestión de
-  escaneos, escáner Debian/Arch, Windows (implementación y CI cruzada),
-  detección nativa, exposición, historial, watch/SIEM y triage.
-- **Pendiente:** aceptación manual en VM Windows 11 (C10); deploy operativo
-  opcional con Dockerfile, systemd, backup y métricas (F4); alertas por email
-  (F5); verificación manual de accesibilidad (T11); ocultar el detalle técnico
-  con bind público (T13); observabilidad con request ID (B4) y medición del
-  arranque desde cero (B7).
+- **Operativo:** API, syncs, enriquecimiento, watchlist, panel con refresco en
+  vivo y actividad reciente, ingestión de escaneos, deploy del servidor
+  (systemd, proxy TLS, backup/restore y métricas), escáner Debian/Arch,
+  Windows con aceptación manual PASS (C10), detección nativa, exposición,
+  historial, watch/SIEM y triage.
+- **Pendiente:** alertas por email (F5); verificación manual de accesibilidad
+  (T11); observabilidad con request ID y conteos de sync (B4); medición del
+  arranque desde cero (B7); `cvelistV5` como registro base local.
 - **Límites:** OSV puede no cubrir algún CVE sin fix o llegar con retraso; los
   contenedores RPM/Oracle Linux no tienen detección; el ámbito `todas` es una
   señal local, no una prueba de firewall/NAT/IP pública; las sesiones del panel
   viven en memoria y no hay multi-instancia ni roles; el sync es exclusivo por
   proceso; NVD cubre una ventana y las CVEs viejas se completan con backfill;
-  los `GET` son públicos y sin rate limit.
+  los `GET` son públicos y sin rate limit; la watchlist local y la central están
+  aisladas por diseño (no hay sincronización entre ambas).
 
 ## Dónde seguir
 
@@ -303,6 +312,8 @@ go run ./cmd/server backfill-cves --limit 100
   panel, watch y problemas comunes.
 - [`../ROADMAP.md`](../ROADMAP.md): dirección, fases y secuenciación.
 - [`../TODO.md`](../TODO.md): solo trabajo pendiente.
+- [`despliegue.md`](despliegue.md): operación del servidor, proxy TLS, backup y
+  métricas.
 - [`../DESIGN.md`](../DESIGN.md): decisiones del panel y la watchlist.
 - [`demo/README.md`](demo/README.md): demo local, flags y lectura de datos.
 - [`wazuh.md`](wazuh.md): integración con el SIEM.

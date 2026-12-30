@@ -43,8 +43,13 @@ operativo y qué límites siguen abiertos.
   Bearer para mutaciones, paginación keyset, `/health` con ping a Postgres, logs
   JSON y CI de GitLab.
 - **Panel (`cmd/server`):** watchlist con matching `exact`/`vendor`/`alias`,
-  filtros, detalle, frescura desde `sync_runs`, y login con `API_KEY`, CSRF,
-  rate limit y headers. `PANEL_ENABLED=false` por defecto.
+  filtros, detalle, frescura desde `sync_runs`, actividad reciente y refresco en
+  vivo por SSE, login con `API_KEY`, CSRF, rate limit y headers.
+  `PANEL_ENABLED=false` por defecto.
+- **Despliegue del servidor:** unit `systemd`, proxy HTTPS de referencia con
+  Caddy, backup/restore probado de Postgres y `/metrics` Prometheus autenticado;
+  guía en [`docs/despliegue.md`](docs/despliegue.md). Dockerfile quedó fuera de
+  alcance.
 - **Escáner (`cmd/tui`):** descubrimiento systemd/dpkg/pacman/podman/`ss`,
   detección nativa (OSV en Debian/Ubuntu, tracker de Arch y MSRC en Windows),
   KEV/EPSS, exposición del host, historial y diff, TUI priorizada, alertas del
@@ -57,10 +62,10 @@ operativo y qué límites siguen abiertos.
   y del mapping curado; las noticias de HN no están ligadas a ningún CVE; no hay
   comprobación de firewall/NAT/IP pública y el ámbito `todas` es una señal, no
   una prueba. `API_KEY` es única para API y panel; el rate limit usa
-  `RemoteAddr`; el detalle de error crudo debería ocultarse con bind público
-  (T13). F2 y F4 están parciales: la ingestión de escaneos y el deploy opcional
-  se detallan en sus fases. La aceptación manual de C10 en una VM Windows se
-  cerró el 2026-12-29; ver [`docs/done/2026-12-29-c10-vm-windows.md`](docs/done/2026-12-29-c10-vm-windows.md).
+  `RemoteAddr`; la watchlist local y la central están aisladas por diseño (sin
+  sincronización). F8 quedó parcial: push de escaneos hecho, sync de watchlist
+  descartado. La aceptación manual de C10 en una VM Windows se cerró el
+  2026-12-29; ver [`docs/done/2026-12-29-c10-vm-windows.md`](docs/done/2026-12-29-c10-vm-windows.md).
 
 ## Principios
 
@@ -199,8 +204,8 @@ operativo y qué límites siguen abiertos.
   El sync del panel es síncrono con `TryLock`; la ventana por defecto de 30 días
   no se implementó y `desde`/`hasta` son filtros opcionales. `PANEL_SINCE`
   inserta la fila divisoria sin guardar estado de lectura. F4 agregó la capa de
-  auth sin cambiar estas rutas. La verificación manual de T11 y el ocultamiento
-  del detalle de error con bind público (T13) quedan como seguimiento en
+  auth sin cambiar estas rutas. T13 (ocultar detalle de error con bind público)
+  quedó cerrado con `add-server-deploy`; la verificación manual de T11 sigue en
   `TODO.md`.
 
 ### F4 · Endurecer y desplegar (opcional)
@@ -216,13 +221,15 @@ operativo y qué límites siguen abiertos.
 - **Prerrequisitos:** F3.
 - **Riesgos:** auth casera, CORS, sesión. Mitigación: preferir reverse proxy
   antes que inventar un sistema de cuentas.
-- **Estado (2026-12-06):** parcial. Auth hecha con el change `add-panel-auth`:
-  `API_KEY` como credencial, sesión en memoria de 12 h con cookie
-  HttpOnly/SameSite, CSRF por formulario, 5 logins y 120 requests por minuto por
-  IP, y headers CSP, `nosniff`, `X-Frame-Options`, `Referrer-Policy` y
-  `no-store`. Dockerfile, systemd del panel, backup de Supabase y métricas
-  básicas quedan como **opcionales**, solo si se decide exponer el panel; no
-  bloquean F5.
+- **Estado:** hecho 2026-12-30 con `add-server-deploy` (auth desde 2026-12-06
+  con `add-panel-auth`). Auth: `API_KEY` como credencial, sesión en memoria de
+  12 h con cookie HttpOnly/SameSite, CSRF por formulario, 5 logins y 120 requests
+  por minuto por IP, y headers CSP, `nosniff`, `X-Frame-Options`,
+  `Referrer-Policy` y `no-store`. `add-server-deploy` sumó unit `systemd` del
+  servidor, proxy HTTPS de referencia con Caddy, backup/restore de Postgres,
+  `/metrics` Prometheus autenticado y el cierre de T13; la guía está en
+  [`docs/despliegue.md`](docs/despliegue.md). Dockerfile quedó fuera de alcance
+  (alternativa descartada en el design) y no bloquea F5.
 
 ### F5 · Alertas por email (futuro)
 
@@ -274,7 +281,11 @@ operativo y qué límites siguen abiertos.
 
 ### F8 · Colector central de escaneos (agente -> servidor)
 
-- **Estado:** pendiente de planificar con OpenSpec; dos changes separados.
+- **Estado:** parcial. El primer change (`add-agent-scan-push`, 2026-12-15)
+  implementó el push de escaneos, `agent_id`, tokens por agente y soft-delete.
+  El segundo (sync de watchlist) quedó **descartado** por
+  `define-watchlist-sync-boundary` (2026-12-24): la watchlist local y la central
+  están aisladas por diseño y no se sincronizan.
 - **Objetivo:** que varias máquinas empujen su escaneo a un `skad-server`
   central y que el panel concentre inventario, frescura y watchlist sin depender
   de `curl` manual.
@@ -287,8 +298,9 @@ operativo y qué límites siguen abiertos.
   agente con hash y host vinculado (revocación individual, separados de la
   credencial del panel); payload acotado al contrato; soft-delete con
   `deleted_at` en watchlist e historial de escaneos, con retención explícita.
-- **Segundo change:** bloque `watchlist` dentro del payload del scan (atómico e
-  idempotente), origen `agent` con host, ítems locales `{label, aliases}` en
+- **Segundo change (descartado por `define-watchlist-sync-boundary`):** bloque
+  `watchlist` dentro del payload del scan (atómico e idempotente), origen
+  `agent` con host, ítems locales `{label, aliases}` en
   modo `alias` incluyendo label, precedencia de la máquina, uno por máquina
   (revisar la unicidad global de `label`) y soft-delete solo de lo del host.
 - **Gestión de procesos:** documentar unidades `systemd` y Windows Service para
@@ -542,15 +554,15 @@ panel y la ingestión de escaneos están hechos.
   errores propagados.
 - **B3 · Schedulers y shutdown.** **Cerrado** con P0: single-flight, drenaje y
   apagado ordenado.
-- **B4 · Observabilidad.** **Parcial:** logs JSON y `/health` con ping a la
-  base; faltan request ID, conteos de sync en el log, retención explícita y
-  latencia de base en `/health`.
+- **B4 · Observabilidad.** **Parcial:** logs JSON, `/health` con ping y gauge de
+  latencia y `/metrics` Prometheus autenticado; faltan request ID, conteos de
+  sync en el log y retención explícita.
 - **B5 · Tests y CI.** **Cerrado:** pipeline de GitLab con tests, vet, gofmt y
   build.
 - **B6 · Seguridad.** **Cerrado** con P1/F4: bind seguro, límite de body,
   timeouts, headers, auth y CSRF.
-- **B7 · Documentación.** **Parcial:** README con setup, API, migraciones y
-  seed; falta medir el arranque desde cero en menos de 10 minutos.
+- **B7 · Documentación.** **Parcial:** README, API, migraciones, seed y guía de
+  despliegue; falta medir el arranque desde cero en menos de 10 minutos.
 - **B8 · Performance.** **Cerrado** con F3: panel bajo 1 s medido con 1.000
   CVEs y 20 etiquetas.
 
@@ -573,9 +585,9 @@ panel y la ingestión de escaneos están hechos.
 | Hecho | C8 | Ejecución continua, avisos y envío a Wazuh. |
 | Hecho | C9 | Descubrimiento nativo en Arch (`pacman`) y demo determinista. |
 | Hecho | C10 | Escáner nativo en Windows, MSRC y demo con fixtures; aceptación manual en VM Windows 11 PASS (2026-12-29). |
-| Parcial (opcional) | F4 | Auth, CSRF, rate limit y headers listos; Dockerfile, systemd, backup y métricas quedan opcionales. |
+| Hecho | F4 | Auth, CSRF, rate limit y headers; systemd, proxy TLS, backup y métricas; T13 cerrado. Dockerfile fuera de alcance. |
 | Hecho | F7 | Ingestión de escaneos en el servidor (Postgres) y alimentación de la watchlist; cerró F2. |
-| Después | F8 | Colector central: push de escaneos y luego sync de watchlist del agente. |
+| Parcial | F8 | Push de escaneos del agente hecho; sync de watchlist descartado (watchlists local y central aisladas). |
 | Después | F5 | Alertas por email sobre el outbox de C8. |
 | Transversal | B1 a B8 | Solo B4 y B7 siguen parciales; B1, B2, B3, B5, B6 y B8 cerrados. |
 

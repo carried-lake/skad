@@ -70,9 +70,10 @@ go build ./cmd/tui ./cmd/server
 ### Integración opcional con Postgres
 
 Los tests de integración validan el SQL real del upsert, del backfill, de la
-paginación del panel, de las migraciones (incluida `000007_cve_sources`), de la
-ingesta de escaneos y sus lecturas. Se saltan si `TEST_DATABASE_URL` no está
-definida; con `REQUIRE_INTEGRATION=1` fallan de forma explícita para no
+paginación del panel, de las migraciones (incluidas `000007_cve_sources` y
+`000014_triage_history`), de la ingesta de escaneos y sus lecturas. Se saltan
+si `TEST_DATABASE_URL` no está definida; con `REQUIRE_INTEGRATION=1` fallan de
+forma explícita para no
 confundir una base ausente con una suite verde. Apuntala a una base descartable
 con las migraciones aplicadas:
 
