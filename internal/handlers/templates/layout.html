@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/static/panel.css">
   <link rel="stylesheet" href="/static/mascota.css">
   {{block "head-extra" .}}{{end}}
+  {{if not .EsLogin}}<script src="/static/panel-live.js" defer></script>{{end}}
 </head>
 <body>
 <div class="shell{{if .EsLogin}} shell-login{{end}}">

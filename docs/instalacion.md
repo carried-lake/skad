@@ -99,11 +99,14 @@ sudo systemctl enable --now skad-watch
 journalctl -u skad-watch -f
 ```
 
-Para el servidor usá una unidad equivalente con
-`ExecStart=/usr/local/bin/skad-server run`, `EnvironmentFile=/etc/skad/server.env`
-(modo `0600`) y el `DATABASE_URL`/`API_KEY` administrativo; el agente no usa
-`API_KEY` sino su token de `agent-token issue`. El archivo de entorno de cada
-servicio debe quedar fuera del repositorio y solo legible por su usuario.
+La unidad del servidor está en
+[`deploy/systemd/skad-server.service`](../deploy/systemd/skad-server.service) y
+se instala con `EnvironmentFile=/etc/skad/server.env` (modo `0600`) con el
+`DATABASE_URL`/`API_KEY` administrativo; el agente no usa `API_KEY` sino su
+token de `agent-token issue`. La guía completa de servicio, proxy HTTPS,
+backup/restore y métricas está en [despliegue.md](despliegue.md). El archivo de
+entorno de cada servicio debe quedar fuera del repositorio y solo legible por su
+usuario.
 
 ### Windows
 

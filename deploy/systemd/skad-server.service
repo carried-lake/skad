@@ -1,0 +1,23 @@
+[Unit]
+Description=skad: API y panel de CVEs (skad-server)
+Documentation=file:///opt/skad/docs/despliegue.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=skad
+Group=skad
+EnvironmentFile=-/etc/skad/server.env
+Environment=LOG_DIR=/var/log/skad
+ExecStart=/usr/local/bin/skad-server run
+Restart=on-failure
+RestartSec=5s
+LogsDirectory=skad
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+
+[Install]
+WantedBy=multi-user.target

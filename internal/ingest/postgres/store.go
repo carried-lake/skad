@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
+	"time"
 
 	"github.com/fabian/skad/internal/ingest"
 	"github.com/fabian/skad/internal/triage"
@@ -217,7 +219,19 @@ func valorFloatNulo(valor *float64) any {
 	return *valor
 }
 
+type triageChange struct {
+	Key       string
+	FromState triage.State
+	ToState   triage.State
+	Note      string
+	ChangedAt time.Time
+}
+
 func reemplazarTriage(ctx context.Context, tx pgx.Tx, host string, entries []triage.Entry) error {
+	prev, err := leerTriageHostTx(ctx, tx, host)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM triage_states WHERE host = $1`, host); err != nil {
 		return fmt.Errorf("ingest: limpiar triage del host: %w", err)
 	}
@@ -229,7 +243,67 @@ func reemplazarTriage(ctx context.Context, tx pgx.Tx, host string, entries []tri
 			return fmt.Errorf("ingest: guardar triage %s: %w", entry.Key, err)
 		}
 	}
+	for _, cambio := range diffTriage(prev, entries) {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO triage_history (host, key, from_state, to_state, note, changed_at)
+			VALUES ($1, $2, NULLIF($3, ''), $4, $5, $6)`,
+			host, cambio.Key, string(cambio.FromState), string(cambio.ToState),
+			cambio.Note, cambio.ChangedAt); err != nil {
+			return fmt.Errorf("ingest: registrar historial de triage %s: %w", cambio.Key, err)
+		}
+	}
 	return nil
+}
+
+func leerTriageHostTx(ctx context.Context, tx pgx.Tx, host string) (map[string]triage.Entry, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT key, state, note, updated_at
+		FROM triage_states
+		WHERE host = $1
+		ORDER BY key`, host)
+	if err != nil {
+		return nil, fmt.Errorf("ingest: leer triage previo de %s: %w", host, err)
+	}
+	defer rows.Close()
+
+	prev := make(map[string]triage.Entry)
+	for rows.Next() {
+		var entry triage.Entry
+		var estado string
+		if err := rows.Scan(&entry.Key, &estado, &entry.Note, &entry.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("ingest: leer triage previo: %w", err)
+		}
+		entry.State = triage.State(estado)
+		prev[entry.Key] = entry
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("ingest: leer triage previo: %w", err)
+	}
+	return prev, nil
+}
+
+func diffTriage(prev map[string]triage.Entry, entries []triage.Entry) []triageChange {
+	ordenadas := append([]triage.Entry(nil), entries...)
+	sort.Slice(ordenadas, func(i, j int) bool { return ordenadas[i].Key < ordenadas[j].Key })
+
+	cambios := make([]triageChange, 0)
+	for _, entry := range ordenadas {
+		anterior, existe := prev[entry.Key]
+		if existe && anterior.State == entry.State && anterior.Note == entry.Note {
+			continue
+		}
+		cambio := triageChange{
+			Key:       entry.Key,
+			ToState:   entry.State,
+			Note:      entry.Note,
+			ChangedAt: entry.UpdatedAt,
+		}
+		if existe {
+			cambio.FromState = anterior.State
+		}
+		cambios = append(cambios, cambio)
+	}
+	return cambios
 }
 
 func revisarEtiquetasManuales(ctx context.Context, tx pgx.Tx, items []ingest.Item) error {
@@ -435,6 +509,97 @@ func (s *Store) TouchHostSeen(ctx context.Context, host string) error {
 		return fmt.Errorf("ingest: actualizar last_seen de %s: %w", host, err)
 	}
 	return nil
+}
+
+// ActividadReciente combina los últimos escaneos y cambios de triage del servidor.
+func (s *Store) ActividadReciente(ctx context.Context, limite int) ([]ingest.Actividad, error) {
+	if limite <= 0 {
+		return []ingest.Actividad{}, nil
+	}
+
+	scans, err := s.scansRecientes(ctx, limite)
+	if err != nil {
+		return nil, err
+	}
+	triaje, err := s.triajeReciente(ctx, limite)
+	if err != nil {
+		return nil, err
+	}
+
+	actividad := append(scans, triaje...)
+	sort.SliceStable(actividad, func(i, j int) bool {
+		if !actividad[i].Fecha.Equal(actividad[j].Fecha) {
+			return actividad[i].Fecha.After(actividad[j].Fecha)
+		}
+		if actividad[i].Tipo != actividad[j].Tipo {
+			return actividad[i].Tipo > actividad[j].Tipo
+		}
+		if actividad[i].Host != actividad[j].Host {
+			return actividad[i].Host < actividad[j].Host
+		}
+		return actividad[i].Clave < actividad[j].Clave
+	})
+	if len(actividad) > limite {
+		actividad = actividad[:limite]
+	}
+	return actividad, nil
+}
+
+func (s *Store) scansRecientes(ctx context.Context, limite int) ([]ingest.Actividad, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT host, received_at, services, mapped
+		FROM scans
+		ORDER BY received_at DESC, id DESC
+		LIMIT $1`, limite)
+	if err != nil {
+		return nil, fmt.Errorf("ingest: scans recientes: %w", err)
+	}
+	defer rows.Close()
+
+	actividad := make([]ingest.Actividad, 0, limite)
+	for rows.Next() {
+		var item ingest.Actividad
+		item.Tipo = ingest.ActividadScan
+		if err := rows.Scan(&item.Host, &item.Fecha, &item.Servicios, &item.Mapeados); err != nil {
+			return nil, fmt.Errorf("ingest: leer scan reciente: %w", err)
+		}
+		actividad = append(actividad, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("ingest: scans recientes: %w", err)
+	}
+	return actividad, nil
+}
+
+func (s *Store) triajeReciente(ctx context.Context, limite int) ([]ingest.Actividad, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT host, received_at, key, from_state, to_state, note
+		FROM triage_history
+		ORDER BY received_at DESC, id DESC
+		LIMIT $1`, limite)
+	if err != nil {
+		return nil, fmt.Errorf("ingest: triage reciente: %w", err)
+	}
+	defer rows.Close()
+
+	actividad := make([]ingest.Actividad, 0, limite)
+	for rows.Next() {
+		var item ingest.Actividad
+		var desde sql.NullString
+		item.Tipo = ingest.ActividadTriaje
+		if err := rows.Scan(&item.Host, &item.Fecha, &item.Clave, &desde,
+			&item.EstadoNuevo, &item.Nota); err != nil {
+			return nil, fmt.Errorf("ingest: leer triage reciente: %w", err)
+		}
+		if desde.Valid {
+			item.EstadoAnterior = desde.String
+		}
+		actividad = append(actividad, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("ingest: triage reciente: %w", err)
+	}
+	return actividad, nil
 }
 
 // TriageHost devuelve el snapshot de triage reflejado para un host.

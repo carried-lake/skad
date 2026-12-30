@@ -28,6 +28,9 @@ var panelTemplatesFS embed.FS
 //go:embed static/panel.css
 var panelCSS []byte
 
+//go:embed static/panel-live.js
+var panelLiveJS []byte
+
 //go:embed static/ping/*.svg
 var pingAssetsFS embed.FS
 
@@ -54,7 +57,10 @@ type PanelStore interface {
 	DetalleMaquina(ctx context.Context, host string) (ingest.ScanDetail, error)
 	HallazgosHost(ctx context.Context, host string) ([]ingest.Finding, error)
 	TriageHost(ctx context.Context, host string) (map[string]triage.Entry, error)
+	ActividadReciente(ctx context.Context, limite int) ([]ingest.Actividad, error)
 }
+
+const limiteActividadReciente = 10
 
 // PanelSyncer dispara una ingesta manual desde el panel.
 type PanelSyncer interface {
@@ -62,11 +68,12 @@ type PanelSyncer interface {
 }
 
 type PanelHandler struct {
-	Store          PanelStore
-	Syncer         PanelSyncer
-	Timezone       *time.Location
-	PanelSince     *time.Time
-	HostStaleAfter time.Duration
+	Store                 PanelStore
+	Syncer                PanelSyncer
+	Timezone              *time.Location
+	PanelSince            *time.Time
+	HostStaleAfter        time.Duration
+	MostrarDetalleTecnico bool
 
 	home     *template.Template
 	detail   *template.Template
@@ -176,6 +183,7 @@ type panelHomeView struct {
 	DivisorEn         int
 	Watchlist         []panelItemView
 	Scans             []panelScanView
+	Actividad         []panelActividadView
 	Form              panelForm
 	FormErrors        map[string]string
 	Error             string
@@ -288,14 +296,14 @@ func NewPanelHandler(store PanelStore, syncer PanelSyncer, tz *time.Location, si
 	funcs := template.FuncMap{"add": func(a, b int) int { return a + b }}
 	return &PanelHandler{
 		Store: store, Syncer: syncer, Timezone: tz, PanelSince: since,
-		HostStaleAfter: staleAfter,
-		home:           template.Must(template.New("panel").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/mascota.html", "templates/panel.html")),
-		detail:         template.Must(template.New("cve").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/cve.html")),
-		confirm:        template.Must(template.New("baja").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/delete.html")),
-		notFound:       template.Must(template.New("404").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/noencontrado.html")),
-		syncPage:       template.Must(template.New("sync").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/mascota.html", "templates/sync.html")),
-		maquinas:       template.Must(template.New("maquinas").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/maquinas.html")),
-		maquina:        template.Must(template.New("maquina").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/maquina.html")),
+		HostStaleAfter: staleAfter, MostrarDetalleTecnico: true,
+		home:     template.Must(template.New("panel").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/mascota.html", "templates/panel.html")),
+		detail:   template.Must(template.New("cve").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/cve.html")),
+		confirm:  template.Must(template.New("baja").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/delete.html")),
+		notFound: template.Must(template.New("404").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/noencontrado.html")),
+		syncPage: template.Must(template.New("sync").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/mascota.html", "templates/sync.html")),
+		maquinas: template.Must(template.New("maquinas").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/maquinas.html")),
+		maquina:  template.Must(template.New("maquina").Funcs(funcs).ParseFS(panelTemplatesFS, "templates/layout.html", "templates/maquina.html")),
 	}
 }
 
@@ -315,6 +323,12 @@ func (h *PanelHandler) CSS(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Write(panelCSS)
+}
+
+func (h *PanelHandler) LiveScript(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(panelLiveJS)
 }
 
 // PingAsset sirve los SVG de Ping con allowlist para no exponer rutas arbitrarias.
@@ -360,8 +374,7 @@ func (h *PanelHandler) CrearWatchlist(w http.ResponseWriter, r *http.Request) {
 		h.renderHome(w, r, nil, form, errores, mensaje, err.Error(), "", http.StatusUnprocessableEntity, nil)
 	default:
 		form.ErrorForm = true
-		mensaje := "No se pudo guardar en la base: " + err.Error()
-		h.renderHome(w, r, nil, form, map[string]string{}, mensaje, err.Error(), "", http.StatusInternalServerError, nil)
+		h.renderHome(w, r, nil, form, map[string]string{}, "No se pudo guardar en la base", err.Error(), "", http.StatusInternalServerError, nil)
 	}
 }
 
@@ -428,7 +441,7 @@ func (h *PanelHandler) Detalle(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		vista := panelDetalleView{
 			Title: "Error", NavActual: "panel",
-			Error: "No se pudo leer el CVE", ErrorDetail: err.Error(),
+			Error: "No se pudo leer el CVE", ErrorDetail: h.detalleSeguro(err.Error()),
 			CSRF:      csrfDe(r),
 			VolverURL: rutaRetornoCves(r.URL.Query().Get("return_to")),
 		}
@@ -646,7 +659,7 @@ func (h *PanelHandler) renderHome(w http.ResponseWriter, r *http.Request, filtro
 		}
 		vista.CSRF = csrfDe(r)
 		vista.NavActual = "panel"
-		vista.Error, vista.ErrorDetail, vista.Aviso = errorMsg, errorDetail, aviso
+		vista.Error, vista.ErrorDetail, vista.Aviso = errorMsg, h.detalleSeguro(errorDetail), aviso
 		h.render(w, h.home, "layout", vista, status)
 		return
 	}
@@ -665,7 +678,7 @@ func (h *PanelHandler) renderHome(w http.ResponseWriter, r *http.Request, filtro
 	}
 	vista.CSRF = csrfDe(r)
 	vista.NavActual = "panel"
-	vista.Error, vista.ErrorDetail, vista.Aviso = errorMsg, errorDetail, aviso
+	vista.Error, vista.ErrorDetail, vista.Aviso = errorMsg, h.detalleSeguro(errorDetail), aviso
 	h.render(w, h.home, "layout", vista, status)
 }
 
@@ -690,6 +703,10 @@ func (h *PanelHandler) construirHomeBase(ctx context.Context, filtro watchlist.P
 		return panelHomeView{}, nil, err
 	}
 	scanViews, err := h.construirEscaneos(ctx, escaneos)
+	if err != nil {
+		return panelHomeView{}, nil, err
+	}
+	actividad, err := h.Store.ActividadReciente(ctx, limiteActividadReciente)
 	if err != nil {
 		return panelHomeView{}, nil, err
 	}
@@ -725,6 +742,7 @@ func (h *PanelHandler) construirHomeBase(ctx context.Context, filtro watchlist.P
 		},
 		Watchlist: watchlistView,
 		Scans:     scanViews,
+		Actividad: h.construirActividadView(actividad, time.Now()),
 		Form:      form, FormErrors: formErrors, ReturnTo: returnTo,
 	}
 	if h.PanelSince != nil {
@@ -1043,6 +1061,14 @@ func parseFormPanel(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	return true
+}
+
+func (h *PanelHandler) detalleSeguro(detalle string) string {
+	if detalle == "" || h.MostrarDetalleTecnico {
+		return detalle
+	}
+	slog.Warn("panel: detalle técnico ocultado por bind público", "detalle", detalle)
+	return ""
 }
 
 func (h *PanelHandler) render(w http.ResponseWriter, tmpl *template.Template, nombre string, data any, status int) {

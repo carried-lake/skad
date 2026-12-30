@@ -9,8 +9,8 @@ entorno del proceso. Las variables de entorno tienen prioridad sobre `.env`.
 | --- | --- | --- |
 | `DATABASE_URL` | — | **Obligatoria** para `run`, `backfill-cves` y `agent-token`. Cadena de conexión de Postgres/Supabase. `tui` e `inventory` no la usan. |
 | `SERVER_PORT` | `8080` | Puerto HTTP. |
-| `SERVER_BIND` | vacío (todas las interfaces) | Interfaz de escucha. `.env.example` usa `127.0.0.1`; vacío escucha en todas. |
-| `API_KEY` | vacío | Token Bearer para `POST` y credencial del panel. Si está vacío, los `POST` responden `503`; con `PANEL_ENABLED=true` el arranque falla. |
+| `SERVER_BIND` | vacío (todas las interfaces) | Interfaz de escucha. `.env.example` usa `127.0.0.1`; vacío escucha en todas. Solo loopback (`127.0.0.0/8`, `::1`, `[::1]`, `localhost`) muestra el detalle técnico del panel (T13). |
+| `API_KEY` | vacío | Token Bearer para `POST`, `/metrics`, credencial del panel y scrape de Prometheus. Si está vacío, los `POST` y `/metrics` responden `503`; con `PANEL_ENABLED=true` el arranque falla. |
 | `PANEL_ENABLED` | `false` | Activa el panel local. Exige `API_KEY`; puede escuchar en cualquier bind, pero debe ir detrás de TLS si se expone. |
 | `PANEL_COOKIE_SECURE` | `false` | Marca la cookie de sesión del panel como `Secure`. Ponelo en `true` con HTTPS (directo o reverse proxy). |
 | `PANEL_SINCE` | vacío | Fecha `YYYY-MM-DD` para la fila divisoria "Nuevas desde…". Vacío desactiva la divisoria. |
@@ -32,7 +32,7 @@ entorno del proceso. Las variables de entorno tienen prioridad sobre `.env`.
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` o `error`. Un valor desconocido impide arrancar. |
 | `LOG_DIR` | `logs` | Carpeta de logs rotados por día. |
 | `TUI_MIN_SEVERITY` | `alta` | Nivel mínimo de la TUI (`critica`, `alta`, `media`, `baja`, `todas`). `--min-severity` gana. |
-| `WATCH_INTERVAL` | `1h` | Intervalo entre ciclos de `skad watch`. Una duración inválida o no positiva impide arrancar. |
+| `WATCH_INTERVAL` | `1h` | Intervalo entre ciclos de `skad watch`. Para monitoreo en línea usar `60s` o `30s` en el servicio; el default global sigue en `1h`. Una duración inválida o no positiva impide arrancar. |
 | `WATCH_SUMMARY_HOUR` | `8` | Hora local (0–23) del resumen diario. |
 | `WATCH_SHUTDOWN_TIMEOUT` | `10s` | Espera máxima del ciclo en curso al recibir SIGTERM/SIGINT. |
 | `WATCH_MAX_DELIVERIES` | `100` | Eventos pendientes que intenta entregar cada ciclo. |
@@ -64,6 +64,11 @@ push deshabilitado (salvo `--push` explícito, que la exige).
 `PANEL_ENABLED=true` exige `API_KEY` no vacía: el panel siempre pide login. El
 bind no está limitado a loopback, pero si el panel va a escuchar fuera de la
 máquina usá TLS (proxy inverso o terminación TLS) y `PANEL_COOKIE_SECURE=true`.
+Con bind distinto de loopback (incluido vacío) el detalle técnico de errores se
+omite del HTML y se registra en el log; la guía operativa está en
+[despliegue.md](despliegue.md). `GET /metrics` expone métricas Prometheus solo
+con `Authorization: Bearer <API_KEY>` y responde `401` sin token, `503` sin
+`API_KEY` y `405` a otros métodos.
 
 ## Migraciones
 
@@ -87,8 +92,8 @@ done
 
 Notas:
 
-- Las migraciones son aditivas; para cambios nuevos agregá `000014_...` en vez
-  de editar una ya aplicada.
+- Las migraciones son aditivas; para cambios nuevos agregá el siguiente número
+  (por ejemplo `000015_...`) en vez de editar una ya aplicada.
 - `000004_cursor_indexes` recrea los índices de cursor para que coincidan con
   `ORDER BY fecha_publicacion DESC NULLS LAST, id DESC`.
 - `000005_watchlist_panel` agrega `cves.vendor/product/cvss_score/cvss_vector/
@@ -114,6 +119,9 @@ Notas:
 - `000013_findings_cve_index` agrega el índice aditivo
   `idx_findings_cve_lower_host_scan` sobre `findings(lower(cve_id), host,
   scan_id)` para la consulta de voz de `/api/noticias`.
+- `000014_triage_history` crea `triage_history` append-only para altas y
+  cambios de estado o nota de triage por host, con índices de lectura reciente,
+  y el índice `idx_scans_received` para la actividad reciente del panel.
 
 ## Contrato de inventario v2 y push v3
 

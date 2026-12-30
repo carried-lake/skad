@@ -61,6 +61,9 @@ type fakePanelStore struct {
 	triageErr         error
 	triageHits        int
 	triageHost        string
+	actividad         []ingest.Actividad
+	actividadErr      error
+	actividadLimite   int
 }
 
 func (f *fakePanelStore) List(context.Context) ([]watchlist.Item, error) {
@@ -136,6 +139,11 @@ func (f *fakePanelStore) TriageHost(_ context.Context, host string) (map[string]
 		return nil, f.triageErr
 	}
 	return f.triagePorHost[host], nil
+}
+
+func (f *fakePanelStore) ActividadReciente(_ context.Context, limite int) ([]ingest.Actividad, error) {
+	f.actividadLimite = limite
+	return f.actividad, f.actividadErr
 }
 
 func (f *fakePanelStore) DetalleMaquina(_ context.Context, host string) (ingest.ScanDetail, error) {

@@ -17,7 +17,8 @@ HOST_STALE_AFTER=24h
 `PANEL_ENABLED=true` exige `API_KEY` no vacía: sin credencial el arranque falla.
 El panel puede escuchar fuera de loopback, pero **no lo expongas sin TLS**:
 ponelo detrás de un reverse proxy HTTPS (Caddy, nginx, Traefik) y activá
-`PANEL_COOKIE_SECURE=true`.
+`PANEL_COOKIE_SECURE=true`. El despliegue recomendado está en
+[despliegue.md](despliegue.md).
 
 ## Login y sesión
 
@@ -43,9 +44,11 @@ logout ya lo incluyen.
 - La IP sale de `RemoteAddr`. Detrás de un proxy todos los clientes comparten la
   IP del proxy salvo que este reescriba el origen; el límite de login sigue
   protegiendo.
-- Todas las respuestas del panel llevan CSP sin JavaScript, `nosniff`,
-  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
-  `Permissions-Policy` y `Cache-Control: no-store`.
+- Todas las respuestas del panel llevan CSP estricta con `script-src 'self'` y
+  `connect-src 'self'`, `nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: no-referrer`, `Permissions-Policy` y `Cache-Control:
+  no-store`. El único script es `/static/panel-live.js`, embebido y del mismo
+  origen; no hay scripts inline ni recursos externos.
 
 ## Watchlist manual y escaneos
 
@@ -67,6 +70,27 @@ quedaron mapeados y sin mapear, y la fecha de cada fuente informada por el
 escáner (`osv`, `kev`, `epss`, `csirt`, y las fuentes de metadatos cuando
 corresponda). Cada host enlaza a su detalle en `/maquinas/{host}`. Si todavía no
 se ingirió ningún escaneo, el bloque dice **Sin escaneos**.
+
+## Actividad reciente y refresco en vivo
+
+Debajo de **Escaneos**, la página principal muestra **Actividad reciente** con
+hasta 10 entradas combinadas, ordenadas por fecha de recepción descendente:
+- **Escaneo**: host enlazado a `/maquinas/{host}`, hace cuánto se recibió y
+  conteos de servicios y mapeados.
+- **Triaje**: host, clave del hallazgo, estado anterior y nuevo (`— → estado`
+  para altas), nota si existe y hace cuánto se recibió. El historial es
+  append-only en `triage_history`: registra altas y cambios de estado o nota;
+  un snapshot idéntico o una clave que desaparece no agregan filas.
+
+Sin entradas el bloque muestra `Sin actividad reciente`. Ante un escaneo
+aceptado, `POST /api/scans` publica un evento en `GET /panel/events` (SSE con
+sesión de panel, latido cada 25 s y cierre por logout o vencimiento de sesión;
+sin sesión responde `401`). El script `/static/panel-live.js` escucha el evento,
+agrupa avisos con un debounce de 1 s y recarga la página una sola vez, salvo
+que el foco esté en un `input`, `textarea`, `select` o campo editable; si la
+pestaña está oculta, recarga al volver a visible. Para que la actividad llegue
+en segundos, el agente puede usar `WATCH_INTERVAL=60s` (o `30s`); el default
+sigue siendo `1h`.
 
 ## Máquinas
 
@@ -118,7 +142,8 @@ Los escaneos antiguos sin metadatos de SO siguen siendo válidos y muestran
 **SO no informado**, conservando sus tecnologías, fuentes y CVEs. Las entradas
 manuales de la watchlist y los escaneos de otros hosts no suman en los conteos
 ni en la tabla de una máquina. Las vistas reutilizan los componentes y tokens
-de `DESIGN.md`, sin JavaScript ni estilos inline.
+de `DESIGN.md`, sin scripts inline ni estilos inline; solo cargan el script
+estático `/static/panel-live.js`.
 
 La frescura por host es distinta de la sync global de CVEs del veredicto
 principal: la primera describe cuándo se escaneó cada máquina y qué fuentes
@@ -129,11 +154,14 @@ al revés; el panel muestra ambos datos por separado.
 ## Sync manual
 
 `Sincronizar ahora` arranca la ingesta en segundo plano y redirige a
-`GET /panel/sync`, una página propia sin formularios ni JavaScript que
-deshabilita el botón con `Sincronizando…`, anuncia el inicio con
+`GET /panel/sync`, una página propia sin formularios y que usa solo el script
+mínimo de refresco del panel; deshabilita el botón con `Sincronizando…`,
+anuncia el inicio con
 `role="status"` y se recarga sola cada 2 segundos. Mientras tanto, el panel
-principal muestra el botón deshabilitado y `Sync en curso` sin recargarse, para
-no borrar etiquetas o fechas que se estén escribiendo. Un segundo envío durante
+principal muestra el botón deshabilitado y `Sync en curso` sin recargarse por
+el estado de sync, para no borrar etiquetas o fechas que se estén escribiendo;
+si llega un escaneo nuevo, el refresco en vivo solo recarga cuando no hay foco
+en un campo editable. Un segundo envío durante
 la sync reutiliza la misma espera y no lanza otra ingesta. Al terminar, el panel
 vuelve a `return_to` con el resumen `Sincronización de CVEs completada: N nuevos
 · M nuevos en tu stack`, calculado contra los totales previos al inicio. Si la
@@ -167,12 +195,15 @@ Solo con el panel activo:
 | `GET` | `/maquinas/{host}` | sesión | Detalle de una máquina: SO, tecnologías, frescura y CVEs v2 o hallazgos v3 acotados al host; `404` si no existe o el host es inválido. |
 | `POST` | `/panel/sync` | sesión + CSRF | Inicia la sync manual en segundo plano y `303` a la página de progreso. |
 | `GET` | `/panel/sync` | sesión | Progreso con recarga automática; al terminar redirige a `return_to` con el resultado. |
+| `GET` | `/panel/events` | sesión SSE | Stream `text/event-stream` con eventos `scan` y latido; sin sesión responde `401`. |
 | `GET` | `/static/panel.css` | pública | Hoja de estilos embebida (`no-store`). |
+| `GET` | `/static/panel-live.js` | pública | Script mínimo de refresco en vivo, embebido (`no-store`). |
 | `GET` | `/static/mascota.css` | pública | Animaciones de la mascota Ping (`no-store`). |
 
-Sin sesión, un `GET` responde `303` a `/login?return_to=...` y un `POST`
-responde `303` a `/login` sin ejecutar la acción. `/login` y el CSS son públicos
-para poder autenticarse.
+Sin sesión, un `GET` responde `303` a `/login?return_to=...` (salvo
+`/panel/events`, que responde `401`) y un `POST` responde `303` a `/login` sin
+ejecutar la acción. `/login`, el CSS, el SVG de Ping y `panel-live.js` son
+públicos para poder autenticarse.
 
 La mascota Ping del panel se renderiza como SVG inline reutilizable
 (`templates/mascota.html`): `idle` en el login y el resumen tranquilo,
@@ -217,7 +248,10 @@ que explica cómo activarlo. Los endpoints de `/api/*` y `/health` no cambian.
   el host. El umbral no cambia el escaneo ni la watchlist.
 - **Sin ventana por defecto.** `desde` y `hasta` son opcionales; no hay ventana
   de 30 días.
-- **Detalle técnico visible.** Hoy `<details>Detalle técnico</details>` se
-  muestra siempre; con bind público debería ocultarse (T13).
+- **Detalle técnico según bind (T13).** `<details>Detalle técnico</details>` se
+  muestra solo con `SERVER_BIND` loopback (`127.0.0.0/8`, `::1`, `[::1]` o
+  `localhost`); con bind vacío o público el HTML omite el detalle crudo y lo
+  registra en el log del servidor. La guía de despliegue, proxy/TLS, backup y
+  `/metrics` está en [despliegue.md](despliegue.md).
 - **Entradas `scan` de solo lectura.** La ingestión de escaneos alimenta la
   watchlist `exact` por host; no se edita ni se borra desde el panel.

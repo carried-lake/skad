@@ -345,7 +345,7 @@ func TestPanelHeadersDeSeguridad(t *testing.T) {
 			}
 		}
 		csp := rec.Header().Get("Content-Security-Policy")
-		for _, parte := range []string{"default-src 'none'", "style-src 'self'", "img-src 'self'", "form-action 'self'", "frame-ancestors 'none'"} {
+		for _, parte := range []string{"default-src 'none'", "script-src 'self'", "connect-src 'self'", "style-src 'self'", "img-src 'self'", "form-action 'self'", "frame-ancestors 'none'"} {
 			if !strings.Contains(csp, parte) {
 				t.Fatalf("%s CSP = %q, falta %q", metodo, csp, parte)
 			}

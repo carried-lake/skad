@@ -1,13 +1,14 @@
 # API
 
 Base local: `http://127.0.0.1:8080`. Todas las respuestas son JSON excepto los
-errores, que usan `text/plain` mediante `http.Error`.
+errores, que usan `text/plain` mediante `http.Error`, y `GET /metrics`, que
+expone texto Prometheus (`text/plain; version=0.0.4`).
 
 ## Autenticación
 
 | Situación | Respuesta |
 | --- | --- |
-| `GET`, `HEAD`, `OPTIONS` | Públicos, sin token. |
+| `GET`, `HEAD`, `OPTIONS` | Públicos, sin token, salvo `GET /metrics` que exige Bearer `API_KEY`. |
 | `POST` con `Authorization: Bearer <API_KEY>` correcta | Continúa. |
 | `POST /api/scans` con token de agente activo | Solo autoriza el `host` vinculado al token. |
 | `POST` sin token o con token inválido/revocado | `401` + `WWW-Authenticate: Bearer realm="api"`. |
@@ -40,6 +41,7 @@ el panel esté apagado: si está vacía, el endpoint responde `503`.
 | Método | Ruta | Auth | Descripción |
 | --- | --- | --- | --- |
 | `GET` | `/health` | No | Liveness + readiness. Hace `pool.Ping` con timeout de 2 s: `200 {"status":"ok"}` si la base responde, `503 {"status":"unavailable"}` si no. |
+| `GET` | `/metrics` | Bearer `API_KEY` | Métricas Prometheus: requests HTTP por patrón de ruta/estado, duración, ingesta de escaneos y ping de base. Sin token `401`; sin `API_KEY` `503`; otro método `405`. |
 | `GET` | `/api/noticias` | No | Lista noticias con cursor y filtros. |
 | `POST` | `/api/noticias` | Bearer | Crea una noticia por `hn_id` (`409` si ya existe). |
 | `GET` | `/api/cves` | No | Lista CVEs con cursor y filtros. |

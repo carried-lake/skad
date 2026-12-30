@@ -54,10 +54,14 @@ go run ./cmd/server
 curl http://127.0.0.1:8080/health
 ```
 
-Los GET son públicos; los POST piden `Authorization: Bearer <API_KEY>`. Los
-agentes usan un token propio emitido con `skad-server agent-token issue --host <host>`
-y envían con `skad inventory --push` o `skad watch`. Detalle en
-[docs/api.md](docs/api.md) y [docs/configuracion.md](docs/configuracion.md).
+Los GET son públicos salvo `/metrics`, que pide `Authorization: Bearer <API_KEY>`;
+los POST piden la misma `API_KEY`. Los agentes usan un token propio emitido con
+`skad-server agent-token issue --host <host>` y envían con `skad inventory --push`
+o `skad watch`. Detalle en [docs/api.md](docs/api.md) y
+[docs/configuracion.md](docs/configuracion.md).
+
+Para producción con `systemd`, proxy HTTPS, backup/restore y métricas:
+[docs/despliegue.md](docs/despliegue.md).
 
 ## Desarrollo
 
@@ -73,6 +77,7 @@ go vet ./...
 |---|---|
 | Resumen funcional y estado | [docs/resumen.md](docs/resumen.md) |
 | Instalación | [docs/instalacion.md](docs/instalacion.md) |
+| Despliegue del servidor | [docs/despliegue.md](docs/despliegue.md) |
 | Configuración | [docs/configuracion.md](docs/configuracion.md) |
 | API | [docs/api.md](docs/api.md) |
 | Panel web | [docs/panel.md](docs/panel.md) |

@@ -99,6 +99,7 @@ func runServer() int {
 		return 1
 	}
 
+	metrics := handlers.NewMetrics()
 	noticiasHandler := &handlers.NoticiasHandler{Pool: pool, HostStaleAfter: cfg.HostStaleAfter}
 	cvesHandler := &handlers.CVEsHandler{Pool: pool}
 	syncHandler := &handlers.SyncHandler{
@@ -117,7 +118,8 @@ func runServer() int {
 	})
 	cveSyncHandler := &handlers.CVESyncHandler{Service: cveSyncService}
 	scanStore := ingestpostgres.New(pool)
-	scansHandler := &handlers.ScansHandler{Store: scanStore}
+	scanHub := handlers.NewScanHub()
+	scansHandler := &handlers.ScansHandler{Store: scanStore, OnScan: scanHub.Publish}
 
 	mux := http.NewServeMux()
 
@@ -151,20 +153,22 @@ func runServer() int {
 		cveSyncHandler.Sync(w, r)
 	}))
 
-	registrarScans(mux, cfg.APIKey, scanStore, scansHandler.Ingest)
+	registrarScans(mux, cfg.APIKey, scanStore, instrumentarIngesta(metrics, scansHandler.Ingest))
 
-	mux.Handle("/health", &handlers.HealthHandler{Pool: pool})
+	mux.Handle("/health", &handlers.HealthHandler{Pool: pool, OnPing: metrics.ObserveHealth})
+	mux.Handle("/metrics", handlers.NewMetricsHandler(metrics, cfg.APIKey))
 
 	var panel *handlers.PanelHandler
 	var panelAuth *handlers.PanelAuth
 	if cfg.PanelEnabled {
-		panel = handlers.NewPanelHandler(scanStore, cveSyncService, cfg.Timezone, cfg.PanelSince, cfg.HostStaleAfter)
+		panel = nuevoPanelHandler(scanStore, cveSyncService, cfg)
 		panelAuth = handlers.NewPanelAuth(cfg.APIKey, cfg.PanelCookieSecure)
 	}
-	registrarPanel(mux, cfg.PanelEnabled, panel, panelAuth)
+	live := &handlers.LiveHandler{Hub: scanHub}
+	registrarPanel(mux, cfg.PanelEnabled, panel, panelAuth, live)
 
 	addr := cfg.ServerBind + ":" + cfg.ServerPort
-	server := newHTTPServer(addr, logRequests(mux))
+	server := newHTTPServer(addr, logRequests(conMetricas(mux, metrics)))
 
 	var schedulers schedulerGroup
 	schedulers.start(tickCtx, runCtx, "Hacker News", cfg.SyncInterval, func(c context.Context) (int, error) {
@@ -236,6 +240,12 @@ func runServer() int {
 	return codigo
 }
 
+func nuevoPanelHandler(store handlers.PanelStore, syncer handlers.PanelSyncer, cfg *config.Config) *handlers.PanelHandler {
+	panel := handlers.NewPanelHandler(store, syncer, cfg.Timezone, cfg.PanelSince, cfg.HostStaleAfter)
+	panel.MostrarDetalleTecnico = config.BindEsLoopback(cfg.ServerBind)
+	return panel
+}
+
 // registrarScans monta la ingesta con API_KEY admin o tokens de agente.
 func registrarScans(mux *http.ServeMux, apiKey string, tokens handlers.ScanTokenLookup,
 	handler http.HandlerFunc) {
@@ -245,13 +255,16 @@ func registrarScans(mux *http.ServeMux, apiKey string, tokens handlers.ScanToken
 // registrarPanel monta las rutas del panel solo cuando está activo. Apagado,
 // cualquier ruta no-API cae en la página de panel desactivado con 404. Activo,
 // todo salvo /login y el CSS pasa por la sesión y el CSRF de PanelAuth.
-func registrarPanel(mux *http.ServeMux, enabled bool, panel *handlers.PanelHandler, auth *handlers.PanelAuth) {
+func registrarPanel(mux *http.ServeMux, enabled bool, panel *handlers.PanelHandler, auth *handlers.PanelAuth, live *handlers.LiveHandler) {
 	if !enabled || panel == nil || auth == nil {
 		mux.HandleFunc("/", handlers.PanelDesactivado)
 		return
 	}
 	mux.HandleFunc("GET /login", auth.Login)
 	mux.HandleFunc("POST /login", auth.Login)
+	if live != nil {
+		mux.HandleFunc("GET /panel/events", auth.ProtectStream(live.Events))
+	}
 	mux.HandleFunc("POST /logout", auth.Protect(auth.Logout))
 	mux.HandleFunc("GET /{$}", auth.Protect(panel.Home))
 	mux.HandleFunc("GET /watchlist", auth.Protect(panel.RedirigirWatchlist))
@@ -264,6 +277,7 @@ func registrarPanel(mux *http.ServeMux, enabled bool, panel *handlers.PanelHandl
 	mux.HandleFunc("POST /panel/sync", auth.Protect(panel.Sync))
 	mux.HandleFunc("GET /panel/sync", auth.Protect(panel.SyncStatus))
 	mux.HandleFunc("GET /static/panel.css", auth.Headers(panel.CSS))
+	mux.HandleFunc("GET /static/panel-live.js", auth.Headers(panel.LiveScript))
 	mux.HandleFunc("GET /static/mascota.css", auth.Headers(panel.MascotaCSS))
 	mux.HandleFunc("GET /static/ping/{archivo}", auth.Headers(panel.PingAsset))
 	mux.HandleFunc("/", auth.Protect(panel.NoEncontrado))

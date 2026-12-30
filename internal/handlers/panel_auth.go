@@ -31,6 +31,12 @@ const (
 type panelSession struct {
 	csrf    string
 	expires time.Time
+	done    chan struct{}
+	once    sync.Once
+}
+
+func (s *panelSession) cerrar() {
+	s.once.Do(func() { close(s.done) })
 }
 
 type panelSessionKey struct{}
@@ -194,6 +200,9 @@ func (a *PanelAuth) loginPost(w http.ResponseWriter, r *http.Request) {
 func (a *PanelAuth) Logout(w http.ResponseWriter, r *http.Request) {
 	if cookie, err := r.Cookie(panelCookieName); err == nil {
 		a.mu.Lock()
+		if sesion := a.sessions[cookie.Value]; sesion != nil {
+			sesion.cerrar()
+		}
 		delete(a.sessions, cookie.Value)
 		a.mu.Unlock()
 	}
@@ -242,6 +251,27 @@ func (a *PanelAuth) Protect(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// ProtectStream exige sesión para SSE y responde 401 en vez de redirigir.
+func (a *PanelAuth) ProtectStream(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		a.setHeaders(w)
+		ip := remoteIP(r)
+		if ok, retry := a.panelLimit.allow(ip, a.now()); !ok {
+			w.Header().Set("Retry-After", segundosRetry(retry))
+			http.Error(w, "Demasiadas solicitudes", http.StatusTooManyRequests)
+			return
+		}
+		sesion, _ := a.sesion(r)
+		if sesion == nil {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="panel"`)
+			http.Error(w, "No autorizado", http.StatusUnauthorized)
+			return
+		}
+		ctx := context.WithValue(r.Context(), panelSessionKey{}, sesion)
+		next(w, r.WithContext(ctx))
+	}
+}
+
 // Headers aplica los headers de seguridad a respuestas públicas del panel.
 func (a *PanelAuth) Headers(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -252,7 +282,7 @@ func (a *PanelAuth) Headers(next http.HandlerFunc) http.HandlerFunc {
 
 func (a *PanelAuth) setHeaders(w http.ResponseWriter) {
 	h := w.Header()
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("Referrer-Policy", "no-referrer")
@@ -285,6 +315,7 @@ func (a *PanelAuth) sesion(r *http.Request) (*panelSession, string) {
 		return nil, ""
 	}
 	if !now.Before(sesion.expires) {
+		sesion.cerrar()
 		delete(a.sessions, cookie.Value)
 		return nil, ""
 	}
@@ -301,12 +332,13 @@ func (a *PanelAuth) crearSesion() (string, *panelSession, error) {
 		return "", nil, err
 	}
 	now := a.now()
-	sesion := &panelSession{csrf: csrf, expires: now.Add(a.ttl)}
+	sesion := &panelSession{csrf: csrf, expires: now.Add(a.ttl), done: make(chan struct{})}
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for clave, existente := range a.sessions {
 		if !now.Before(existente.expires) {
+			existente.cerrar()
 			delete(a.sessions, clave)
 		}
 	}

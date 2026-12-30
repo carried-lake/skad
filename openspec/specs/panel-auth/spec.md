@@ -59,12 +59,12 @@ invalidar las sesiones.
 
 ### Requirement: Rutas del panel protegidas
 
-Todas las rutas del panel salvo `GET|POST /login`, `GET /static/panel.css` y
-`GET /static/ping/{archivo}.svg` SHALL exigir una sesión válida. Sin sesión, un
-GET/HEAD SHALL responder 303 a `/login?return_to=<ruta>` y un método que muta
-estado SHALL responder 303 a `/login` sin ejecutar la acción. La página de login,
-el CSS y los SVG de Ping SHALL ser públicos para poder autenticarse y mostrar la
-marca.
+Todas las rutas del panel salvo `GET|POST /login`, `GET /static/panel.css`,
+`GET /static/panel-live.js` y `GET /static/ping/{archivo}.svg` SHALL exigir
+una sesión válida. Sin sesión, un GET/HEAD SHALL responder 303 a
+`/login?return_to=<ruta>` y un método que muta estado SHALL responder 303 a
+`/login`, salvo `GET /panel/events` que SHALL responder 401. Sin sesión no se
+ejecuta la acción ni se consulta el store.
 
 #### Scenario: Acceso sin credencial
 
@@ -85,10 +85,22 @@ marca.
 - **WHEN** se pide `GET /login` o `GET /static/panel.css` sin cookie
 - **THEN** la respuesta es 200
 
+#### Scenario: Script de refresco público
+
+- **WHEN** se pide `GET /static/panel-live.js` sin cookie
+- **THEN** la respuesta es 200 con `Content-Type: text/javascript; charset=utf-8`
+- **AND** el contenido no incluye secretos ni datos del servidor
+
 #### Scenario: SVG de Ping públicos
 
 - **WHEN** se pide `GET /static/ping/ping-isotipo.svg` sin cookie
 - **THEN** la respuesta es 200 con `Content-Type: image/svg+xml`
+
+#### Scenario: SSE sin sesión responde 401
+
+- **WHEN** se pide `GET /panel/events` sin cookie o con sesión vencida
+- **THEN** la respuesta es 401
+- **AND** no responde 303 ni abre un stream
 
 ### Requirement: Protección CSRF
 
@@ -146,18 +158,18 @@ proxy que no reescribe el origen, todos los clientes comparten la IP del proxy.
 ### Requirement: Headers de seguridad
 
 Todas las respuestas del panel SHALL incluir
-`Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
+`Content-Security-Policy: default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
 `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
 `Referrer-Policy: no-referrer`, `Permissions-Policy: interest-cohort=()` y
 `Cache-Control: no-store`. La política SHALL funcionar con el panel actual, que
-no usa JavaScript ni recursos externos fuera del propio origen.
+solo usa un script propio, su stream del mismo origen y recursos locales.
 
 #### Scenario: Página autenticada
 
 - **WHEN** se pide `GET /` con una sesión válida
 - **THEN** la respuesta incluye los seis headers
-- **AND** el HTML solo referencia recursos del propio origen (`/static/panel.css`
-  y `/static/ping/*.svg`)
+- **AND** el HTML solo referencia recursos del propio origen (`/static/panel.css`,
+  `/static/panel-live.js` y `/static/ping/*.svg`)
 
 #### Scenario: Página de login
 
@@ -169,3 +181,43 @@ no usa JavaScript ni recursos externos fuera del propio origen.
 - **WHEN** se pide `GET /static/ping/ping-alerta.svg`
 - **THEN** la respuesta es 200 con `Content-Type: image/svg+xml`
 - **AND** incluye los headers de seguridad del panel
+
+#### Scenario: Script propio permitido
+
+- **WHEN** se pide `GET /` con sesión válida
+- **THEN** la CSP incluye `script-src 'self'` y `connect-src 'self'`
+- **AND** no permite scripts inline ni orígenes externos
+
+### Requirement: Detalle técnico solo con bind loopback
+
+El panel SHALL renderizar el detalle técnico de errores (`ErrorDetail`) solo
+cuando `SERVER_BIND` sea una dirección loopback (`127.0.0.0/8`, `::1` o
+`localhost`). Con cualquier otro bind, incluido vacío (todas las interfaces),
+ninguna vista del panel SHALL incluir el detalle crudo en el HTML; el mensaje
+en español y el código HTTP de error se conservan y el detalle SHALL quedar
+registrado en el log del servidor.
+
+#### Scenario: Bind loopback muestra detalle
+
+- **WHEN** `SERVER_BIND=127.0.0.1` o `::1` y el store falla en `GET /`
+- **THEN** la respuesta es 500 con el detalle técnico dentro de `<details>`
+- **AND** el log del servidor no se usa como único registro
+
+#### Scenario: Bind vacío oculta detalle
+
+- **WHEN** `SERVER_BIND` está vacío y el store falla en `GET /`
+- **THEN** la respuesta es 500 con el mensaje en español
+- **AND** el HTML no contiene el texto crudo del error ni `<details>`
+
+#### Scenario: Bind público oculta detalle en otras vistas
+
+- **WHEN** `SERVER_BIND=0.0.0.0` y falla la sync, el detalle de CVE, la baja o
+  una vista de máquina
+- **THEN** el HTML no contiene `ErrorDetail` ni el error crudo
+- **AND** el código HTTP de error se conserva
+
+#### Scenario: Detalle registrado en el log
+
+- **WHEN** el panel oculta el detalle técnico por bind público
+- **THEN** el servidor registra el error original con `slog` para diagnóstico
+- **AND** el log no incluye `API_KEY` ni cookies

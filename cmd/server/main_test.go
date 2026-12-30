@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fabian/skad/internal/config"
 	"github.com/fabian/skad/internal/handlers"
 	"github.com/fabian/skad/internal/ingest"
 	"github.com/fabian/skad/internal/triage"
@@ -211,7 +213,7 @@ func TestParseDrainTimeout(t *testing.T) {
 
 func TestPanelDesactivadoResponde404(t *testing.T) {
 	mux := http.NewServeMux()
-	registrarPanel(mux, false, nil, nil)
+	registrarPanel(mux, false, nil, nil, nil)
 
 	for _, ruta := range []string{"/", "/watchlist", "/cves/CVE-2024-1", "/panel/sync", "/maquinas", "/maquinas/ci-web-01"} {
 		rec := httptest.NewRecorder()
@@ -229,7 +231,7 @@ func TestPanelActivoMontaRutas(t *testing.T) {
 	mux := http.NewServeMux()
 	panel := &handlers.PanelHandler{}
 	auth := handlers.NewPanelAuth("clave-prueba", false)
-	registrarPanel(mux, true, panel, auth)
+	registrarPanel(mux, true, panel, auth, nil)
 
 	casos := []struct {
 		metodo string
@@ -266,7 +268,7 @@ func TestPanelRutasRequierenCredencial(t *testing.T) {
 	mux := http.NewServeMux()
 	panel := &handlers.PanelHandler{}
 	auth := handlers.NewPanelAuth("clave-prueba", false)
-	registrarPanel(mux, true, panel, auth)
+	registrarPanel(mux, true, panel, auth, nil)
 
 	for _, ruta := range []string{"/", "/watchlist", "/cves/CVE-2024-1", "/watchlist/uuid-1/delete",
 		"/maquinas", "/maquinas/ci-web-01"} {
@@ -311,7 +313,7 @@ func TestPanelPingAssetPublicoYSeguridad(t *testing.T) {
 	mux := http.NewServeMux()
 	panel := &handlers.PanelHandler{}
 	auth := handlers.NewPanelAuth("clave-prueba", false)
-	registrarPanel(mux, true, panel, auth)
+	registrarPanel(mux, true, panel, auth, nil)
 
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/ping/ping-isotipo.svg", nil))
@@ -340,12 +342,50 @@ func TestPanelPingAssetPublicoYSeguridad(t *testing.T) {
 	}
 }
 
+func TestPanelLiveScriptPublicoYCSP(t *testing.T) {
+	mux := http.NewServeMux()
+	panel := &handlers.PanelHandler{}
+	auth := handlers.NewPanelAuth("clave-prueba", false)
+	live := &handlers.LiveHandler{Hub: handlers.NewScanHub()}
+	registrarPanel(mux, true, panel, auth, live)
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/panel-live.js", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /static/panel-live.js sin sesión status = %d", rec.Code)
+	}
+	if got := rec.Header().Get("Content-Type"); got != "text/javascript; charset=utf-8" {
+		t.Fatalf("Content-Type = %q", got)
+	}
+	for _, header := range []string{
+		"Content-Security-Policy", "X-Content-Type-Options", "X-Frame-Options",
+		"Referrer-Policy", "Cache-Control", "Permissions-Policy",
+	} {
+		if rec.Header().Get(header) == "" {
+			t.Fatalf("falta header %s", header)
+		}
+	}
+	csp := rec.Header().Get("Content-Security-Policy")
+	for _, parte := range []string{"script-src 'self'", "connect-src 'self'"} {
+		if !strings.Contains(csp, parte) {
+			t.Fatalf("CSP = %q, falta %q", csp, parte)
+		}
+	}
+
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/panel/events", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("GET /panel/events sin sesión status = %d, quiero 401", rec.Code)
+	}
+}
+
 type fakeMuxPanelStore struct {
 	created watchlist.ItemInput
+	listErr error
 }
 
 func (f *fakeMuxPanelStore) List(context.Context) ([]watchlist.Item, error) {
-	return nil, nil
+	return nil, f.listErr
 }
 
 func (f *fakeMuxPanelStore) Create(_ context.Context, input watchlist.ItemInput) (watchlist.Item, error) {
@@ -395,12 +435,202 @@ func (f *fakeMuxPanelStore) TriageHost(context.Context, string) (map[string]tria
 	return nil, nil
 }
 
+func (f *fakeMuxPanelStore) ActividadReciente(context.Context, int) ([]ingest.Actividad, error) {
+	return nil, nil
+}
+
+type fakeScanIngestMux struct {
+	err  error
+	host string
+}
+
+func (f *fakeScanIngestMux) IngestScan(_ context.Context, payload ingest.Payload) (ingest.Result, error) {
+	if f.err != nil {
+		return ingest.Result{}, f.err
+	}
+	return ingest.Result{Host: payload.Host}, nil
+}
+
+func (f *fakeScanIngestMux) TouchHostSeen(context.Context, string) error { return nil }
+
+func TestStatusRecorderUnwrap(t *testing.T) {
+	base := httptest.NewRecorder()
+	rec := &statusRecorder{ResponseWriter: base}
+	if rec.Unwrap() != base {
+		t.Fatal("statusRecorder.Unwrap no devuelve el writer envuelto")
+	}
+}
+
+func TestRegistrarScansPublicaSoloAceptados(t *testing.T) {
+	hub := handlers.NewScanHub()
+	avisos, cancelar := hub.Subscribe()
+	defer cancelar()
+
+	store := &fakeScanIngestMux{}
+	handler := &handlers.ScansHandler{Store: store, OnScan: hub.Publish}
+	mux := http.NewServeMux()
+	registrarScans(mux, "clave-agente", nil, handler.Ingest)
+
+	enviar := func(body string) int {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/scans", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer clave-agente")
+		mux.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	valido := `{"contract_version":2,"host":"ci-web-01","agent_id":"agent-1","scanned_at":"2026-12-30T12:00:00Z","services":[]}`
+
+	if code := enviar(valido); code != http.StatusOK {
+		t.Fatalf("escaneo válido status = %d", code)
+	}
+	select {
+	case host := <-avisos:
+		if host != "ci-web-01" {
+			t.Fatalf("evento host = %q", host)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no se publicó evento tras ingesta aceptada")
+	}
+
+	if code := enviar(`{}`); code != http.StatusBadRequest {
+		t.Fatalf("contrato inválido status = %d", code)
+	}
+	select {
+	case host := <-avisos:
+		t.Fatalf("evento inesperado tras 400: %q", host)
+	default:
+	}
+
+	store.err = ingest.ErrStale
+	if code := enviar(valido); code != http.StatusConflict {
+		t.Fatalf("conflicto status = %d", code)
+	}
+	select {
+	case host := <-avisos:
+		t.Fatalf("evento inesperado tras 409: %q", host)
+	default:
+	}
+}
+
+type pingerMetrics struct{ err error }
+
+func (p pingerMetrics) Ping(context.Context) error { return p.err }
+
+func TestMetricsHTTP(t *testing.T) {
+	m := handlers.NewMetrics()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.HandleFunc("GET /maquinas/{host}", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+	handler := conMetricas(mux, m)
+
+	for _, ruta := range []string{"/health", "/maquinas/ci-web-01", "/no-existe/123", "/metrics"} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, ruta, nil))
+	}
+
+	var out strings.Builder
+	if _, err := m.WriteTo(&out); err != nil {
+		t.Fatalf("WriteTo: %v", err)
+	}
+	s := out.String()
+	for _, esperado := range []string{
+		`skad_http_requests_total{method="GET",route="/health",status="200"} 1`,
+		`skad_http_requests_total{method="GET",route="/maquinas/{host}",status="200"} 1`,
+		`skad_http_requests_total{method="GET",route="other",status="404"} 1`,
+		`skad_http_request_duration_seconds_count{route="/health"} 1`,
+	} {
+		if !strings.Contains(s, esperado) {
+			t.Fatalf("falta %q en métricas:\n%s", esperado, s)
+		}
+	}
+	if strings.Contains(s, "ci-web-01") {
+		t.Fatalf("la métrica filtró el host crudo:\n%s", s)
+	}
+	if strings.Contains(s, `route="/metrics"`) || strings.Contains(s, `route="/no-existe/123"`) {
+		t.Fatalf("ruta cruda o /metrics contabilizada:\n%s", s)
+	}
+}
+
+func TestMetricsIngestaAutenticada(t *testing.T) {
+	m := handlers.NewMetrics()
+	store := &fakeScanIngestMux{}
+	handler := &handlers.ScansHandler{Store: store}
+	mux := http.NewServeMux()
+	registrarScans(mux, "clave-agente", nil, instrumentarIngesta(m, handler.Ingest))
+
+	enviar := func(body, auth string) int {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/scans", strings.NewReader(body))
+		if auth != "" {
+			req.Header.Set("Authorization", "Bearer "+auth)
+		}
+		mux.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	valido := `{"contract_version":2,"host":"ci-web-01","agent_id":"agent-1","scanned_at":"2026-12-30T12:00:00Z","services":[]}`
+	if code := enviar(valido, "clave-agente"); code != http.StatusOK {
+		t.Fatalf("aceptado status = %d", code)
+	}
+	if code := enviar(`{}`, "clave-agente"); code != http.StatusBadRequest {
+		t.Fatalf("rechazado status = %d", code)
+	}
+	if code := enviar(valido, ""); code != http.StatusUnauthorized {
+		t.Fatalf("sin auth status = %d", code)
+	}
+
+	var out strings.Builder
+	if _, err := m.WriteTo(&out); err != nil {
+		t.Fatalf("WriteTo: %v", err)
+	}
+	s := out.String()
+	if !strings.Contains(s, `skad_scans_ingested_total{result="accepted"} 1`) ||
+		!strings.Contains(s, `skad_scans_ingested_total{result="rejected"} 1`) {
+		t.Fatalf("contadores de ingesta inesperados:\n%s", s)
+	}
+}
+
+func TestMetricsHealth(t *testing.T) {
+	m := handlers.NewMetrics()
+	h := &handlers.HealthHandler{Pool: pingerMetrics{}, OnPing: m.ObserveHealth}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("health ok status = %d", rec.Code)
+	}
+
+	var out strings.Builder
+	if _, err := m.WriteTo(&out); err != nil {
+		t.Fatalf("WriteTo: %v", err)
+	}
+	if !strings.Contains(out.String(), "skad_health_db_up 1") {
+		t.Fatalf("gauge up no reflejó éxito:\n%s", out.String())
+	}
+	if !strings.Contains(out.String(), "skad_health_db_ping_seconds ") {
+		t.Fatalf("falta gauge de duración:\n%s", out.String())
+	}
+
+	h.Pool = pingerMetrics{err: errors.New("base caída")}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("health caído status = %d", rec.Code)
+	}
+	out.Reset()
+	if _, err := m.WriteTo(&out); err != nil {
+		t.Fatalf("WriteTo: %v", err)
+	}
+	if !strings.Contains(out.String(), "skad_health_db_up 0") {
+		t.Fatalf("gauge up no reflejó fallo:\n%s", out.String())
+	}
+}
+
 func TestPanelFlujoLoginCSRFYLogout(t *testing.T) {
 	store := &fakeMuxPanelStore{}
 	mux := http.NewServeMux()
 	panel := handlers.NewPanelHandler(store, nil, time.UTC, nil, 0)
 	auth := handlers.NewPanelAuth("clave-prueba", false)
-	registrarPanel(mux, true, panel, auth)
+	registrarPanel(mux, true, panel, auth, nil)
 
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
@@ -490,5 +720,37 @@ func TestPanelFlujoLoginCSRFYLogout(t *testing.T) {
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("cookie tras logout: status = %d", rec.Code)
+	}
+}
+
+func TestDetalleTecnicoSegunServerBind(t *testing.T) {
+	casos := []struct {
+		bind    string
+		mostrar bool
+	}{
+		{"127.0.0.1", true},
+		{"::1", true},
+		{"localhost", true},
+		{"", false},
+		{"0.0.0.0", false},
+	}
+	for _, caso := range casos {
+		t.Run("bind="+caso.bind, func(t *testing.T) {
+			store := &fakeMuxPanelStore{listErr: errors.New("secreto-servidor")}
+			panel := nuevoPanelHandler(store, nil, &config.Config{Timezone: time.UTC, ServerBind: caso.bind})
+			rec := httptest.NewRecorder()
+			panel.Home(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+			if rec.Code != http.StatusInternalServerError {
+				t.Fatalf("status = %d", rec.Code)
+			}
+			cuerpo := rec.Body.String()
+			if caso.mostrar {
+				if !strings.Contains(cuerpo, "secreto-servidor") || !strings.Contains(cuerpo, "Detalle técnico") {
+					t.Fatalf("bind %q debía mostrar detalle: %s", caso.bind, cuerpo)
+				}
+			} else if strings.Contains(cuerpo, "secreto-servidor") || strings.Contains(cuerpo, "Detalle técnico") {
+				t.Fatalf("bind %q no debía mostrar detalle: %s", caso.bind, cuerpo)
+			}
+		})
 	}
 }

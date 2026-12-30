@@ -235,8 +235,10 @@ func TestPanelAccesibilidadMaquinas(t *testing.T) {
 		if strings.Count(cuerpo, "<h1") != 1 {
 			t.Fatalf("%s: h1 aparece %d veces", nombre, strings.Count(cuerpo, "<h1"))
 		}
-		if strings.Contains(cuerpo, "<script") || strings.Contains(cuerpo, "style=") {
-			t.Fatalf("%s: no debe tener script ni estilos inline", nombre)
+		if strings.Count(cuerpo, "<script") != 1 ||
+			!strings.Contains(cuerpo, `<script src="/static/panel-live.js" defer></script>`) ||
+			strings.Contains(cuerpo, "<script>") || strings.Contains(cuerpo, "style=") {
+			t.Fatalf("%s: solo debe cargar panel-live.js externo y sin estilos inline", nombre)
 		}
 		for _, token := range []string{"<caption", `scope="col"`, `scope="row"`, `aria-current="page"`} {
 			if !strings.Contains(cuerpo, token) {

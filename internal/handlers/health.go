@@ -22,6 +22,7 @@ type pinger interface {
 type HealthHandler struct {
 	Pool    pinger
 	Timeout time.Duration
+	OnPing  func(time.Duration, bool)
 }
 
 func (h *HealthHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -40,7 +41,12 @@ func (h *HealthHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 
-	if err := h.Pool.Ping(ctx); err != nil {
+	inicio := time.Now()
+	err := h.Pool.Ping(ctx)
+	if h.OnPing != nil {
+		h.OnPing(time.Since(inicio), err == nil)
+	}
+	if err != nil {
 		slog.Warn("health: base de datos no disponible", "error", err)
 		w.WriteHeader(http.StatusServiceUnavailable)
 		json.NewEncoder(w).Encode(map[string]string{"status": "unavailable"})

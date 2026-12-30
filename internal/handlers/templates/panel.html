@@ -158,6 +158,33 @@
       <p class="vacio">Sin escaneos</p>
       {{end}}
     </section>
+
+    <section class="actividad">
+      <h2 class="section-title">Actividad reciente</h2>
+      {{if .Actividad}}
+      <ul class="hosts">
+        {{range .Actividad}}
+        <li class="actividad-item actividad-{{.Tipo}}">
+          {{if eq .Tipo "scan"}}
+          <span class="actividad-tipo">Escaneo</span>
+          <a class="host-link" href="{{.HostURL}}"><strong>{{.Host}}</strong></a>
+          <span class="edad">{{.Fecha}}</span>
+          <span class="conteo">{{.Servicios}} servicios · {{.Mapeados}} mapeados</span>
+          {{else}}
+          <span class="actividad-tipo">Triaje</span>
+          <strong>{{.Host}}</strong>
+          <span class="edad">{{.Fecha}}</span>
+          <span class="actividad-clave"><code>{{.Clave}}</code></span>
+          <span class="actividad-estados">{{.Estados}}</span>
+          {{if .Nota}}<span class="actividad-nota">{{.Nota}}</span>{{end}}
+          {{end}}
+        </li>
+        {{end}}
+      </ul>
+      {{else}}
+      <p class="vacio">Sin actividad reciente</p>
+      {{end}}
+    </section>
   </aside>
 
   <section id="cves" class="resultados">

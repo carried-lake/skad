@@ -19,7 +19,8 @@ type ScanIngester interface {
 }
 
 type ScansHandler struct {
-	Store ScanIngester
+	Store  ScanIngester
+	OnScan func(host string)
 }
 
 // Ingest recibe el JSON del escáner, valida el contrato y persiste el escaneo.
@@ -62,6 +63,9 @@ func (h *ScansHandler) Ingest(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		responderErrorIngesta(w, err)
 		return
+	}
+	if h.OnScan != nil {
+		h.OnScan(resultado.Host)
 	}
 
 	w.Header().Set("Content-Type", "application/json")

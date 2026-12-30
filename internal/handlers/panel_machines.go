@@ -85,7 +85,7 @@ func (h *PanelHandler) renderMaquinasError(w http.ResponseWriter, r *http.Reques
 	mensaje string, err error) {
 	vista := panelMaquinasView{
 		Title: "Máquinas", NavActual: "maquinas", CSRF: csrfDe(r),
-		Error: mensaje, ErrorDetail: err.Error(),
+		Error: mensaje, ErrorDetail: h.detalleSeguro(err.Error()),
 	}
 	h.render(w, h.maquinas, "layout", vista, http.StatusInternalServerError)
 }
@@ -442,7 +442,7 @@ func (h *PanelHandler) renderMaquinaError(w http.ResponseWriter, r *http.Request
 	vista := panelMaquinaView{
 		Title: host, NavActual: "maquinas", CSRF: csrfDe(r), Host: host,
 		Error:       "No se pudo leer la base de datos. Revisa que Postgres esté arriba y recarga.",
-		ErrorDetail: err.Error(),
+		ErrorDetail: h.detalleSeguro(err.Error()),
 	}
 	h.render(w, h.maquina, "layout", vista, http.StatusInternalServerError)
 }

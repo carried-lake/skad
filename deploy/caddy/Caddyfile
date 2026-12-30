@@ -1,0 +1,7 @@
+# Copiar a /etc/caddy/Caddyfile y reemplazar panel.example.com por el dominio real.
+panel.example.com {
+	@metrics path /metrics
+	# Descomentar para no exponer /metrics a través del proxy.
+	# respond @metrics 404
+	reverse_proxy 127.0.0.1:8080
+}

@@ -3,7 +3,10 @@ package main
 import (
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
+
+	"github.com/fabian/skad/internal/handlers"
 )
 
 const (
@@ -34,6 +37,48 @@ type statusRecorder struct {
 func (r *statusRecorder) WriteHeader(code int) {
 	r.status = code
 	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *statusRecorder) Unwrap() http.ResponseWriter {
+	return r.ResponseWriter
+}
+
+func conMetricas(next http.Handler, metrics *handlers.Metrics) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/metrics" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		inicio := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		metrics.ObserveRequest(r.Method, rutaMetrica(r.Pattern), rec.status, time.Since(inicio))
+	})
+}
+
+func rutaMetrica(patron string) string {
+	if patron == "" {
+		return "other"
+	}
+	if i := strings.IndexByte(patron, ' '); i >= 0 {
+		patron = patron[i+1:]
+	}
+	switch patron {
+	case "", "/":
+		return "other"
+	case "/{$}":
+		return "/"
+	default:
+		return patron
+	}
+}
+
+func instrumentarIngesta(metrics *handlers.Metrics, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next(rec, r)
+		metrics.ObserveIngest(rec.status >= 200 && rec.status < 300)
+	}
 }
 
 func logRequests(next http.Handler) http.Handler {

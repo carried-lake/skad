@@ -32,12 +32,13 @@ autenticada.
 
 ### Requirement: Página principal del panel
 
-`GET /` SHALL mostrar el veredicto, el formulario de alta, la watchlist y la
-tabla de CVEs que matchean, en una sola página HTML sin JavaScript. La
-watchlist SHALL distinguir las entradas manuales de las generadas por escaneo,
-mostrar el host de estas últimas y no ofrecer su baja desde el panel. La tabla
-SHALL ordenarse por severidad descendente, fecha descendente con nulos al final
-y `cve_id` ascendente, y SHALL tener como máximo 100 filas.
+`GET /` SHALL mostrar el veredicto, el formulario de alta, la watchlist, la
+tabla de CVEs que matchean y el bloque «Actividad reciente», en una sola página
+HTML que carga el script propio de refresco en vivo. La watchlist SHALL
+distinguir las entradas manuales de las generadas por escaneo, mostrar el host
+de estas últimas y no ofrecer su baja desde el panel. La tabla SHALL ordenarse
+por severidad descendente, fecha descendente con nulos al final y `cve_id`
+ascendente, y SHALL tener como máximo 100 filas.
 
 #### Scenario: Watchlist con matches
 
@@ -68,9 +69,16 @@ y `cve_id` ascendente, y SHALL tener como máximo 100 filas.
 #### Scenario: Error de base
 
 - **WHEN** el store falla al listar la watchlist o los matches
-- **THEN** la página muestra una frase en español y el detalle técnico dentro de
-  un elemento expandible
-- **AND** responde 500
+- **THEN** la página muestra una frase en español y responde 500
+- **AND** con `SERVER_BIND` loopback muestra el detalle técnico dentro de un
+  elemento expandible
+- **AND** con `SERVER_BIND` público omite el detalle técnico del HTML
+
+#### Scenario: Actividad reciente en la página principal
+
+- **WHEN** hay escaneos o cambios de triaje recientes
+- **THEN** la página muestra el bloque «Actividad reciente»
+- **AND** la página carga `/static/panel-live.js` una sola vez
 
 ### Requirement: Filtros de severidad y fechas
 
@@ -446,7 +454,8 @@ producto y CPE.
 - **WHEN** se renderiza la tabla de hallazgos v3
 - **THEN** la tabla tiene `caption`, encabezados con `scope="col"` y filas con
   `scope="row"`
-- **AND** la página no incluye `<script>` ni atributos `style` inline
+- **AND** la página no incluye scripts inline ni atributos `style` inline
+- **AND** solo carga el script estático `/static/panel-live.js`
 - **AND** un `fixed_version` vacío se muestra como `—` sin inventar una versión
 
 ### Requirement: Navegación a la vista de máquinas

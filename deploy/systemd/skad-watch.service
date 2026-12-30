@@ -10,6 +10,8 @@ User=scanner
 Group=scanner
 EnvironmentFile=-/etc/skad/watch.env
 Environment=XDG_DATA_HOME=/var/lib/skad
+# Monitoreo en línea: descomentar para empujar cada 60s (o usar 30s).
+# Environment=WATCH_INTERVAL=60s
 ExecStart=/usr/local/bin/skad watch --log /var/lib/skad/watch.log
 Restart=on-failure
 RestartSec=30s

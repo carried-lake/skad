@@ -1,8 +1,11 @@
 # Vigilancia continua y triage
 
 `skad watch` corre el escáner en segundo plano. Hace un ciclo al arrancar y luego
-uno cada `WATCH_INTERVAL`. Cada ciclo guarda el escaneo en SQLite, compara con
-el anterior y avisa al SIEM; `--once` ejecuta un solo ciclo y sale.
+uno cada `WATCH_INTERVAL` (default `1h`). Para monitoreo en línea del panel se
+recomienda `WATCH_INTERVAL=60s` o `30s` en la unit del servicio; cada ciclo
+guarda el escaneo en SQLite, compara con el anterior, avisa al SIEM y, si hay
+servidor configurado, empuja el escaneo al panel. `--once` ejecuta un solo ciclo
+y sale.
 
 ```bash
 skad watch --once --fixtures --webhook http://127.0.0.1:9000/hook
@@ -100,4 +103,7 @@ El estado vive en SQLite local y sigue siendo la fuente de verdad. Cuando hay
 payload v3 un snapshot completo de `triage` con `key`, `state`, `note` y
 `updated_at`; el servidor lo refleja por host para que el panel lo muestre en
 modo solo lectura, sin devolver cambios al agente. Si el snapshot viaja vacío,
-el servidor borra las filas de ese host; si el campo se omite, las conserva.
+el servidor borra las filas de ese host; si el campo se omite, las conserva. Al
+reemplazar el snapshot, el servidor registra en `triage_history` las altas y los
+cambios de estado o nota dentro de la misma transacción; los snapshots idénticos
+no duplican historia.

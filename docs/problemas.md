@@ -50,8 +50,10 @@
   fuera (firewall, NAT o IP pública). La revisión de SSH sin uso depende de
   permisos y de que exista `lastlog`, `lastlog2` o `wtmp`; si no, queda
   incompleta con un aviso.
-- **Dockerfile y deploy opcionales.** El alcance actual es local. Dockerfile,
-  systemd del panel, backup y métricas quedan como trabajo opcional de F4.
+- **Deploy Linux documentado.** El servidor se opera con la unit systemd,
+  proxy HTTPS de referencia, backup/restore y `/metrics` descritos en
+  [despliegue.md](despliegue.md); Dockerfile y orquestación de contenedores
+  quedan fuera de alcance.
 - **Push best-effort y tokens por CLI.** `inventory --push` y `watch` envían
   el escaneo con `authorization: Bearer <token-agente>`; no hay cola de
   reintentos programados ni historial completo en el servidor: el siguiente
@@ -65,8 +67,9 @@
 - **Una sola `API_KEY` administrativa.** Es el Bearer de la API y la contraseña
   del panel; rotarla invalida ambas credenciales. Los tokens de agente solo
   autorizan `POST /api/scans` para su host.
-- **Detalle de error del panel.** Hoy el `<details>Detalle técnico</details>` se
-  muestra siempre; con bind público debería ocultarse (T13).
+- **Detalle de error del panel (T13).** El `<details>Detalle técnico</details>`
+  se muestra solo con `SERVER_BIND` loopback; con bind vacío o público el HTML
+  omite el error crudo y queda registrado en el log del servidor.
 - **Schedulers con primer tick diferido.** No sincronizan al arrancar; usá el
   endpoint manual si necesitás datos de inmediato.
 

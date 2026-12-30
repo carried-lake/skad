@@ -37,6 +37,8 @@ checks:
       fi
     - go build ./cmd/tui ./cmd/server
     - bash -n scripts/run && bash -n scripts/install
+    - bash -n scripts/backup-db.sh && bash -n scripts/backup-db_test.sh
+    - bash scripts/backup-db_test.sh
     - CGO_ENABLED=0 go build -o /tmp/tui-static ./cmd/tui
     - |
       if go list -deps ./cmd/tui | grep -q 'jackc/pgx'; then
